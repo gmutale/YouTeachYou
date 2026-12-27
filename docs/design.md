@@ -23,6 +23,22 @@ Guidance belongs to the learner. Keep the 0–100% setting optional and distingu
 
 Home, My university, Lectures, Discover and Goals are the main destinations. Discover connects people to institutions as well as individual teachers and topics. A learner can take a course from one teacher while running a university elsewhere. See [how enrolments combine](courses.md).
 
+### The You Teach You logo
+
+<img src="../public/book.svg" width="120" height="120" alt="A burnt-orange sun rising from the centre of an open forest-green book">
+
+The two pages of the **open book** represent the teacher and the learner. They mirror each other because both roles have equal importance. In You Teach You, **the teacher and the learner can be the same person.** The open pages also express the freedom to explore knowledge and share it with others.
+
+The **rising sun** marks a new opportunity to learn, whatever your age, background or circumstances. It rises from within the book because understanding grows through your own engagement with an idea. You might follow someone else’s course, investigate a question independently or discover something new while teaching it to a friend.
+
+**The light ultimately comes from within you.**
+
+| Logo colour | Meaning |
+| --- | --- |
+| Forest green (`#174B41`) | The pages represent growth, wisdom, maturity and the lasting value of learning. |
+| Burnt orange (`#DF6131`) | The sun carries the energy of curiosity, creativity and inspiration. |
+| Ivory (`#FAF9F4`) | The space between the pages suggests openness and room for new ideas. |
+
 ## When to change the design
 
 Treat the screenshots as a starting point. Prefer a different layout if it makes the learner's next step, the scope of an offer or the consequences of changing access easier to understand. Test with a first-time enrollee, a teacher editing a mixed course, and someone doing both. Check a narrow phone, long course titles, keyboard navigation, visible focus, empty states and progress without colour cues.
