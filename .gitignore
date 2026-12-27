@@ -36,6 +36,7 @@ yarn-error.log*
 
 # local runtime database
 /data/
+client_secret*.json
 
 # vercel
 .vercel
