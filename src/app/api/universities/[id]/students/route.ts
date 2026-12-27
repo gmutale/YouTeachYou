@@ -3,11 +3,12 @@ import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
   createStudentAccount,
-  linkStudentEmail,
   resetStudentPin,
   StudentError,
   studentIdentifier,
 } from "@/lib/students";
+import { universityView } from "@/lib/universities";
+import { canPublishUniversity } from "@/lib/vetting";
 
 export async function GET(
   _req: Request,
@@ -24,38 +25,81 @@ export async function GET(
   if (!uni) {
     return NextResponse.json({ error: "University not found." }, { status: 404 });
   }
-  const isOwnerOrEditor =
-    uni.ownerEmail === user.email || uni.collaborators.includes(user.email);
-  if (!isOwnerOrEditor && !user.isAdmin) {
+
+  const view = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+  );
+  if (!view?.editor && !user.isAdmin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const students = Object.values(db.students ?? {})
-    .filter((s) => s.universityId === id)
-    .map((s) => {
-      const ident = studentIdentifier(s);
-      const sharing = uni.progressSharing?.[ident];
-      const bothAgreed = Boolean(
-        sharing?.teacherRequested && sharing?.learnerApproved,
-      );
-      const completedCount = bothAgreed ? (uni.progress?.[ident]?.length ?? 0) : null;
-      return {
-        id: s.id,
-        displayName: s.displayName,
-        email: s.email,
-        consentConfirmed: s.consentConfirmed,
-        consentAt: s.consentAt,
-        createdAt: s.createdAt,
-        lastActiveAt: s.lastActiveAt,
-        lockedUntil: s.lockedUntil,
-        failedAttempts: s.failedAttempts,
-        teacherRequestedProgress: Boolean(sharing?.teacherRequested),
-        learnerApprovedProgress: Boolean(sharing?.learnerApproved),
-        completedCount,
-      };
-    });
+  const studentsByIdent = new Map(
+    Object.values(db.students ?? {})
+      .filter((s) => s.universityId === id)
+      .map((s) => [studentIdentifier(s), s]),
+  );
 
-  return NextResponse.json({ students });
+  // Include every learner (Google/email accounts + student-PIN accounts)
+  const allIdents = [
+    ...new Set([
+      ...(uni.learners ?? []),
+      ...uni.courses.flatMap((c) => c.learners ?? []),
+      ...studentsByIdent.keys(),
+    ]),
+  ];
+
+  const learners = allIdents.map((ident) => {
+    const stu = studentsByIdent.get(ident);
+    const acc = db.accounts?.[ident];
+    const sharing = uni.progressSharing?.[ident];
+    const bothAgreed = Boolean(
+      sharing?.teacherRequested && sharing?.learnerApproved,
+    );
+    const doneSet = new Set(uni.progress?.[ident] ?? []);
+
+    const progressByCourse = bothAgreed
+      ? uni.courses.map((c) => ({
+          courseId: c.id,
+          courseTitle: c.title,
+          completedCount: c.items.filter((i) => doneSet.has(i.id)).length,
+          totalCount: c.items.length,
+        }))
+      : null;
+
+    const handIns = bothAgreed
+      ? (db.submissions ?? [])
+          .filter((s) => s.universityId === id && s.learnerEmail === ident)
+          .map((s) => {
+            const c = uni.courses.find((cr) => cr.id === s.courseId);
+            const it = c?.items.find((i) => i.id === s.itemId);
+            return {
+              id: s.id,
+              courseTitle: c?.title ?? "Course",
+              itemTitle: it?.title ?? "Project",
+              status: s.status,
+              createdAt: s.createdAt,
+            };
+          })
+      : null;
+
+    return {
+      ident,
+      studentId: stu?.id,
+      displayName: stu?.displayName || acc?.name || ident,
+      email: stu ? stu.email : ident,
+      isStudentPin: Boolean(stu),
+      lastActiveAt: stu?.lastActiveAt,
+      lockedUntil: stu?.lockedUntil,
+      teacherRequestedProgress: Boolean(sharing?.teacherRequested),
+      learnerApprovedProgress: Boolean(sharing?.learnerApproved),
+      progressByCourse,
+      handIns,
+    };
+  });
+
+  return NextResponse.json({ learners });
 }
 
 export async function POST(
@@ -135,13 +179,18 @@ export async function PATCH(
   if (!uni) {
     return NextResponse.json({ error: "University not found." }, { status: 404 });
   }
-  const isOwnerOrEditor =
-    uni.ownerEmail === user.email ||
-    uni.collaborators.includes(user.email) ||
-    user.isAdmin;
+  const view = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+  );
+  const isEditor = Boolean(view?.editor) || user.isAdmin;
 
   const body = (await req.json().catch(() => null)) as {
-    action?: "resetPin" | "linkEmail" | "toggleTeacherProgress" | "toggleLearnerProgress";
+    action?:
+      | "resetPin"
+      | "toggleTeacherProgress"
+      | "toggleLearnerProgress";
     studentId?: string;
     newPin?: string;
     email?: string;
@@ -161,7 +210,7 @@ export async function PATCH(
       });
     }
 
-    if (!isOwnerOrEditor) {
+    if (!isEditor) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -176,21 +225,13 @@ export async function PATCH(
       return NextResponse.json({ ok: true, id: student.id });
     }
 
-    if (body?.action === "linkEmail") {
-      const student = linkStudentEmail(
-        db,
-        id,
-        body.studentId ?? "",
-        body.email ?? "",
-      );
-      writeDb(db);
-      return NextResponse.json({ ok: true, id: student.id, email: student.email });
-    }
-
     if (body?.action === "toggleTeacherProgress") {
       const ident = body.email?.trim().toLowerCase();
       if (!ident) {
-        return NextResponse.json({ error: "Learner identifier required." }, { status: 400 });
+        return NextResponse.json(
+          { error: "Learner identifier required." },
+          { status: 400 },
+        );
       }
       uni.progressSharing ??= {};
       const current = uni.progressSharing[ident] ?? {};

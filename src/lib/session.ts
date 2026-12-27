@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { readDb, writeDb } from "./store";
 import type { CreatorStatus, NgoStatus, PublisherPlan } from "./types";
-import { touchStudentActivity } from "./students";
+import { studentIdentifier, touchStudentActivity } from "./students";
 import { ensureAccount, isAdminEmail, isPaidPublisher } from "./vetting";
 
 export interface SessionUser {
@@ -13,6 +13,9 @@ export interface SessionUser {
   publishingPaid: boolean;
   publisherPlan?: PublisherPlan;
   ngoStatus?: NgoStatus;
+  ngoRejectionReason?: string;
+  donationPromptDismissedAt?: string;
+  preferredLanguage?: string;
   canPublish: boolean;
 }
 
@@ -29,6 +32,13 @@ export async function getSessionUser(): Promise<SessionUser> {
     }
     const isAdmin = account.role === "admin" || isAdminEmail(email);
     const publishingPaid = isAdmin || isPaidPublisher(db, email);
+    const student = Object.values(db.students ?? {}).find(
+      (s) => studentIdentifier(s) === email,
+    );
+    const prefLang =
+      student?.preferredLanguage ||
+      account.preferredLanguage ||
+      db.preferences?.[email]?.preferredLanguage;
     return {
       email,
       name,
@@ -38,6 +48,9 @@ export async function getSessionUser(): Promise<SessionUser> {
       publishingPaid,
       publisherPlan: account.publisherPlan,
       ngoStatus: account.ngoStatus ?? "none",
+      ngoRejectionReason: account.ngoRejectionReason,
+      donationPromptDismissedAt: account.donationPromptDismissedAt,
+      preferredLanguage: prefLang,
       canPublish: account.status === "approved" && publishingPaid,
     };
   }

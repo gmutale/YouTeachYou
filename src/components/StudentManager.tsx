@@ -1,45 +1,57 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, MailPlus, UserPlus } from "lucide-react";
+import { KeyRound, UserPlus } from "lucide-react";
 
-interface StudentRow {
-  id: string;
+interface LearnerRow {
+  ident: string;
+  studentId?: string;
   displayName: string;
   email?: string;
-  createdAt: string;
+  isStudentPin: boolean;
   lastActiveAt?: string;
   lockedUntil?: string;
   teacherRequestedProgress: boolean;
   learnerApprovedProgress: boolean;
-  completedCount: number | null;
+  progressByCourse: Array<{
+    courseId: string;
+    courseTitle: string;
+    completedCount: number;
+    totalCount: number;
+  }> | null;
+  handIns: Array<{
+    id: string;
+    courseTitle: string;
+    itemTitle: string;
+    status: string;
+    createdAt: string;
+  }> | null;
 }
 
 export function StudentManager({
   universityId,
   isOwner,
+  minPinLength = 6,
   onNotice,
 }: {
   universityId: string;
   isOwner: boolean;
+  minPinLength?: number;
   onNotice: (msg: string) => void;
 }) {
-  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [learners, setLearners] = useState<LearnerRow[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [studentId, setStudentId] = useState("");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);
   const [pinByStudent, setPinByStudent] = useState<Record<string, string>>({});
-  const [emailByStudent, setEmailByStudent] = useState<Record<string, string>>(
-    {},
-  );
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/universities/${universityId}/students`);
     if (res.ok) {
-      const data = (await res.json()) as { students: StudentRow[] };
-      setStudents(data.students);
+      const data = (await res.json()) as { learners: LearnerRow[] };
+      setLearners(data.learners ?? []);
     }
   }, [universityId]);
 
@@ -79,7 +91,7 @@ export function StudentManager({
     await load();
   }
 
-  async function patchStudent(payload: Record<string, unknown>, msg: string) {
+  async function patchLearner(payload: Record<string, unknown>, msg: string) {
     const res = await fetch(`/api/universities/${universityId}/students`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -98,7 +110,7 @@ export function StudentManager({
     <details className="panel">
       <summary>
         <UserPlus size={16} />
-        Student accounts ({students.length})
+        Learners &amp; student accounts ({learners.length})
       </summary>
 
       <div className="mt-3 space-y-4">
@@ -122,18 +134,18 @@ export function StudentManager({
               />
             </label>
             <label>
-              PIN or password (min 4 chars) *
+              PIN or password (min {minPinLength} chars) *
               <input
                 required
                 type="password"
-                minLength={4}
+                minLength={minPinLength}
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
-                placeholder="••••"
+                placeholder="••••••"
               />
             </label>
             <label>
-              Email (optional — can be added later)
+              Email (optional — student can add one later)
               <input
                 type="email"
                 value={email}
@@ -148,8 +160,8 @@ export function StudentManager({
                 onChange={(e) => setConsent(e.target.checked)}
               />
               <span>
-                I confirm I have consent to create this student account and
-                issue their ID and PIN.
+                I confirm this university holds consent to create this student
+                account and issue their ID and PIN.
               </span>
             </label>
             <button type="submit" className="btn compact">
@@ -158,94 +170,66 @@ export function StudentManager({
           </form>
         )}
 
-        {students.map((s) => {
-          const ident = s.email || `student:${s.id.toLowerCase()}`;
-          return (
-            <div key={s.id} className="panel space-y-2 text-xs">
-              <div className="row between">
-                <strong>
-                  {s.displayName}{" "}
-                  <span className="font-mono opacity-75">({s.id})</span>
-                </strong>
-                <span>
-                  Last active:{" "}
-                  {s.lastActiveAt
-                    ? new Date(s.lastActiveAt).toLocaleDateString()
-                    : "Never"}
-                </span>
-              </div>
+        {learners.map((l) => (
+          <div key={l.ident} className="panel space-y-2 text-xs">
+            <div className="row between">
+              <strong>
+                {l.displayName}{" "}
+                {l.studentId && (
+                  <span className="font-mono opacity-75">({l.studentId})</span>
+                )}
+              </strong>
+              <span>
+                Last active:{" "}
+                {l.lastActiveAt
+                  ? new Date(l.lastActiveAt).toLocaleDateString()
+                  : "Never"}
+              </span>
+            </div>
 
-              {s.email ? (
-                <div>Email: {s.email}</div>
-              ) : (
-                <div className="row flow">
-                  <input
-                    type="email"
-                    value={emailByStudent[s.id] ?? ""}
-                    onChange={(e) =>
-                      setEmailByStudent((prev) => ({
-                        ...prev,
-                        [s.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Add email later..."
-                  />
-                  <button
-                    type="button"
-                    className="btn compact pale"
-                    onClick={() =>
-                      patchStudent(
-                        {
-                          action: "linkEmail",
-                          studentId: s.id,
-                          email: emailByStudent[s.id],
-                        },
-                        `Linked email to ${s.id}.`,
-                      )
-                    }
-                  >
-                    <MailPlus size={14} /> Add email
-                  </button>
-                </div>
-              )}
+            {l.email && <div>Email: {l.email}</div>}
 
-              {/* Volunteer PIN Reset */}
+            {/* Volunteer PIN Reset for Student-PIN accounts */}
+            {l.isStudentPin && l.studentId && (
               <div className="row flow">
                 <input
                   type="password"
-                  value={pinByStudent[s.id] ?? ""}
+                  minLength={minPinLength}
+                  value={pinByStudent[l.studentId] ?? ""}
                   onChange={(e) =>
                     setPinByStudent((prev) => ({
                       ...prev,
-                      [s.id]: e.target.value,
+                      [l.studentId!]: e.target.value,
                     }))
                   }
-                  placeholder="New PIN (min 4 chars)..."
+                  placeholder={`New PIN (min ${minPinLength} chars)...`}
                 />
                 <button
                   type="button"
                   className="btn compact pale"
                   onClick={() =>
-                    patchStudent(
+                    patchLearner(
                       {
                         action: "resetPin",
-                        studentId: s.id,
-                        newPin: pinByStudent[s.id],
+                        studentId: l.studentId,
+                        newPin: pinByStudent[l.studentId!],
                       },
-                      `Reset PIN for ${s.id}.`,
+                      `Reset PIN for ${l.studentId}.`,
                     )
                   }
                 >
                   <KeyRound size={14} /> Reset PIN
                 </button>
               </div>
+            )}
 
-              {/* Mutual Progress Sharing */}
-              <div className="row between pt-1 border-t">
+            {/* Mutual Progress Sharing (works for ALL learners) */}
+            <div className="space-y-1.5 pt-2 border-t">
+              <div className="row between">
                 <span>
-                  {s.completedCount !== null
-                    ? `Progress shared: ${s.completedCount} items completed`
-                    : s.teacherRequestedProgress
+                  {l.progressByCourse !== null
+                    ? "Progress shared (both agreed)"
+                    : l.teacherRequestedProgress
                       ? "Waiting for learner to agree to share progress"
                       : "Progress private to learner"}
                 </span>
@@ -253,20 +237,43 @@ export function StudentManager({
                   type="button"
                   className="text-link"
                   onClick={() =>
-                    patchStudent(
-                      { action: "toggleTeacherProgress", email: ident },
+                    patchLearner(
+                      { action: "toggleTeacherProgress", email: l.ident },
                       "Updated progress sharing request.",
                     )
                   }
                 >
-                  {s.teacherRequestedProgress
-                    ? "Cancel progress request"
+                  {l.teacherRequestedProgress
+                    ? "Stop sharing"
                     : "Request progress view"}
                 </button>
               </div>
+
+              {l.progressByCourse && (
+                <div className="space-y-1 pl-2 border-l">
+                  {l.progressByCourse.map((p) => (
+                    <div key={p.courseId}>
+                      <strong>{p.courseTitle}:</strong> {p.completedCount} of{" "}
+                      {p.totalCount} items complete
+                    </div>
+                  ))}
+                  {l.handIns && l.handIns.length > 0 && (
+                    <div className="pt-1">
+                      <strong>Hand-ins ({l.handIns.length}):</strong>
+                      <ul className="list-disc pl-4">
+                        {l.handIns.map((h) => (
+                          <li key={h.id}>
+                            {h.courseTitle} — {h.itemTitle} ({h.status})
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
     </details>
   );

@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 import type { Database, StudentAccount } from "./types";
 
+export const MAX_PIN_ATTEMPTS = 5;
+export const LOCKOUT_MS = 5 * 60 * 1000; // 5-minute short lockout
+export const DEFAULT_MIN_PIN_LENGTH = 6;
+export const LAST_ACTIVE_THROTTLE_MS = 5 * 60 * 1000;
+
+export const GENERIC_STUDENT_AUTH_ERROR = "Invalid Student ID or PIN.";
+
 export class StudentError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -8,9 +15,6 @@ export class StudentError extends Error {
     this.status = status;
   }
 }
-
-export const MAX_PIN_ATTEMPTS = 5;
-export const LOCKOUT_MS = 5 * 60 * 1000; // 5-minute short lockout
 
 export function studentIdentifier(student: Pick<StudentAccount, "id" | "email">) {
   return student.email?.trim().toLowerCase() || `student:${student.id.toLowerCase()}`;
@@ -40,6 +44,15 @@ function generateStudentId(db: Database): string {
   return `STU-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
+export function getMinPinLength(db: Database, universityId: string): number {
+  const uni = db.universities.find((u) => u.id === universityId);
+  const configured = uni?.minPinLength;
+  if (typeof configured === "number" && configured >= 4 && configured <= 32) {
+    return configured;
+  }
+  return DEFAULT_MIN_PIN_LENGTH;
+}
+
 export function createStudentAccount(
   db: Database,
   params: {
@@ -62,9 +75,13 @@ export function createStudentAccount(
   if (!displayName) {
     throw new StudentError("Enter the student's name.", 400);
   }
+  const minLen = getMinPinLength(db, params.universityId);
   const pin = params.pin.trim();
-  if (pin.length < 4) {
-    throw new StudentError("Use a PIN or password of at least 4 characters.", 400);
+  if (pin.length < minLen) {
+    throw new StudentError(
+      `Use a PIN or password of at least ${minLen} characters.`,
+      400,
+    );
   }
 
   db.students ??= {};
@@ -91,6 +108,7 @@ export function createStudentAccount(
     displayName,
     email,
     pinHash: hashPin(pin),
+    pinLoginEnabled: true,
     consentConfirmed: true,
     consentAt: now,
     createdBy: params.createdBy,
@@ -118,25 +136,19 @@ export function authenticateStudent(
   const id = rawId.trim().toUpperCase();
   const pin = rawPin.trim();
   if (!id || !pin) {
-    return {
-      ok: false,
-      error: "Both a Student ID and a PIN/password are required.",
-    };
+    return { ok: false, error: GENERIC_STUDENT_AUTH_ERROR };
   }
 
   const student = db.students?.[id];
-  if (!student) {
-    return { ok: false, error: "Invalid Student ID or PIN." };
+  if (!student || student.pinLoginEnabled === false) {
+    return { ok: false, error: GENERIC_STUDENT_AUTH_ERROR };
   }
 
   if (student.lockedUntil) {
     const lockedMs = Date.parse(student.lockedUntil);
     if (!Number.isNaN(lockedMs) && lockedMs > nowMs) {
-      const mins = Math.max(1, Math.ceil((lockedMs - nowMs) / 60000));
-      return {
-        ok: false,
-        error: `Too many wrong PINs. Try again in ${mins} minute${mins === 1 ? "" : "s"} or ask a volunteer to reset it.`,
-      };
+      // Never hint whether an ID exists or is locked
+      return { ok: false, error: GENERIC_STUDENT_AUTH_ERROR };
     }
     student.lockedUntil = undefined;
     student.failedAttempts = 0;
@@ -146,13 +158,8 @@ export function authenticateStudent(
     student.failedAttempts = (student.failedAttempts ?? 0) + 1;
     if (student.failedAttempts >= MAX_PIN_ATTEMPTS) {
       student.lockedUntil = new Date(nowMs + LOCKOUT_MS).toISOString();
-      return {
-        ok: false,
-        error:
-          "Too many wrong PINs. Account locked for 5 minutes — ask a volunteer to reset your PIN.",
-      };
     }
-    return { ok: false, error: "Invalid Student ID or PIN." };
+    return { ok: false, error: GENERIC_STUDENT_AUTH_ERROR };
   }
 
   student.failedAttempts = 0;
@@ -171,9 +178,13 @@ export function resetStudentPin(
   if (!student || student.universityId !== universityId) {
     throw new StudentError("Student not found.", 404);
   }
+  const minLen = getMinPinLength(db, universityId);
   const pin = newPin.trim();
-  if (pin.length < 4) {
-    throw new StudentError("Use a PIN or password of at least 4 characters.", 400);
+  if (pin.length < minLen) {
+    throw new StudentError(
+      `Use a PIN or password of at least ${minLen} characters.`,
+      400,
+    );
   }
   student.pinHash = hashPin(pin);
   student.failedAttempts = 0;
@@ -181,35 +192,44 @@ export function resetStudentPin(
   return student;
 }
 
-export function linkStudentEmail(
+function isEmailTaken(
   db: Database,
-  universityId: string,
-  studentId: string,
-  emailInput: string,
-): StudentAccount {
-  const student = db.students?.[studentId.trim().toUpperCase()];
-  if (!student || student.universityId !== universityId) {
-    throw new StudentError("Student not found.", 404);
-  }
-  const email = emailInput.trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    throw new StudentError("Enter a valid email address.", 400);
-  }
+  email: string,
+  ignoreStudentId?: string,
+): boolean {
+  if (db.accounts?.[email]) return true;
+  return Object.values(db.students ?? {}).some(
+    (s) => s.id !== ignoreStudentId && s.email?.toLowerCase() === email,
+  );
+}
 
-  const oldIdent = studentIdentifier(student);
-  student.email = email;
-  const newIdent = studentIdentifier(student);
+function migrateIdentityRecords(
+  db: Database,
+  oldIdent: string,
+  newIdent: string,
+) {
+  if (oldIdent === newIdent) return;
 
-  const uni = db.universities.find((u) => u.id === universityId);
-  if (uni && oldIdent !== newIdent) {
+  for (const uni of db.universities) {
+    if (uni.ownerEmail === oldIdent) uni.ownerEmail = newIdent;
     uni.learners = (uni.learners ?? []).map((l) =>
       l === oldIdent ? newIdent : l,
     );
     uni.invitations = (uni.invitations ?? []).map((l) =>
       l === oldIdent ? newIdent : l,
     );
+    uni.collaborators = (uni.collaborators ?? []).map((l) =>
+      l === oldIdent ? newIdent : l,
+    );
+    for (const c of uni.courses) {
+      if (c.learners) {
+        c.learners = c.learners.map((l) => (l === oldIdent ? newIdent : l));
+      }
+    }
     if (uni.progress?.[oldIdent]) {
-      uni.progress[newIdent] = uni.progress[oldIdent];
+      uni.progress[newIdent] = [
+        ...new Set([...(uni.progress[newIdent] ?? []), ...uni.progress[oldIdent]]),
+      ];
       delete uni.progress[oldIdent];
     }
     if (uni.progressSharing?.[oldIdent]) {
@@ -217,15 +237,128 @@ export function linkStudentEmail(
       delete uni.progressSharing[oldIdent];
     }
   }
+
+  for (const sub of db.submissions ?? []) {
+    if (sub.learnerEmail === oldIdent) {
+      sub.learnerEmail = newIdent;
+    }
+  }
+
+  for (const goal of db.goals ?? []) {
+    if (goal.ownerEmail === oldIdent) {
+      goal.ownerEmail = newIdent;
+    }
+  }
+
+  for (const up of Object.values(db.uploads ?? {})) {
+    if (up.ownerEmail === oldIdent) {
+      up.ownerEmail = newIdent;
+    }
+  }
+
+  if (db.preferences?.[oldIdent]) {
+    const oldPref = db.preferences[oldIdent];
+    db.preferences[newIdent] = { ...oldPref, email: newIdent };
+    delete db.preferences[oldIdent];
+  }
+
+  if (db.accounts?.[oldIdent]) {
+    const oldAcc = db.accounts[oldIdent];
+    db.accounts[newIdent] = { ...oldAcc, email: newIdent };
+    delete db.accounts[oldIdent];
+  }
+}
+
+export function requestEmailUpgrade(
+  db: Database,
+  currentIdent: string,
+  newEmailInput: string,
+  nowMs = Date.now(),
+): { code: string; newEmail: string } {
+  const oldIdent = currentIdent.trim().toLowerCase();
+  const newEmail = newEmailInput.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(newEmail)) {
+    throw new StudentError("Enter a valid email address.", 400);
+  }
+
+  const student = Object.values(db.students ?? {}).find(
+    (s) => studentIdentifier(s) === oldIdent,
+  );
+  if (!student) {
+    throw new StudentError("Student account not found.", 404);
+  }
+  if (isEmailTaken(db, newEmail, student.id)) {
+    throw new StudentError(
+      "That email already belongs to another account.",
+      409,
+    );
+  }
+
+  const code = String(100000 + crypto.randomInt(900000));
+  db.emailUpgrades ??= {};
+  db.emailUpgrades[oldIdent] = {
+    oldEmail: oldIdent,
+    newEmail,
+    code,
+    expiresAt: new Date(nowMs + 30 * 60 * 1000).toISOString(),
+  };
+  return { code, newEmail };
+}
+
+export function confirmEmailUpgrade(
+  db: Database,
+  currentIdent: string,
+  codeInput: string,
+  nowMs = Date.now(),
+): StudentAccount {
+  const oldIdent = currentIdent.trim().toLowerCase();
+  const token = db.emailUpgrades?.[oldIdent];
+  if (!token) {
+    throw new StudentError("No pending email upgrade found.", 404);
+  }
+  if (Date.parse(token.expiresAt) < nowMs) {
+    delete db.emailUpgrades[oldIdent];
+    throw new StudentError("Confirmation code expired. Request a new one.", 400);
+  }
+  if (token.code !== codeInput.trim()) {
+    throw new StudentError("Incorrect confirmation code.", 400);
+  }
+
+  const student = Object.values(db.students ?? {}).find(
+    (s) => studentIdentifier(s) === oldIdent,
+  );
+  if (!student) {
+    throw new StudentError("Student account not found.", 404);
+  }
+  if (isEmailTaken(db, token.newEmail, student.id)) {
+    throw new StudentError(
+      "That email already belongs to another account.",
+      409,
+    );
+  }
+
+  student.email = token.newEmail;
+  migrateIdentityRecords(db, oldIdent, token.newEmail);
+  delete db.emailUpgrades[oldIdent];
   return student;
 }
 
-export function touchStudentActivity(db: Database, email: string): boolean {
+export function touchStudentActivity(
+  db: Database,
+  email: string,
+  nowMs = Date.now(),
+): boolean {
   if (!email) return false;
   const match = Object.values(db.students ?? {}).find(
     (s) => studentIdentifier(s) === email.toLowerCase(),
   );
   if (!match) return false;
-  match.lastActiveAt = new Date().toISOString();
+  if (match.lastActiveAt) {
+    const prev = Date.parse(match.lastActiveAt);
+    if (!Number.isNaN(prev) && nowMs - prev < LAST_ACTIVE_THROTTLE_MS) {
+      return false;
+    }
+  }
+  match.lastActiveAt = new Date(nowMs).toISOString();
   return true;
 }
