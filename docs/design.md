@@ -28,3 +28,13 @@ Home, My university, Lectures, Discover and Goals are the main destinations. Dis
 Treat the screenshots as a starting point. Prefer a different layout if it makes the learner's next step, the scope of an offer or the consequences of changing access easier to understand. Test with a first-time enrollee, a teacher editing a mixed course, and someone doing both. Check a narrow phone, long course titles, keyboard navigation, visible focus, empty states and progress without colour cues.
 
 Future candidates include personal university artwork, recurring cohorts, shared teaching and a lifelong portfolio. Test these against real needs. A person who only wants to read one course should still have a short path to it.
+
+## Interface examples
+
+These browser captures use fictional accounts. They show the same course, *Sound and space*, from both sides of the offer.
+
+- [Home on desktop](screenshots/returning.jpg) shows one account teaching, maintaining a private collection and following personal goals.
+- [Home on a phone](screenshots/mobile.jpg) keeps the same course artwork and moves goals below the library.
+- [A course offer on a phone](screenshots/offer.jpg) lets a visitor choose the course alone or the university's present and future curriculum.
+
+The original landscape and book mark live in `public/`. The interface uses locally served Source Serif 4 and DM Sans. The course cover depends on a stable course identifier so changing a title or reordering a course preserves its visual reference.

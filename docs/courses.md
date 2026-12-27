@@ -5,9 +5,9 @@ Imagine that Ada teaches sound design and also wants to study computing. She cre
 ## Run a course
 
 1. Create a university in **My university**. It starts private. Give it a name, motto and a short introduction.
-2. Add a course and choose its audience. Mix lectures, readings, notes and projects freely. Add instructions or a resource link, edit entries and move them up or down. In **Lectures**, choose the exact course to receive a session. Linking a public session does not make that session private.
+2. Add a course and choose its audience. Mix lectures, readings, notes and projects freely. Add instructions or a resource link, edit entries and move them up or down. In **Lectures**, choose the exact course to receive a session. Use **Edit course and offer** to order the courses as well. Linking a public session does not make that session private.
 3. Check the offer on **each** course before opening the university. Everything inside an offered syllabus, including its notes, is shared with the people studying it. Keep personal notes outside that syllabus.
-4. Set the university to public or invite-only. Invitations use the learner's account email and appear in the app. There is no email delivery. Send the university link yourself if needed.
+4. Set the university to public or invite-only. Invitations use the learner's account email and appear in the app. There is no email delivery. Use **Copy university link** or **Copy course link** to send the right page. A link does not grant access.
 
 The university sets the outer boundary. A private university is for its teaching team. An invite-only university accepts invited accounts. Anyone can browse a public listing. Sign-in is required to enrol. Visitors see the course description and size before joining. They receive the materials once they have access.
 
@@ -34,3 +34,13 @@ Open **Discover**, choose a university and look at what is included. Enrol in th
 The server builds a viewer-specific university before sending data to a page or returning an API response. The same policy governs changes. Stored university enrolments and direct course enrolments are separate. Completion is keyed by account within a university and uses stable item IDs. Existing shared checkmarks are treated as the owner's original progress. Legacy public and inherited course settings support both enrolment paths within the university's boundaries.
 
 The JSON store is for one application process. Move to transactional persistence before running multiple writers. Scheduled cohorts with separate rosters are tracked separately on the [project board](https://github.com/users/gmutale/projects/25).
+
+## Checking the experience locally
+
+Use two browser profiles on the [development server](http://localhost:3000). To start with a separate copy of the sample data, set `YTY_DATA_DIR` to a new empty directory before starting the server.
+
+1. Sign in as Sovereign Scholar. Create a new private university with a course offered through both routes and a second course for the teaching team only. Add a project with instructions. Open enrolment in Settings.
+2. As Independent Builder, look up the course in Discover. Check that the draft and project instructions are hidden. Enrol in the single course, complete the project and then enrol in the university.
+3. As the teacher, check People for both enrolments. Your own checkmark should still be empty. Offer the second course through the university only.
+4. Refresh as the learner. The second course should appear. Leave the university and check that the first course and checkmark remain. Leave the course to remove it from Home.
+5. Try an invite-only university. A shared link alone must not reveal materials. Invite the learner under People, sign in with the matching address and enrol. Revoke the invitation and refresh to verify that access is gone.
