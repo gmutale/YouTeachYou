@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import type { LectureStream, StreamMode } from "@/lib/types";
+import { canViewStream, isApprovedCreator } from "@/lib/vetting";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -9,8 +10,9 @@ export async function GET(req: Request) {
   const discipline = searchParams.get("discipline");
   const q = searchParams.get("q")?.trim().toLowerCase();
 
+  const user = await getSessionUser();
   const db = readDb();
-  let streams = db.streams;
+  let streams = db.streams.filter((s) => canViewStream(db, s, user.email));
 
   if (mode && mode !== "all") {
     streams = streams.filter((s) => s.mode === mode);
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
     topic?: string;
     discipline?: string;
     mode?: StreamMode;
+    visibility?: "private" | "public";
     scheduledFor?: string;
     durationMinutes?: number;
     description?: string;
@@ -57,9 +60,22 @@ export async function POST(req: Request) {
   }
 
   const db = readDb();
+  const approved = isApprovedCreator(db, user.email);
+  if (!approved && body.visibility === "public") {
+    return NextResponse.json(
+      {
+        error:
+          "Your account is pending administrator vetting. You can create private lecture drafts, but you must be approved before publishing for others.",
+      },
+      { status: 403 },
+    );
+  }
+
   const stream: LectureStream = {
     id: `str-${Math.random().toString(36).slice(2, 9)}`,
     title: body.title.trim(),
+    ownerEmail: user.email,
+    visibility: approved ? (body.visibility ?? "public") : "private",
     authorId: `auth-${user.email.replace(/[^a-z0-9]/g, "").slice(0, 10)}`,
     authorName: user.name,
     authorHandle: `@${user.email.split("@")[0]}`,

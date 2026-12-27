@@ -7,21 +7,30 @@ import type {
   Visibility,
 } from "./types";
 
-function role(uni: University, email: string) {
+function role(uni: University, email: string, ownerApproved = true) {
   const owner = !!email && uni.ownerEmail === email;
   const editor =
     owner ||
-    (!!email && uni.collabMode !== "solo" && uni.collaborators.includes(email));
+    (ownerApproved &&
+      !!email &&
+      uni.collabMode !== "solo" &&
+      uni.collaborators.includes(email));
   const invited = !!email && !!uni.invitations?.includes(email);
   const listed =
-    uni.visibility === "public" ||
-    (uni.visibility === "invite-only" && invited);
-  const enrolled = !!email && !!uni.learners?.includes(email);
+    ownerApproved &&
+    (uni.visibility === "public" ||
+      (uni.visibility === "invite-only" && invited));
+  const enrolled = ownerApproved && !!email && !!uni.learners?.includes(email);
   return { owner, editor, invited, listed, enrolled };
 }
 
-function access(uni: University, course: CourseModule, email: string) {
-  const { editor, listed, enrolled } = role(uni, email);
+function access(
+  uni: University,
+  course: CourseModule,
+  email: string,
+  ownerApproved = true,
+) {
+  const { editor, listed, enrolled } = role(uni, email, ownerApproved);
   const offer = course.visibilityOverride;
   const both = offer === "public" || offer === "inherit";
   const included = both || offer === "university";
@@ -46,12 +55,16 @@ function completedIds(uni: University, email: string) {
   );
 }
 
-export function universityView(uni: University, email: string) {
-  const viewer = role(uni, email);
+export function universityView(
+  uni: University,
+  email: string,
+  ownerApproved = true,
+) {
+  const viewer = role(uni, email, ownerApproved);
   if (!viewer.editor && !viewer.listed) return null;
   const done = new Set(completedIds(uni, email));
   const courses = uni.courses.flatMap((course) => {
-    const rights = access(uni, course, email);
+    const rights = access(uni, course, email, ownerApproved);
     if (!rights.visible) return [];
     return [
       {
@@ -107,9 +120,13 @@ export function universityView(uni: University, email: string) {
 export type UniversityView = NonNullable<ReturnType<typeof universityView>>;
 export type CourseView = UniversityView["courses"][number];
 
-export function catalogue(universities: University[], email: string) {
+export function catalogue(
+  universities: University[],
+  email: string,
+  isOwnerApproved: (ownerEmail: string) => boolean = () => true,
+) {
   return universities
-    .map((u) => universityView(u, email))
+    .map((u) => universityView(u, email, isOwnerApproved(u.ownerEmail)))
     .filter((u) => u !== null);
 }
 
@@ -169,8 +186,17 @@ export function createUniversity(
   email: string,
   name: string,
   body: Input,
+  creatorApproved = true,
 ): University {
   requireAccess(!!email);
+  const vis = visibility(body.visibility ?? "private");
+  const collab = collaboration(body.collabMode ?? "solo");
+  if (!creatorApproved && (vis !== "private" || collab !== "solo")) {
+    throw new CourseError(
+      "Your account is pending administrator vetting. Keep your university private and solo until approved.",
+      403,
+    );
+  }
   return {
     id: crypto.randomUUID(),
     name: title(body.name),
@@ -178,8 +204,8 @@ export function createUniversity(
     ownerEmail: email,
     motto: text(body.motto),
     manifesto: text(body.manifesto, 5000),
-    visibility: visibility(body.visibility ?? "private"),
-    collabMode: collaboration(body.collabMode ?? "solo"),
+    visibility: vis,
+    collabMode: collab,
     courses: [],
     collaborators: [],
     createdAt: new Date().toISOString(),
@@ -210,9 +236,16 @@ function material(value: unknown) {
 }
 
 // Callers persist only after a successful change. Authority always comes from the session.
-export function changeUniversity(uni: University, email: string, body: Input) {
+export function changeUniversity(
+  uni: University,
+  email: string,
+  body: Input,
+  options: { ownerApproved?: boolean; actorApproved?: boolean } = {},
+) {
+  const ownerApproved = options.ownerApproved ?? true;
+  const actorApproved = options.actorApproved ?? true;
   requireAccess(!!email);
-  const { owner, editor, listed } = role(uni, email);
+  const { owner, editor, listed } = role(uni, email, ownerApproved);
   requireAccess(editor || listed);
   const action = body.action;
   switch (action) {
@@ -222,16 +255,41 @@ export function changeUniversity(uni: University, email: string, body: Input) {
       if (body.motto !== undefined) uni.motto = text(body.motto);
       if (body.manifesto !== undefined)
         uni.manifesto = text(body.manifesto, 5000);
-      if (body.visibility !== undefined)
-        uni.visibility = visibility(body.visibility);
-      if (body.collabMode !== undefined)
-        uni.collabMode = collaboration(body.collabMode);
+      if (body.visibility !== undefined) {
+        const nextVis = visibility(body.visibility);
+        if (!ownerApproved && nextVis !== "private") {
+          throw new CourseError(
+            "Your account must be vetted and approved by an administrator before publishing or sharing a university.",
+            403,
+          );
+        }
+        uni.visibility = nextVis;
+      }
+      if (body.collabMode !== undefined) {
+        const nextCollab = collaboration(body.collabMode);
+        if (!ownerApproved && nextCollab !== "solo") {
+          throw new CourseError(
+            "Your account must be vetted and approved by an administrator before enabling collaboration.",
+            403,
+          );
+        }
+        uni.collabMode = nextCollab;
+      }
       return;
     case "inviteCollaborator":
     case "removeCollaborator":
     case "inviteLearner":
     case "removeLearner": {
       requireAccess(owner);
+      if (
+        !ownerApproved &&
+        (action === "inviteCollaborator" || action === "inviteLearner")
+      ) {
+        throw new CourseError(
+          "Your account must be vetted and approved by an administrator before inviting others.",
+          403,
+        );
+      }
       const address = text(
         body.email ?? body.collaboratorEmail,
         254,
@@ -262,24 +320,36 @@ export function changeUniversity(uni: University, email: string, body: Input) {
     case "leaveUniversity":
       uni.learners = without(uni.learners, email);
       return;
-    case "addCourse":
+    case "addCourse": {
       requireAccess(editor);
+      const nextOffer = owner
+        ? offer(body.visibilityOverride ?? "private")
+        : "private";
+      if (
+        !ownerApproved &&
+        nextOffer !== "private" &&
+        nextOffer !== "inherit"
+      ) {
+        throw new CourseError(
+          "Your account must be vetted and approved by an administrator before publishing a course for others.",
+          403,
+        );
+      }
       uni.courses.push({
         id: crypto.randomUUID(),
         title: title(body.courseTitle),
         department: text(body.department) || "General studies",
         description: text(body.description, 2000),
-        visibilityOverride: owner
-          ? offer(body.visibilityOverride ?? "private")
-          : "private",
+        visibilityOverride: nextOffer,
         items: [],
       });
       return;
+    }
   }
 
   const course = uni.courses.find((c) => c.id === body.courseId);
   if (!course) throw new CourseError("Course unavailable.", 404);
-  const rights = access(uni, course, email);
+  const rights = access(uni, course, email, ownerApproved);
   if (!rights.visible) throw new CourseError("Course unavailable.", 404);
   if (action === "moveCourse") {
     requireAccess(editor);
@@ -291,7 +361,18 @@ export function changeUniversity(uni: University, email: string, body: Input) {
       requireAccess(editor);
       if (body.visibilityOverride !== undefined) {
         requireAccess(owner);
-        course.visibilityOverride = offer(body.visibilityOverride);
+        const nextOffer = offer(body.visibilityOverride);
+        if (
+          !ownerApproved &&
+          nextOffer !== "private" &&
+          nextOffer !== "inherit"
+        ) {
+          throw new CourseError(
+            "Your account must be vetted and approved by an administrator before publishing a course for others.",
+            403,
+          );
+        }
+        course.visibilityOverride = nextOffer;
       }
       course.title = title(body.courseTitle);
       course.department = text(body.department) || "General studies";
@@ -306,6 +387,12 @@ export function changeUniversity(uni: University, email: string, body: Input) {
       return;
     case "addItem": {
       requireAccess(rights.contribute);
+      if (!owner && !actorApproved) {
+        throw new CourseError(
+          "Your account must be vetted and approved by an administrator before contributing to others' courses.",
+          403,
+        );
+      }
       const data = input(body.item);
       const item = material(data);
       course.items.push({

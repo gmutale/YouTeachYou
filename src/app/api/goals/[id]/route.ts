@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { generateScaffoldedMilestones, readDb, writeDb } from "@/lib/store";
+import { isApprovedCreator } from "@/lib/vetting";
 
 export async function PATCH(
   req: Request,
@@ -55,6 +56,15 @@ export async function PATCH(
   }
 
   if (typeof body.isPublic === "boolean") {
+    if (body.isPublic && !isApprovedCreator(db, user.email)) {
+      return NextResponse.json(
+        {
+          error:
+            "Your account is pending administrator vetting. You can keep goals private, but must be approved before sharing them publicly.",
+        },
+        { status: 403 },
+      );
+    }
     goal.isPublic = body.isPublic;
   }
 

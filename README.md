@@ -14,6 +14,14 @@ In development, sign in as Dr. Elena Vance to teach at the public guild. Use Ind
 
 Production requires a unique `AUTH_SECRET` and Google OAuth configuration for sign-in. Configure `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` with the callback path `/api/auth/callback/google`. Demo sign-in is disabled in production. Restart with a fresh secret when moving from a demo environment to invalidate its sessions.
 
+## Hosting and TLS
+
+The production site (`youteachyou.com`, `www.youteachyou.com`) is served behind Apache on `nix03.atihow.com` (`/etc/apache2/sites-available/youteachyou.com.conf`).
+
+- **Certificate:** `/etc/ssl/cloudflare/youteachyou.com.pem` (`root:root`, `644`) — Cloudflare Origin CA certificate (`*.youteachyou.com`, `youteachyou.com`, valid Dec 27 2026 – Dec 23 2041).
+- **Private key:** `/etc/ssl/cloudflare/youteachyou.com.key` (`root:root`, `600`).
+- **Reload after cert rotation:** `apache2ctl configtest && systemctl reload apache2`.
+
 ## Checks
 
 Run `npm test`, `npm run lint` and `npm run build`. Use `npm start` to serve a production build. The app uses the Next.js App Router, React, Auth.js and Tailwind CSS. Lecture entries represent sessions and shared notes. The app does not host a video transport.

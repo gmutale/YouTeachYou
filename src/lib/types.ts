@@ -1,6 +1,18 @@
 export type Visibility = "private" | "invite-only" | "public";
 export type CollabMode = "solo" | "invite" | "open";
 export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
+export type CreatorStatus = "pending" | "approved" | "suspended";
+
+export interface UserAccount {
+  email: string;
+  name: string;
+  status: CreatorStatus;
+  role: "admin" | "member";
+  requestedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNote?: string;
+}
 
 export type Offer =
   "inherit" | "public" | "private" | "university" | "standalone";
@@ -55,6 +67,8 @@ export interface StreamNote {
 export interface LectureStream {
   id: string;
   title: string;
+  ownerEmail?: string;
+  visibility?: "private" | "public";
   authorId: string;
   authorName: string;
   authorHandle: string;
@@ -114,4 +128,5 @@ export interface Database {
   authors: Author[];
   goals: Goal[];
   preferences: Record<string, UserPreferences>;
+  accounts: Record<string, UserAccount>;
 }

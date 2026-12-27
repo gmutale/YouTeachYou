@@ -6,6 +6,7 @@ import {
   input,
   universityView,
 } from "@/lib/universities";
+import { isApprovedCreator } from "@/lib/vetting";
 
 export async function PATCH(
   req: Request,
@@ -20,9 +21,13 @@ export async function PATCH(
     const db = readDb();
     const uni = db.universities.find((u) => u.id === id);
     if (!uni) throw new CourseError("University unavailable.", 404);
-    changeUniversity(uni, user.email, body);
+    const ownerApproved = isApprovedCreator(db, uni.ownerEmail);
+    const actorApproved = isApprovedCreator(db, user.email);
+    changeUniversity(uni, user.email, body, { ownerApproved, actorApproved });
     writeDb(db);
-    return Response.json({ university: universityView(uni, user.email) });
+    return Response.json({
+      university: universityView(uni, user.email, ownerApproved),
+    });
   } catch (error) {
     if (!(error instanceof CourseError)) throw error;
     return Response.json({ error: error.message }, { status: error.status });

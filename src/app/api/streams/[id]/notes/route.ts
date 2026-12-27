@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
+import { canViewStream, isApprovedCreator } from "@/lib/vetting";
 
 export async function POST(
   req: Request,
@@ -18,8 +19,20 @@ export async function POST(
 
   const db = readDb();
   const stream = db.streams.find((s) => s.id === id);
-  if (!stream) {
+  if (!stream || !canViewStream(db, stream, user.email)) {
     return NextResponse.json({ error: "Stream not found" }, { status: 404 });
+  }
+  if (
+    stream.ownerEmail !== user.email &&
+    !isApprovedCreator(db, user.email)
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Your account is pending administrator vetting. You can take notes on your own private streams, but must be approved to post notes on others' streams.",
+      },
+      { status: 403 },
+    );
   }
 
   const note = {

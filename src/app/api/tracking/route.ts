@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb, writeDb } from "@/lib/store";
+import { canViewStream } from "@/lib/vetting";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -17,8 +18,9 @@ export async function GET() {
 
   const trackedFeed = db.streams.filter(
     (s) =>
-      prefs.trackedTopics.includes(s.discipline) ||
-      prefs.trackedAuthorIds.includes(s.authorId),
+      canViewStream(db, s, user.email) &&
+      (prefs.trackedTopics.includes(s.discipline) ||
+        prefs.trackedAuthorIds.includes(s.authorId)),
   );
 
   return NextResponse.json({

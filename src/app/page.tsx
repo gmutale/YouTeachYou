@@ -10,12 +10,15 @@ import {
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
+import { canViewStream, isApprovedCreator } from "@/lib/vetting";
 import { CourseCover } from "@/components/CourseCover";
 
 export default async function HomePage() {
   const { email, isGuest } = await getSessionUser();
   const db = readDb();
-  const unis = catalogue(db.universities, email);
+  const unis = catalogue(db.universities, email, (owner) =>
+    isApprovedCreator(db, owner),
+  );
   const courses = unis.flatMap((u) =>
     u.courses
       .filter((c) => c.study)
@@ -28,6 +31,7 @@ export default async function HomePage() {
   const next = courses.find(({ c }) => c.items.some((i) => !i.completed));
   const live = db.streams.find(
     (s) =>
+      canViewStream(db, s, email) &&
       s.mode === "live-impromptu" &&
       courses.some(({ c }) =>
         c.items.some((i) => !i.completed && i.sourceStreamId === s.id),

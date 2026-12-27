@@ -18,7 +18,9 @@ export function readDb(): Database {
     return initial;
   }
   const raw = fs.readFileSync(DB_PATH, "utf8");
-  return JSON.parse(raw) as Database;
+  const parsed = JSON.parse(raw) as Database;
+  parsed.accounts ??= {};
+  return parsed;
 }
 
 export function writeDb(db: Database): void {

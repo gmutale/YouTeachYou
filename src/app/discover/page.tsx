@@ -4,6 +4,7 @@ import { TrackingHub } from "@/components/TrackingHub";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
+import { canViewStream, isApprovedCreator } from "@/lib/vetting";
 
 export default async function DiscoverPage({
   searchParams,
@@ -13,18 +14,21 @@ export default async function DiscoverPage({
   const user = await getSessionUser();
   const db = readDb();
   const prefs = getOrCreatePreferences(db, user.email);
+  const visibleStreams = db.streams.filter((s) =>
+    canViewStream(db, s, user.email),
+  );
   const allTopics = Array.from(
     new Set([
-      ...db.streams.map((s) => s.discipline),
+      ...visibleStreams.map((s) => s.discipline),
       ...db.authors.flatMap((a) => a.disciplines),
       ...prefs.trackedTopics,
     ]),
   ).sort();
   const { q } = await searchParams;
   const query = typeof q === "string" ? q.trim().toLowerCase() : "";
-  const results = catalogue(db.universities, user.email).filter(
-    (u) => u.listed,
-  );
+  const results = catalogue(db.universities, user.email, (owner) =>
+    isApprovedCreator(db, owner),
+  ).filter((u) => u.listed);
   return (
     <>
       <h1>Discover</h1>
@@ -97,7 +101,7 @@ export default async function DiscoverPage({
           initialPreferences={prefs}
           authors={db.authors}
           allTopics={allTopics}
-          allStreams={db.streams}
+          allStreams={visibleStreams}
         />
       )}
     </>

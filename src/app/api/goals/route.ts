@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { generateScaffoldedMilestones, readDb, writeDb } from "@/lib/store";
 import type { Goal } from "@/lib/types";
+import { canViewGoal, isApprovedCreator } from "@/lib/vetting";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -9,7 +10,7 @@ export async function GET() {
 
   const myGoals = db.goals.filter((g) => g.ownerEmail === user.email);
   const inspirationGoals = db.goals.filter(
-    (g) => g.isPublic && g.ownerEmail !== user.email,
+    (g) => g.ownerEmail !== user.email && canViewGoal(db, g, user.email),
   );
 
   return NextResponse.json({ myGoals, inspirationGoals });
@@ -39,6 +40,15 @@ export async function POST(req: Request) {
   const discipline = body.discipline?.trim() || "Interdisciplinary";
 
   const db = readDb();
+  if (body.isPublic && !isApprovedCreator(db, user.email)) {
+    return NextResponse.json(
+      {
+        error:
+          "Your account is pending administrator vetting. You can create private goals, but must be approved before sharing them publicly.",
+      },
+      { status: 403 },
+    );
+  }
   const goal: Goal = {
     id: `goal-${Math.random().toString(36).slice(2, 9)}`,
     ownerEmail: user.email,
