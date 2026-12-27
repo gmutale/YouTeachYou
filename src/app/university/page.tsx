@@ -34,6 +34,8 @@ export default async function UniversityPage({
       create={params.new === "1"}
       courseId={params.course}
       guest={user.isGuest}
+      ownerEmail={user.email}
+      preferredLanguage={user.preferredLanguage}
     />
   );
 }

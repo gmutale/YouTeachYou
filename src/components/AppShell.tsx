@@ -131,6 +131,7 @@ export function AppShell({
       <footer className="wrap row between">
         <span>You Teach You</span>
         <div className="row flow">
+          <Link href="/about">About</Link>
           <Link href="/offline">Offline</Link>
           <Link href="/guidelines">Guidelines</Link>
           <Link href="/publish">Publish</Link>

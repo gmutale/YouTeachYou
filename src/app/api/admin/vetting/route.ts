@@ -85,7 +85,11 @@ export async function POST(req: Request) {
       account.status = "approved";
       account.publishingPaid = true;
       account.publisherPlan = "ngo-free";
+      account.ngoRejectionReason = undefined;
       account.paidAt = new Date().toISOString();
+    } else if (ngoStatus === "rejected") {
+      account.ngoRejectionReason =
+        body?.reviewNote?.trim() || "Proof of not-for-profit status was not accepted.";
     }
   }
   account.reviewedAt = new Date().toISOString();

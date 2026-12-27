@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, useRef, useEffect } from "react";
 import { ArrowRight, CopyPlus, Landmark, Plus, Users } from "lucide-react";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
+import { EmailUpgradePanel } from "./EmailUpgradePanel";
 import { StudentManager } from "./StudentManager";
 
 type Props = {
@@ -15,6 +17,8 @@ type Props = {
   editableUniversities?: { id: string; name: string }[];
   create: boolean;
   guest: boolean;
+  ownerEmail?: string;
+  preferredLanguage?: string;
   courseId?: string;
   requestedId?: string;
 };
@@ -104,6 +108,45 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
           <small>
             Cloners copy courses and materials into their own private
             university without your students, progress, or comments.
+          </small>
+          <label>
+            Minimum student PIN length (4–32)
+            <input
+              type="number"
+              min={4}
+              max={32}
+              name="minPinLength"
+              defaultValue={uni.minPinLength ?? 6}
+            />
+          </label>
+          <label>
+            University logo URL (or upload below)
+            <input
+              name="logoUrl"
+              placeholder="https:// or /api/uploads/..."
+              defaultValue={uni.logoUrl}
+            />
+          </label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label>
+              Primary brand colour
+              <input
+                name="brandPrimary"
+                placeholder="#174B41"
+                defaultValue={uni.brandPrimary}
+              />
+            </label>
+            <label>
+              Accent colour
+              <input
+                name="brandAccent"
+                placeholder="#DF6131"
+                defaultValue={uni.brandAccent}
+              />
+            </label>
+          </div>
+          <small>
+            Brand colours must have readable contrast on ivory paper.
           </small>
         </>
       )}
@@ -217,6 +260,8 @@ export function UniversityBuilder({
   editableUniversities = [],
   create,
   guest,
+  ownerEmail = "",
+  preferredLanguage,
   courseId,
   requestedId,
 }: Props) {
@@ -356,9 +401,31 @@ export function UniversityBuilder({
         </section>
       ) : (
         <>
-          <section className="landscape">
+          <section
+            className="landscape"
+            style={
+              uni.brandPrimary || uni.brandAccent
+                ? ({
+                    borderColor: uni.brandAccent || uni.brandPrimary,
+                    "--uni-primary": uni.brandPrimary,
+                    "--uni-accent": uni.brandAccent,
+                  } as React.CSSProperties)
+                : undefined
+            }
+          >
             <div className="kicker">
-              <Landmark size={16} />
+              {uni.logoUrl ? (
+                <Image
+                  src={uni.logoUrl}
+                  alt=""
+                  width={24}
+                  height={24}
+                  unoptimized
+                  className="h-6 w-6 rounded object-cover"
+                />
+              ) : (
+                <Landmark size={16} />
+              )}
               {uni.visibility} ·{" "}
               {uni.owner
                 ? "Owner"
@@ -521,6 +588,8 @@ export function UniversityBuilder({
                   uni={uni}
                   save={save}
                   guest={guest}
+                  ownerEmail={ownerEmail}
+                  preferredLanguage={preferredLanguage}
                   expanded={c.id === courseId}
                   editableUniversities={editableUniversities}
                   onNotice={setNotice}
@@ -607,10 +676,12 @@ export function UniversityBuilder({
                   </button>
                 </div>
               )}
+              {!guest && <EmailUpgradePanel onNotice={setNotice} />}
               {(uni.owner || uni.editor) && (
                 <StudentManager
                   universityId={uni.id}
                   isOwner={uni.owner}
+                  minPinLength={uni.minPinLength}
                   onNotice={setNotice}
                 />
               )}

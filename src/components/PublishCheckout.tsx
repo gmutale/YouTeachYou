@@ -61,7 +61,13 @@ export function PublishCheckout({
   const [ngoStatus, setNgoStatus] = useState(user.ngoStatus ?? "none");
   const [orgName, setOrgName] = useState("");
   const [proof, setProof] = useState<{ url: string; name: string } | null>(null);
-  const [donationDismissed, setDonationDismissed] = useState(false);
+  const [donationDismissed, setDonationDismissed] = useState(() => {
+    if (!user.donationPromptDismissedAt) return false;
+    const ms = Date.parse(user.donationPromptDismissedAt);
+    // Re-show occasionally (after 30 days)
+    return !Number.isNaN(ms) && Date.now() - ms < 30 * 24 * 60 * 60 * 1000;
+  });
+  const [donationDollars, setDonationDollars] = useState(10);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(
     canceled ? "Checkout canceled. No charge was made." : null,
@@ -74,10 +80,14 @@ export function PublishCheckout({
     try {
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("scope", "ngo");
       const res = await fetch("/api/uploads", { method: "POST", body: fd });
       if (res.ok) {
         const data = (await res.json()) as { url: string; fileName: string };
         setProof({ url: data.url, name: data.fileName });
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setMessage(err.error || "Could not upload proof document.");
       }
     } finally {
       setBusy(false);
@@ -230,38 +240,80 @@ export function PublishCheckout({
             </Link>
           </section>
 
-          {user.publisherPlan === "ngo-free" && !donationDismissed && (
-            <section className="panel space-y-2">
-              <div className="row between">
-                <div className="row text-sm font-semibold">
-                  <Heart className="h-4 w-4 text-[#D94E28]" />
-                  Optional community support
+          {user.publisherPlan === "ngo-free" &&
+            stripeLive &&
+            !donationDismissed && (
+              <section className="panel space-y-2">
+                <div className="row between">
+                  <div className="row text-sm font-semibold">
+                    <Heart className="h-4 w-4 text-[#D94E28]" />
+                    Optional community support
+                  </div>
+                  <button
+                    type="button"
+                    className="text-link text-xs"
+                    onClick={async () => {
+                      setDonationDismissed(true);
+                      await fetch("/api/payments/donate", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "dismiss" }),
+                      });
+                    }}
+                  >
+                    Dismiss
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="text-link text-xs"
-                  onClick={() => setDonationDismissed(true)}
-                >
-                  Dismiss
-                </button>
-              </div>
-              <p className="text-xs opacity-85">
-                Your not-for-profit Publisher Pass is free with no ongoing
-                fees. If You Teach You helps your mission, you can optionally
-                chip in once to help cover hosting and moderation.
-              </p>
-              <button
-                type="button"
-                className="btn compact pale"
-                onClick={() => {
-                  setPlan("monthly");
-                  setPaid(false);
-                }}
-              >
-                Make an optional one-time contribution
-              </button>
-            </section>
-          )}
+                <p className="text-xs opacity-85">
+                  Your not-for-profit Publisher Pass is free with no ongoing
+                  fees. If You Teach You helps your mission, you can optionally
+                  make a one-time contribution to help cover hosting and
+                  moderation.
+                </p>
+                <div className="row flow">
+                  <select
+                    aria-label="Donation amount"
+                    value={donationDollars}
+                    onChange={(e) => setDonationDollars(Number(e.target.value))}
+                  >
+                    <option value={10}>$10</option>
+                    <option value={25}>$25</option>
+                    <option value={50}>$50</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="btn compact pale"
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const res = await fetch("/api/payments/donate", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "donate",
+                            amountDollars: donationDollars,
+                          }),
+                        });
+                        const data = (await res.json()) as {
+                          url?: string;
+                          error?: string;
+                        };
+                        if (data.url) {
+                          window.location.href = data.url;
+                        } else if (data.error) {
+                          setMessage(data.error);
+                        }
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Make a one-time donation
+                  </button>
+                </div>
+              </section>
+            )}
         </div>
       ) : (
         <div className="space-y-6">
@@ -349,7 +401,15 @@ export function PublishCheckout({
                 Your NGO application is pending administrator review.
               </p>
             ) : (
-              <form onSubmit={handleNgoApply} className="fields">
+              <>
+                {ngoStatus === "rejected" && (
+                  <p className="text-xs text-[#8A1F11]">
+                    <strong>Previous NGO application not approved:</strong>{" "}
+                    {user.ngoRejectionReason ||
+                      "Please upload clearer proof of not-for-profit status."}
+                  </p>
+                )}
+                <form onSubmit={handleNgoApply} className="fields">
                 <label>
                   Organization name *
                   <input
@@ -381,6 +441,7 @@ export function PublishCheckout({
                   </button>
                 </div>
               </form>
+              </>
             )}
           </section>
         </div>

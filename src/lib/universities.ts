@@ -116,6 +116,10 @@ export function universityView(
     allowedCloners: viewer.owner ? (uni.allowedCloners ?? []) : undefined,
     canClone: canCloneUniversity(uni, email, ownerApproved),
     clonedFrom: uni.clonedFrom,
+    minPinLength: uni.minPinLength ?? 6,
+    logoUrl: uni.logoUrl,
+    brandPrimary: uni.brandPrimary,
+    brandAccent: uni.brandAccent,
     myProgressShared: Boolean(uni.progressSharing?.[email]?.learnerApproved),
     teacherRequestedProgress: Boolean(
       uni.progressSharing?.[email]?.teacherRequested,
@@ -174,6 +178,32 @@ const collaboration = (v: unknown) =>
   option<CollabMode>(v, ["solo", "invite", "open"]);
 const clonePolicyOption = (v: unknown) =>
   option<ClonePolicy>(v, ["none", "selected", "everyone"]);
+
+function hexColor(value: unknown): string | undefined {
+  const s = text(value, 20);
+  if (!s) return undefined;
+  if (!/^#[0-9a-fA-F]{6}$/.test(s)) {
+    throw new CourseError("Use a 6-digit hex colour like #174B41.");
+  }
+  if (!hasReadableContrast(s)) {
+    throw new CourseError(
+      "Choose a darker brand colour so text stays readable on ivory paper.",
+    );
+  }
+  return s;
+}
+
+export function hasReadableContrast(hex: string): boolean {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const lin = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  // Ivory #FAF9F4 has relative luminance ~0.953; require >= 4.5:1 contrast
+  const ratio = (0.953 + 0.05) / (L + 0.05);
+  return ratio >= 4.5;
+}
 function emailList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return [
@@ -344,6 +374,31 @@ export function changeUniversity(
       }
       if (body.allowedCloners !== undefined) {
         uni.allowedCloners = emailList(body.allowedCloners);
+      }
+      if (body.minPinLength !== undefined) {
+        const n = Number(body.minPinLength);
+        if (!Number.isInteger(n) || n < 4 || n > 32) {
+          throw new CourseError("Minimum PIN length must be between 4 and 32.");
+        }
+        uni.minPinLength = n;
+      }
+      if (body.logoUrl !== undefined) {
+        const logo = text(body.logoUrl, 500);
+        if (
+          logo &&
+          !logo.startsWith("/api/uploads/") &&
+          (!URL.canParse(logo) ||
+            !["http:", "https:"].includes(new URL(logo).protocol))
+        ) {
+          throw new CourseError("Use an uploaded logo or an http/https URL.");
+        }
+        uni.logoUrl = logo || undefined;
+      }
+      if (body.brandPrimary !== undefined) {
+        uni.brandPrimary = hexColor(body.brandPrimary);
+      }
+      if (body.brandAccent !== undefined) {
+        uni.brandAccent = hexColor(body.brandAccent);
       }
       return;
     case "inviteCollaborator":
