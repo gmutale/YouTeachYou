@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/session";
+import { readDb, writeDb } from "@/lib/store";
+import type { LectureStream, StreamMode } from "@/lib/types";
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const mode = searchParams.get("mode");
+  const discipline = searchParams.get("discipline");
+  const q = searchParams.get("q")?.trim().toLowerCase();
+
+  const db = readDb();
+  let streams = db.streams;
+
+  if (mode && mode !== "all") {
+    streams = streams.filter((s) => s.mode === mode);
+  }
+  if (discipline && discipline !== "all") {
+    streams = streams.filter((s) => s.discipline === discipline);
+  }
+  if (q) {
+    streams = streams.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.authorName.toLowerCase().includes(q) ||
+        s.topic.toLowerCase().includes(q) ||
+        s.discipline.toLowerCase().includes(q)
+    );
+  }
+
+  return NextResponse.json({
+    streams,
+    totalCatalogCount: 340 + db.streams.length,
+  });
+}
+
+export async function POST(req: Request) {
+  const user = await getSessionUser();
+  const body = (await req.json()) as {
+    title?: string;
+    topic?: string;
+    discipline?: string;
+    mode?: StreamMode;
+    scheduledFor?: string;
+    durationMinutes?: number;
+    description?: string;
+    syllabusPoints?: string[];
+  };
+
+  if (!body.title?.trim() || !body.discipline?.trim()) {
+    return NextResponse.json(
+      { error: "Title and discipline are required" },
+      { status: 400 }
+    );
+  }
+
+  const db = readDb();
+  const stream: LectureStream = {
+    id: `str-${Math.random().toString(36).slice(2, 9)}`,
+    title: body.title.trim(),
+    authorId: `auth-${user.email.replace(/[^a-z0-9]/g, "").slice(0, 10)}`,
+    authorName: user.name,
+    authorHandle: `@${user.email.split("@")[0]}`,
+    topic: body.topic?.trim() || body.discipline.trim(),
+    discipline: body.discipline.trim(),
+    mode: body.mode ?? "live-impromptu",
+    scheduledFor: body.mode === "scheduled" ? body.scheduledFor || "Soon" : undefined,
+    durationMinutes: body.durationMinutes ?? 45,
+    viewersCount: body.mode === "live-impromptu" ? 1 : 0,
+    description:
+      body.description?.trim() ||
+      "Community-led lecture stream on You Teach You.",
+    syllabusPoints: body.syllabusPoints?.length
+      ? body.syllabusPoints
+      : ["Open inquiry & live Q&A"],
+    streamNotes: [],
+    createdAt: new Date().toISOString(),
+  };
+
+  db.streams.unshift(stream);
+  writeDb(db);
+
+  return NextResponse.json({ stream }, { status: 201 });
+}

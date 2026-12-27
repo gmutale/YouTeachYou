@@ -1,0 +1,108 @@
+export type Visibility = "private" | "invite-only" | "public";
+export type CollabMode = "solo" | "invite" | "open";
+export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
+
+export interface CuratedItem {
+  id: string;
+  type: "lecture" | "reading" | "note" | "project";
+  title: string;
+  authorName?: string;
+  sourceStreamId?: string;
+  notes?: string;
+  completed: boolean;
+  addedAt: string;
+}
+
+export interface CourseModule {
+  id: string;
+  title: string;
+  department: string;
+  visibilityOverride: "inherit" | "private" | "public";
+  items: CuratedItem[];
+}
+
+export interface University {
+  id: string;
+  ownerEmail: string;
+  ownerName: string;
+  name: string;
+  motto: string;
+  manifesto: string;
+  visibility: Visibility;
+  collabMode: CollabMode;
+  inviteCode: string;
+  collaborators: string[];
+  courses: CourseModule[];
+  createdAt: string;
+}
+
+export interface StreamNote {
+  id: string;
+  authorName: string;
+  timestamp: string;
+  text: string;
+}
+
+export interface LectureStream {
+  id: string;
+  title: string;
+  authorId: string;
+  authorName: string;
+  authorHandle: string;
+  topic: string;
+  discipline: string;
+  mode: StreamMode;
+  scheduledFor?: string;
+  durationMinutes: number;
+  viewersCount: number;
+  description: string;
+  syllabusPoints: string[];
+  streamNotes: StreamNote[];
+  createdAt: string;
+}
+
+export interface Author {
+  id: string;
+  name: string;
+  handle: string;
+  bio: string;
+  disciplines: string[];
+  lectureCount: number;
+  followerCount: number;
+  isLiveNow?: boolean;
+}
+
+export interface GoalMilestone {
+  id: string;
+  title: string;
+  guidance?: string;
+  completed: boolean;
+}
+
+export interface Goal {
+  id: string;
+  ownerEmail: string;
+  title: string;
+  description: string;
+  discipline: string;
+  scaffoldingLevel: number; // 0 = Total Control, 100 = 100% Scaffolding/Help
+  isPublic: boolean;
+  inspiredBy?: string;
+  milestones: GoalMilestone[];
+  createdAt: string;
+}
+
+export interface UserPreferences {
+  email: string;
+  trackedTopics: string[];
+  trackedAuthorIds: string[];
+  activeUniversityId?: string;
+}
+
+export interface Database {
+  universities: University[];
+  streams: LectureStream[];
+  authors: Author[];
+  goals: Goal[];
+  preferences: Record<string, UserPreferences>;
+}
