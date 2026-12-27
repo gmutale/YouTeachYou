@@ -9,7 +9,7 @@ export async function GET() {
 
   const myGoals = db.goals.filter((g) => g.ownerEmail === user.email);
   const inspirationGoals = db.goals.filter(
-    (g) => g.isPublic && g.ownerEmail !== user.email
+    (g) => g.isPublic && g.ownerEmail !== user.email,
   );
 
   return NextResponse.json({ myGoals, inspirationGoals });
@@ -17,6 +17,8 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
+  if (user.isGuest)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const body = (await req.json()) as {
     title?: string;
     description?: string;
@@ -27,7 +29,10 @@ export async function POST(req: Request) {
   };
 
   if (!body.title?.trim()) {
-    return NextResponse.json({ error: "Goal title is required" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Goal title is required" },
+      { status: 400 },
+    );
   }
 
   const level = Math.max(0, Math.min(100, body.scaffoldingLevel ?? 50));
@@ -45,7 +50,11 @@ export async function POST(req: Request) {
     scaffoldingLevel: level,
     isPublic: body.isPublic ?? false,
     inspiredBy: body.inspiredBy,
-    milestones: generateScaffoldedMilestones(body.title.trim(), discipline, level),
+    milestones: generateScaffoldedMilestones(
+      body.title.trim(),
+      discipline,
+      level,
+    ),
     createdAt: new Date().toISOString(),
   };
 

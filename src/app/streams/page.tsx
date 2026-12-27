@@ -1,6 +1,7 @@
 import { StreamsHub } from "@/components/StreamsHub";
 import { getSessionUser } from "@/lib/session";
-import { getOrCreatePreferences, readDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { catalogue } from "@/lib/universities";
 
 export default async function StreamsPage({
   searchParams,
@@ -10,22 +11,21 @@ export default async function StreamsPage({
   const { focus } = await searchParams;
   const user = await getSessionUser();
   const db = readDb();
-  const prefs = getOrCreatePreferences(db, user.email);
-
-  const myUniversities = db.universities.filter(
-    (u) =>
-      u.ownerEmail === user.email ||
-      u.collaborators.includes(user.email) ||
-      u.collabMode === "open"
+  const destinations = catalogue(db.universities, user.email).flatMap((u) =>
+    u.courses
+      .filter((c) => c.contribute)
+      .map((c) => ({
+        universityId: u.id,
+        courseId: c.id,
+        label: u.name + " · " + c.title,
+      })),
   );
-
   return (
     <StreamsHub
       initialStreams={db.streams}
-      myUniversities={myUniversities}
-      defaultUniId={prefs.activeUniversityId ?? myUniversities[0]?.id}
+      destinations={destinations}
+      guest={user.isGuest}
       initialFocusId={focus}
-      totalCatalogCount={340 + db.streams.length}
     />
   );
 }

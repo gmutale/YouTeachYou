@@ -4,10 +4,20 @@ import { generateScaffoldedMilestones, readDb, writeDb } from "@/lib/store";
 
 export async function PATCH(
   req: Request,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
   const user = await getSessionUser();
+  if (user.isGuest)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  const body = (await req.json()) as {
+    scaffoldingLevel?: number;
+    regenerateMilestones?: boolean;
+    toggleMilestoneId?: string;
+    newMilestoneTitle?: string;
+    isPublic?: boolean;
+  };
+
   const db = readDb();
   const goal = db.goals.find((g) => g.id === id);
 
@@ -18,27 +28,21 @@ export async function PATCH(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = (await req.json()) as {
-    scaffoldingLevel?: number;
-    regenerateMilestones?: boolean;
-    toggleMilestoneId?: string;
-    newMilestoneTitle?: string;
-    isPublic?: boolean;
-  };
-
   if (typeof body.scaffoldingLevel === "number") {
     goal.scaffoldingLevel = Math.max(0, Math.min(100, body.scaffoldingLevel));
     if (body.regenerateMilestones) {
       goal.milestones = generateScaffoldedMilestones(
         goal.title,
         goal.discipline,
-        goal.scaffoldingLevel
+        goal.scaffoldingLevel,
       );
     }
   }
 
   if (body.toggleMilestoneId) {
-    const m = goal.milestones.find((item) => item.id === body.toggleMilestoneId);
+    const m = goal.milestones.find(
+      (item) => item.id === body.toggleMilestoneId,
+    );
     if (m) m.completed = !m.completed;
   }
 
@@ -60,10 +64,12 @@ export async function PATCH(
 
 export async function DELETE(
   _req: Request,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
   const user = await getSessionUser();
+  if (user.isGuest)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const db = readDb();
   const goal = db.goals.find((g) => g.id === id);
 

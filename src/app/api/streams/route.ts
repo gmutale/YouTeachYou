@@ -24,18 +24,20 @@ export async function GET(req: Request) {
         s.title.toLowerCase().includes(q) ||
         s.authorName.toLowerCase().includes(q) ||
         s.topic.toLowerCase().includes(q) ||
-        s.discipline.toLowerCase().includes(q)
+        s.discipline.toLowerCase().includes(q),
     );
   }
 
   return NextResponse.json({
     streams,
-    totalCatalogCount: 340 + db.streams.length,
+    totalCatalogCount: db.streams.length,
   });
 }
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
+  if (user.isGuest)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const body = (await req.json()) as {
     title?: string;
     topic?: string;
@@ -50,7 +52,7 @@ export async function POST(req: Request) {
   if (!body.title?.trim() || !body.discipline?.trim()) {
     return NextResponse.json(
       { error: "Title and discipline are required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -64,7 +66,8 @@ export async function POST(req: Request) {
     topic: body.topic?.trim() || body.discipline.trim(),
     discipline: body.discipline.trim(),
     mode: body.mode ?? "live-impromptu",
-    scheduledFor: body.mode === "scheduled" ? body.scheduledFor || "Soon" : undefined,
+    scheduledFor:
+      body.mode === "scheduled" ? body.scheduledFor || "Soon" : undefined,
     durationMinutes: body.durationMinutes ?? 45,
     viewersCount: body.mode === "live-impromptu" ? 1 : 0,
     description:
