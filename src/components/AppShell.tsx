@@ -72,6 +72,14 @@ export function AppShell({
                     .toUpperCase()}
                 </span>
                 <button
+                  type="button"
+                  className="text-link text-xs"
+                  onClick={() => signOut({ redirectTo: "/signin" })}
+                  title="Fast sign out & switch user"
+                >
+                  Switch user
+                </button>
+                <button
                   aria-label="Sign out"
                   title="Sign out"
                   onClick={() => signOut({ redirectTo: "/" })}
@@ -123,6 +131,7 @@ export function AppShell({
       <footer className="wrap row between">
         <span>You Teach You</span>
         <div className="row flow">
+          <Link href="/offline">Offline</Link>
           <Link href="/guidelines">Guidelines</Link>
           <Link href="/publish">Publish</Link>
           <Link href="/discover">Explore universities →</Link>

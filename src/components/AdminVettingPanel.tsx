@@ -35,7 +35,10 @@ export function AdminVettingPanel({
     filter === "all" ? true : a.status === filter,
   );
 
-  async function updateStatus(email: string, status: CreatorStatus) {
+  async function updateAccount(
+    email: string,
+    payload: { status?: CreatorStatus; ngoStatus?: "approved" | "rejected" },
+  ) {
     setBusyEmail(email);
     setError(null);
     try {
@@ -44,7 +47,7 @@ export function AdminVettingPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
-          status,
+          ...payload,
           reviewNote: notes[email] ?? "",
         }),
       });
@@ -149,7 +152,30 @@ export function AdminVettingPanel({
                   Private/created items: {acc.universityCount} universities ·{" "}
                   {acc.streamCount} lectures · {acc.goalCount} goals ·{" "}
                   Publisher Pass:{" "}
-                  <strong>{acc.publishingPaid ? "Paid" : "Unpaid"}</strong>
+                  <strong>
+                    {acc.publisherPlan === "ngo-free"
+                      ? "Free NGO Pass"
+                      : acc.publishingPaid
+                        ? "Paid"
+                        : "Unpaid"}
+                  </strong>
+                  {acc.ngoStatus && acc.ngoStatus !== "none" && (
+                    <>
+                      {" "}
+                      · NGO ({acc.ngoStatus}):{" "}
+                      <strong>{acc.ngoOrgName}</strong>{" "}
+                      {acc.ngoProofUrl && (
+                        <a
+                          href={acc.ngoProofUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline"
+                        >
+                          View proof
+                        </a>
+                      )}
+                    </>
+                  )}
                   {acc.reviewedBy && (
                     <>
                       {" "}
@@ -173,11 +199,37 @@ export function AdminVettingPanel({
                       placeholder="Optional vetting note..."
                       className="flex-1 min-w-48"
                     />
+                    {acc.ngoStatus === "pending" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyEmail === acc.email}
+                          onClick={() =>
+                            updateAccount(acc.email, { ngoStatus: "approved" })
+                          }
+                          className="btn compact"
+                        >
+                          Approve NGO (Free Pass)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyEmail === acc.email}
+                          onClick={() =>
+                            updateAccount(acc.email, { ngoStatus: "rejected" })
+                          }
+                          className="btn compact pale"
+                        >
+                          Reject NGO
+                        </button>
+                      </>
+                    )}
                     {acc.status !== "approved" && (
                       <button
                         type="button"
                         disabled={busyEmail === acc.email}
-                        onClick={() => updateStatus(acc.email, "approved")}
+                        onClick={() =>
+                          updateAccount(acc.email, { status: "approved" })
+                        }
                         className="btn compact"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
@@ -188,7 +240,9 @@ export function AdminVettingPanel({
                       <button
                         type="button"
                         disabled={busyEmail === acc.email}
-                        onClick={() => updateStatus(acc.email, "suspended")}
+                        onClick={() =>
+                          updateAccount(acc.email, { status: "suspended" })
+                        }
                         className="btn compact pale"
                       >
                         Suspend Sharing
@@ -198,7 +252,9 @@ export function AdminVettingPanel({
                       <button
                         type="button"
                         disabled={busyEmail === acc.email}
-                        onClick={() => updateStatus(acc.email, "pending")}
+                        onClick={() =>
+                          updateAccount(acc.email, { status: "pending" })
+                        }
                         className="btn compact pale"
                       >
                         Set Pending

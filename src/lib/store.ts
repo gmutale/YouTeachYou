@@ -20,6 +20,8 @@ export function readDb(): Database {
   const raw = fs.readFileSync(DB_PATH, "utf8");
   const parsed = JSON.parse(raw) as Database;
   parsed.accounts ??= {};
+  parsed.students ??= {};
+  parsed.submissions ??= [];
   return parsed;
 }
 

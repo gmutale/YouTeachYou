@@ -1,7 +1,7 @@
 import type { PublisherPlan } from "./types";
 
 export const PUBLISHER_PLANS: Record<
-  PublisherPlan,
+  "monthly" | "annual",
   { label: string; priceLabel: string; cents: number; interval: string }
 > = {
   monthly: {
@@ -24,7 +24,7 @@ export function isStripeConfigured(): boolean {
 
 export async function createStripeCheckoutSession(params: {
   email: string;
-  plan: PublisherPlan;
+  plan: "monthly" | "annual";
   origin: string;
 }): Promise<{ id: string; url: string }> {
   const secret = process.env.STRIPE_SECRET_KEY?.trim();

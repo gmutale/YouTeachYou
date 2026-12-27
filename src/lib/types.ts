@@ -3,8 +3,9 @@ export type CollabMode = "solo" | "invite" | "open";
 export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
 export type ClonePolicy = "none" | "selected" | "everyone";
 export type CreatorStatus = "pending" | "approved" | "suspended";
-export type PublisherPlan = "monthly" | "annual";
+export type PublisherPlan = "monthly" | "annual" | "ngo-free";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
+export type NgoStatus = "none" | "pending" | "approved" | "rejected";
 
 export interface UserAccount {
   email: string;
@@ -16,10 +17,53 @@ export interface UserAccount {
   paidAt?: string;
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
+  ngoStatus?: NgoStatus;
+  ngoOrgName?: string;
+  ngoProofName?: string;
+  ngoProofUrl?: string;
   requestedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;
   reviewNote?: string;
+}
+
+export interface StudentAccount {
+  id: string; // Internal username ID e.g. STU-1042
+  universityId: string;
+  displayName: string;
+  email?: string;
+  pinHash: string;
+  consentConfirmed: boolean;
+  consentAt: string;
+  createdBy: string;
+  createdAt: string;
+  lastActiveAt?: string;
+  failedAttempts: number;
+  lockedUntil?: string;
+}
+
+export interface CourseTranslation {
+  title?: string;
+  description?: string;
+  items?: Record<string, { title?: string; notes?: string }>;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  learnerEmail: string;
+  learnerName: string;
+  answerText?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  attachmentDataUrl?: string;
+  status: "submitted" | "reviewed";
+  teacherComment?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt: string;
 }
 
 export type Offer =
@@ -33,6 +77,10 @@ export interface CuratedItem {
   sourceStreamId?: string;
   notes?: string;
   url?: string;
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
   completed: boolean;
   addedAt: string;
 }
@@ -44,6 +92,7 @@ export interface CourseModule {
   visibilityOverride: Offer;
   description?: string;
   learners?: string[];
+  translations?: Record<string, CourseTranslation>;
   items: CuratedItem[];
 }
 
@@ -63,6 +112,10 @@ export interface University {
   invitations?: string[];
   learners?: string[];
   progress?: Record<string, string[]>;
+  progressSharing?: Record<
+    string,
+    { teacherRequested?: boolean; learnerApproved?: boolean }
+  >;
   collaborators: string[];
   courses: CourseModule[];
   createdAt: string;
@@ -140,4 +193,6 @@ export interface Database {
   goals: Goal[];
   preferences: Record<string, UserPreferences>;
   accounts: Record<string, UserAccount>;
+  students: Record<string, StudentAccount>;
+  submissions: AssignmentSubmission[];
 }

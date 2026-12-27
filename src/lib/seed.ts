@@ -502,4 +502,6 @@ export const INITIAL_DB: Database = {
       reviewedBy: "system",
     },
   },
+  students: {},
+  submissions: [],
 };

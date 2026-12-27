@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import type { CreatorStatus } from "@/lib/types";
+import type { CreatorStatus, NgoStatus } from "@/lib/types";
 import { ensureAccount } from "@/lib/vetting";
 
 const STATUS_ORDER: Record<CreatorStatus, number> = {
@@ -56,26 +56,38 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as {
     email?: string;
     status?: CreatorStatus;
+    ngoStatus?: NgoStatus;
     reviewNote?: string;
   } | null;
 
   const targetEmail = body?.email?.trim().toLowerCase();
   const status = body?.status;
+  const ngoStatus = body?.ngoStatus;
 
   if (
     !targetEmail ||
-    !status ||
-    !["pending", "approved", "suspended"].includes(status)
+    (!status && !ngoStatus) ||
+    (status && !["pending", "approved", "suspended"].includes(status)) ||
+    (ngoStatus && !["none", "pending", "approved", "rejected"].includes(ngoStatus))
   ) {
     return NextResponse.json(
-      { error: "Valid email and status (pending, approved, suspended) required." },
+      { error: "Valid email and status required." },
       { status: 400 },
     );
   }
 
   const db = readDb();
   const { account } = ensureAccount(db, targetEmail);
-  account.status = status;
+  if (status) account.status = status;
+  if (ngoStatus) {
+    account.ngoStatus = ngoStatus;
+    if (ngoStatus === "approved") {
+      account.status = "approved";
+      account.publishingPaid = true;
+      account.publisherPlan = "ngo-free";
+      account.paidAt = new Date().toISOString();
+    }
+  }
   account.reviewedAt = new Date().toISOString();
   account.reviewedBy = user.email;
   account.reviewNote = body?.reviewNote?.trim() || undefined;

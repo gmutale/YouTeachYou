@@ -1,0 +1,83 @@
+import fs from "node:fs";
+import path from "node:path";
+import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/session";
+import { readDb } from "@/lib/store";
+import { universityView } from "@/lib/universities";
+import { canPublishUniversity } from "@/lib/vetting";
+
+const DATA_DIR = process.env.YTY_DATA_DIR || path.join(process.cwd(), "data");
+const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
+const MAX_INLINE_FILE_BYTES = 2 * 1024 * 1024; // Keep phone-to-phone package compact
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string; courseId: string }> },
+) {
+  const { id, courseId } = await context.params;
+  const user = await getSessionUser();
+  const db = readDb();
+  const uni = db.universities.find((u) => u.id === id);
+  if (!uni) {
+    return NextResponse.json({ error: "University not found." }, { status: 404 });
+  }
+
+  const view = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+  );
+  const course = view?.courses.find((c) => c.id === courseId);
+  const rawCourse = uni.courses.find((c) => c.id === courseId);
+  if (!view || !course || !rawCourse || !course.study) {
+    return NextResponse.json(
+      { error: "Enrol or sign in to download this course." },
+      { status: 403 },
+    );
+  }
+
+  const items = rawCourse.items.map((item) => {
+    let embeddedDataUrl: string | undefined;
+    if (item.fileUrl?.startsWith("/api/uploads/")) {
+      const fname = path.basename(decodeURIComponent(item.fileUrl));
+      const fullPath = path.join(UPLOAD_DIR, fname);
+      if (fs.existsSync(fullPath)) {
+        const stat = fs.statSync(fullPath);
+        if (stat.size <= MAX_INLINE_FILE_BYTES) {
+          const b64 = fs.readFileSync(fullPath).toString("base64");
+          embeddedDataUrl = `data:${item.mimeType || "application/octet-stream"};base64,${b64}`;
+        }
+      }
+    }
+    return {
+      id: item.id,
+      type: item.type,
+      title: item.title,
+      notes: item.notes,
+      url: item.url,
+      fileName: item.fileName,
+      mimeType: item.mimeType,
+      embeddedDataUrl,
+    };
+  });
+
+  const pkg = {
+    format: "youteachyou-course-v1",
+    exportedAt: new Date().toISOString(),
+    universityId: uni.id,
+    universityName: uni.name,
+    ownerName: uni.ownerName,
+    courseId: rawCourse.id,
+    title: rawCourse.title,
+    department: rawCourse.department,
+    description: rawCourse.description,
+    translations: rawCourse.translations ?? {},
+    items,
+  };
+
+  return NextResponse.json(pkg, {
+    headers: {
+      "Content-Disposition": `attachment; filename="${rawCourse.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.yty-course.json"`,
+    },
+  });
+}

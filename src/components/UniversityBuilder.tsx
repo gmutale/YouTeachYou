@@ -7,6 +7,7 @@ import { ArrowRight, CopyPlus, Landmark, Plus, Users } from "lucide-react";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
+import { StudentManager } from "./StudentManager";
 
 type Props = {
   university?: UniversityView;
@@ -554,11 +555,43 @@ export function UniversityBuilder({
                 )}
               </div>
               {uni.enrolled && (
-                <div className="panel">
+                <div className="panel space-y-2">
                   <b>Enrolled in university</b>
                   <p>
                     Leaving keeps separate enrolments and personal progress.
-                  </p>{" "}
+                  </p>
+                  {!uni.editor && (
+                    <div className="pt-2 border-t space-y-1">
+                      <div className="kicker">Progress privacy</div>
+                      <p className="text-xs opacity-85">
+                        {uni.myProgressShared && uni.teacherRequestedProgress
+                          ? "Both you and the teacher agreed to share your progress."
+                          : uni.myProgressShared
+                            ? "You agreed to share progress (waiting on teacher)."
+                            : uni.teacherRequestedProgress
+                              ? "The teacher asked to view your progress."
+                              : "Your progress is private to you."}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn compact pale"
+                        onClick={async () => {
+                          await fetch(`/api/universities/${uni.id}/students`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "toggleLearnerProgress",
+                            }),
+                          });
+                          router.refresh();
+                        }}
+                      >
+                        {uni.myProgressShared
+                          ? "Stop sharing progress"
+                          : "Share my progress with teacher"}
+                      </button>
+                    </div>
+                  )}{" "}
                   <button
                     className="text-link"
                     onClick={() => {
@@ -573,6 +606,13 @@ export function UniversityBuilder({
                     Leave university
                   </button>
                 </div>
+              )}
+              {(uni.owner || uni.editor) && (
+                <StudentManager
+                  universityId={uni.id}
+                  isOwner={uni.owner}
+                  onNotice={setNotice}
+                />
               )}
               {uni.owner && (
                 <>

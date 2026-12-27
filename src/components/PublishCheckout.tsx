@@ -6,13 +6,15 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Heart,
   ShieldCheck,
   Smartphone,
+  Upload,
   Wallet,
 } from "lucide-react";
 import { PUBLISHER_PLANS } from "@/lib/payments";
 import type { SessionUser } from "@/lib/session";
-import type { PaymentMethod, PublisherPlan } from "@/lib/types";
+import type { PaymentMethod } from "@/lib/types";
 
 interface PublishCheckoutProps {
   user: SessionUser;
@@ -53,13 +55,63 @@ export function PublishCheckout({
   justPaid,
   canceled,
 }: PublishCheckoutProps) {
-  const [plan, setPlan] = useState<PublisherPlan>("monthly");
+  const [plan, setPlan] = useState<"monthly" | "annual">("monthly");
   const [method, setMethod] = useState<PaymentMethod>("card");
   const [paid, setPaid] = useState(user.publishingPaid || justPaid);
+  const [ngoStatus, setNgoStatus] = useState(user.ngoStatus ?? "none");
+  const [orgName, setOrgName] = useState("");
+  const [proof, setProof] = useState<{ url: string; name: string } | null>(null);
+  const [donationDismissed, setDonationDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(
     canceled ? "Checkout canceled. No charge was made." : null,
   );
+
+  async function handleProofUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      if (res.ok) {
+        const data = (await res.json()) as { url: string; fileName: string };
+        setProof({ url: data.url, name: data.fileName });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNgoApply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!orgName.trim() || !proof) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/ngo/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orgName: orgName.trim(),
+          proofName: proof.name,
+          proofUrl: proof.url,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setMessage(data.error || "Could not submit NGO application.");
+        return;
+      }
+      setNgoStatus("pending");
+      setMessage(
+        "Submitted your not-for-profit proof. An administrator will review it alongside your creator vetting.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleCheckout() {
     setBusy(true);
@@ -161,23 +213,63 @@ export function PublishCheckout({
       )}
 
       {paid ? (
-        <section className="panel space-y-3">
-          <h2>Your Publisher Pass is active</h2>
-          <p className="text-sm opacity-85">
-            {user.creatorStatus === "approved"
-              ? "You are vetted and paid — you can publish universities, invite learners, and collaborate openly."
-              : "Your payment is recorded. Once an administrator approves your account, you can publish your university for others."}
-          </p>
-          <Link className="btn compact" href="/university">
-            Go to My university
-          </Link>
-        </section>
+        <div className="space-y-4">
+          <section className="panel space-y-3">
+            <h2>
+              {user.publisherPlan === "ngo-free"
+                ? "Your free NGO Publisher Pass is active"
+                : "Your Publisher Pass is active"}
+            </h2>
+            <p className="text-sm opacity-85">
+              {user.creatorStatus === "approved"
+                ? "You are vetted and approved — you can publish universities, invite learners, and collaborate openly with no ongoing fees."
+                : "Your pass is recorded. Once an administrator approves your account, you can publish your university for others."}
+            </p>
+            <Link className="btn compact" href="/university">
+              Go to My university
+            </Link>
+          </section>
+
+          {user.publisherPlan === "ngo-free" && !donationDismissed && (
+            <section className="panel space-y-2">
+              <div className="row between">
+                <div className="row text-sm font-semibold">
+                  <Heart className="h-4 w-4 text-[#D94E28]" />
+                  Optional community support
+                </div>
+                <button
+                  type="button"
+                  className="text-link text-xs"
+                  onClick={() => setDonationDismissed(true)}
+                >
+                  Dismiss
+                </button>
+              </div>
+              <p className="text-xs opacity-85">
+                Your not-for-profit Publisher Pass is free with no ongoing
+                fees. If You Teach You helps your mission, you can optionally
+                chip in once to help cover hosting and moderation.
+              </p>
+              <button
+                type="button"
+                className="btn compact pale"
+                onClick={() => {
+                  setPlan("monthly");
+                  setPaid(false);
+                }}
+              >
+                Make an optional one-time contribution
+              </button>
+            </section>
+          )}
+        </div>
       ) : (
-        <section className="panel space-y-5">
-          <div>
-            <div className="kicker mb-2">Choose a plan</div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(["monthly", "annual"] as PublisherPlan[]).map((id) => {
+        <div className="space-y-6">
+          <section className="panel space-y-5">
+            <div>
+              <div className="kicker mb-2">Choose a plan</div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(["monthly", "annual"] as const).map((id) => {
                 const p = PUBLISHER_PLANS[id];
                 return (
                   <button
@@ -240,6 +332,58 @@ export function PublishCheckout({
             </button>
           </div>
         </section>
+
+          {/* Free Publisher Pass for Not-for-Profits & NGOs */}
+          <section className="panel space-y-4">
+            <div>
+              <div className="kicker">Not-for-profit or NGO?</div>
+              <h2>Apply for a free Publisher Pass</h2>
+              <p className="text-xs opacity-85 mt-1">
+                Registered charities, community schools, and NGOs pay no ongoing
+                fees. Upload proof of not-for-profit status for administrator
+                approval.
+              </p>
+            </div>
+            {ngoStatus === "pending" ? (
+              <p className="text-sm font-semibold">
+                Your NGO application is pending administrator review.
+              </p>
+            ) : (
+              <form onSubmit={handleNgoApply} className="fields">
+                <label>
+                  Organization name *
+                  <input
+                    required
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="e.g. Lusaka Open Learning Trust"
+                  />
+                </label>
+                <div className="row flow">
+                  <label className="btn compact pale cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {proof
+                      ? `Uploaded: ${proof.name}`
+                      : "Upload proof of NGO status (PDF/image)"}
+                    <input
+                      type="file"
+                      accept=".pdf,image/*,.doc,.docx"
+                      onChange={handleProofUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy || !proof}
+                    className="btn compact"
+                  >
+                    Submit NGO application
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );

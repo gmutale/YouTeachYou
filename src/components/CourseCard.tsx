@@ -6,14 +6,24 @@ import {
   CheckCircle2,
   Circle,
   CopyPlus,
+  Download,
   ExternalLink,
   Plus,
+  Share2,
   Trash2,
+  Upload,
 } from "lucide-react";
+import {
+  type OfflineCoursePackage,
+  saveOfflineCourse,
+  shareOrDownloadCoursePackage,
+} from "@/lib/offline";
 import type { CuratedItem } from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
+import { AssignmentPanel } from "./AssignmentPanel";
 import { ShareLink } from "./ShareLink";
 import { CourseCover } from "./CourseCover";
+import { TranslationEditor } from "./TranslationEditor";
 import type { Save } from "./UniversityBuilder";
 
 export function CourseForm({
@@ -107,6 +117,46 @@ function MaterialForm({
   item?: CuratedItem;
   save: Save;
 }) {
+  const [uploaded, setUploaded] = useState<{
+    fileUrl?: string;
+    fileName?: string;
+    fileSize?: number;
+    mimeType?: string;
+  }>({
+    fileUrl: item?.fileUrl,
+    fileName: item?.fileName,
+    fileSize: item?.fileSize,
+    mimeType: item?.mimeType,
+  });
+  const [uploading, setUploading] = useState(false);
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          url: string;
+          fileName: string;
+          fileSize: number;
+          mimeType: string;
+        };
+        setUploaded({
+          fileUrl: data.url,
+          fileName: data.fileName,
+          fileSize: data.fileSize,
+          mimeType: data.mimeType,
+        });
+      }
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <form
       className="fields"
@@ -118,7 +168,10 @@ function MaterialForm({
             action: item ? "updateItem" : "addItem",
             courseId,
             itemId: item?.id,
-            item: Object.fromEntries(new FormData(form)),
+            item: {
+              ...Object.fromEntries(new FormData(form)),
+              ...uploaded,
+            },
           },
           form,
         );
@@ -152,6 +205,21 @@ function MaterialForm({
           defaultValue={item?.url}
         />
       </label>
+      <div className="row flow">
+        <label className="btn compact pale cursor-pointer">
+          <Upload size={15} />
+          {uploading
+            ? "Uploading..."
+            : uploaded.fileName
+              ? `Attached: ${uploaded.fileName}`
+              : "Upload file (PDF, audio, image)"}
+          <input
+            type="file"
+            onChange={handleFileUpload}
+            className="hidden"
+          />
+        </label>
+      </div>
       <label>
         Notes or instructions
         <textarea
@@ -198,6 +266,40 @@ export function CourseCard({
   const [targetId, setTargetId] = useState(copyTargets[0]?.id ?? "");
   const [copying, setCopying] = useState(false);
   const [copiedTo, setCopiedTo] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadedPkg, setDownloadedPkg] =
+    useState<OfflineCoursePackage | null>(null);
+  const availableLanguages = Object.keys(c.translations ?? {});
+  const [selectedLang, setSelectedLang] = useState<string>(() => {
+    if (typeof window === "undefined") return "default";
+    return localStorage.getItem(`yty_lang_${c.id}`) || "default";
+  });
+
+  const activeTranslation =
+    selectedLang !== "default" ? c.translations?.[selectedLang] : undefined;
+  const displayTitle = activeTranslation?.title || c.title;
+  const displayDescription = activeTranslation?.description || c.description;
+
+  async function handleDownloadCourse() {
+    setDownloading(true);
+    try {
+      const res = await fetch(
+        `/api/universities/${uni.id}/courses/${c.id}/package`,
+      );
+      if (!res.ok) {
+        onNotice?.("Could not download course package.");
+        return;
+      }
+      const pkg = (await res.json()) as OfflineCoursePackage;
+      saveOfflineCourse(pkg);
+      setDownloadedPkg(pkg);
+      onNotice?.(
+        `Saved “${pkg.title}” for offline study. Open it anytime at /offline.`,
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   async function handleCopyCourse() {
     const destId = targetId || copyTargets[0]?.id;
@@ -242,7 +344,7 @@ export function CourseCard({
         <CourseCover id={c.id} />
         <span>
           <span className="kicker">{c.department}</span>
-          <span className="course-title">{c.title}</span>
+          <span className="course-title">{displayTitle}</span>
           <small>
             {uni.visibility === "private" ? "Private" : audience} ·{" "}
             {c.study
@@ -252,7 +354,62 @@ export function CourseCard({
         </span>
       </summary>
       <div className="course-body">
-        <p>{c.description}</p>
+        <p>{displayDescription}</p>
+        {availableLanguages.length > 0 && (
+          <div className="row flow">
+            <label className="text-xs">
+              Language{" "}
+              <select
+                aria-label="Course language"
+                value={selectedLang}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedLang(val);
+                  localStorage.setItem(`yty_lang_${c.id}`, val);
+                }}
+              >
+                <option value="default">Original</option>
+                {availableLanguages.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {lang}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        {c.study && (
+          <div className="row flow">
+            <button
+              type="button"
+              className="btn compact pale"
+              disabled={downloading}
+              onClick={handleDownloadCourse}
+            >
+              <Download size={15} />
+              {downloading
+                ? "Downloading..."
+                : downloadedPkg
+                  ? "Saved offline"
+                  : "Download course"}
+            </button>
+            {downloadedPkg && (
+              <>
+                <button
+                  type="button"
+                  className="btn compact pale"
+                  onClick={() => shareOrDownloadCoursePackage(downloadedPkg)}
+                >
+                  <Share2 size={15} />
+                  Share phone-to-phone
+                </button>
+                <Link className="text-link" href="/offline">
+                  Open offline library
+                </Link>
+              </>
+            )}
+          </div>
+        )}
         {uni.editor && uni.visibility === "private" && (
           <p>When enrolment opens · {audience}</p>
         )}
@@ -369,12 +526,15 @@ export function CourseCard({
         {c.items.map((item, index) => {
           const act = (action: string, direction?: string) =>
             void save({ action, courseId, itemId: item.id, direction });
+          const trItem = activeTranslation?.items?.[item.id];
+          const itemTitle = trItem?.title || item.title;
+          const itemNotes = trItem?.notes || item.notes;
           return (
             <article key={item.id} className="entry">
               <div className="row items-start">
                 <button
                   className="tick"
-                  aria-label={`Complete ${item.title}`}
+                  aria-label={`Complete ${itemTitle}`}
                   aria-pressed={item.completed}
                   onClick={() => act("toggleItem")}
                 >
@@ -384,12 +544,22 @@ export function CourseCard({
                   <div className="kicker">
                     {index + 1} · {item.type}
                   </div>
-                  <b>{item.title}</b>
+                  <b>{itemTitle}</b>
                   {item.authorName && (
                     <small className="block">{item.authorName}</small>
                   )}
-                  {item.notes && (
-                    <p className="whitespace-pre-wrap">{item.notes}</p>
+                  {itemNotes && (
+                    <p className="whitespace-pre-wrap">{itemNotes}</p>
+                  )}
+                  {item.fileUrl && (
+                    <a
+                      className="text-link"
+                      href={item.fileUrl}
+                      download={item.fileName}
+                    >
+                      <Download size={14} />
+                      {item.fileName || "Download attached file"}
+                    </a>
                   )}
                   {item.sourceStreamId && (
                     <Link
@@ -444,6 +614,15 @@ export function CourseCard({
                   <MaterialForm courseId={c.id} item={item} save={save} />
                 </details>
               )}
+              {c.study && item.type === "project" && (
+                <AssignmentPanel
+                  universityId={uni.id}
+                  courseId={c.id}
+                  itemId={item.id}
+                  isEditor={uni.editor}
+                  onNotice={onNotice}
+                />
+              )}
             </article>
           );
         })}
@@ -456,6 +635,7 @@ export function CourseCard({
             <MaterialForm courseId={c.id} save={save} />
           </details>
         )}
+        {uni.editor && <TranslationEditor course={c} save={save} />}
       </div>
     </details>
   );

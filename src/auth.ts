@@ -1,6 +1,8 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
+import { readDb, writeDb } from "./lib/store";
+import { authenticateStudent, studentIdentifier } from "./lib/students";
 
 const googleClientId =
   process.env.AUTH_GOOGLE_ID || process.env.GOOGLE_CLIENT_ID || "";
@@ -30,6 +32,37 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           }),
         ]
       : []),
+    Credentials({
+      id: "student-pin",
+      name: "Student ID & PIN",
+      credentials: {
+        studentId: { label: "Student ID", type: "text" },
+        pin: { label: "PIN or password", type: "password" },
+      },
+      async authorize(credentials) {
+        const studentId =
+          typeof credentials?.studentId === "string"
+            ? credentials.studentId
+            : "";
+        const pin =
+          typeof credentials?.pin === "string" ? credentials.pin : "";
+        if (!studentId.trim() || !pin.trim()) return null;
+
+        const db = readDb();
+        const result = authenticateStudent(db, studentId, pin);
+        writeDb(db);
+        if (!result.ok) {
+          throw new Error(result.error);
+        }
+        const ident = studentIdentifier(result.student);
+        return {
+          id: ident,
+          email: ident,
+          name: result.student.displayName,
+          image: null,
+        };
+      },
+    }),
     ...(demoEnabled
       ? [
           Credentials({
@@ -66,12 +99,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn({ account, profile }) {
       if (account?.provider === "google")
         return profile?.email_verified === true;
+      if (account?.provider === "student-pin") return true;
       return demoEnabled && account?.provider === "demo-google";
     },
     jwt({ token, account }) {
       if (account) token.provider = account.provider;
       // Sessions from the former demo provider must never authorise production writes.
-      if (!demoEnabled && token.provider !== "google") return null;
+      if (
+        !demoEnabled &&
+        token.provider !== "google" &&
+        token.provider !== "student-pin"
+      )
+        return null;
       return token;
     },
     async session({ session, token }) {

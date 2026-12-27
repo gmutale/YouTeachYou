@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { readDb, writeDb } from "./store";
-import type { CreatorStatus } from "./types";
+import type { CreatorStatus, NgoStatus, PublisherPlan } from "./types";
+import { touchStudentActivity } from "./students";
 import { ensureAccount, isAdminEmail, isPaidPublisher } from "./vetting";
 
 export interface SessionUser {
@@ -10,6 +11,8 @@ export interface SessionUser {
   isAdmin: boolean;
   creatorStatus: CreatorStatus;
   publishingPaid: boolean;
+  publisherPlan?: PublisherPlan;
+  ngoStatus?: NgoStatus;
   canPublish: boolean;
 }
 
@@ -19,8 +22,9 @@ export async function getSessionUser(): Promise<SessionUser> {
     const email = session.user.email.toLowerCase();
     const name = session.user.name || "Sovereign Scholar";
     const db = readDb();
+    const touched = touchStudentActivity(db, email);
     const { account, created } = ensureAccount(db, email, name);
-    if (created) {
+    if (created || touched) {
       writeDb(db);
     }
     const isAdmin = account.role === "admin" || isAdminEmail(email);
@@ -32,6 +36,8 @@ export async function getSessionUser(): Promise<SessionUser> {
       isAdmin,
       creatorStatus: account.status,
       publishingPaid,
+      publisherPlan: account.publisherPlan,
+      ngoStatus: account.ngoStatus ?? "none",
       canPublish: account.status === "approved" && publishingPaid,
     };
   }

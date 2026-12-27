@@ -5,7 +5,7 @@ import {
 } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import type { PaymentMethod, PublisherPlan } from "@/lib/types";
+import type { PaymentMethod } from "@/lib/types";
 import { ensureAccount } from "@/lib/vetting";
 
 export async function POST(req: Request) {
@@ -15,11 +15,12 @@ export async function POST(req: Request) {
   }
 
   const body = (await req.json().catch(() => null)) as {
-    plan?: PublisherPlan;
+    plan?: "monthly" | "annual";
     method?: PaymentMethod;
   } | null;
 
-  const plan: PublisherPlan = body?.plan === "annual" ? "annual" : "monthly";
+  const plan: "monthly" | "annual" =
+    body?.plan === "annual" ? "annual" : "monthly";
   const method: PaymentMethod = body?.method ?? "card";
 
   if (

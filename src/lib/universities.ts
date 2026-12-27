@@ -74,6 +74,7 @@ export function universityView(
         department: course.department,
         description: course.description,
         visibilityOverride: course.visibilityOverride,
+        translations: course.translations ?? {},
         ...rights,
         count: course.items.length,
         items: rights.study
@@ -115,6 +116,10 @@ export function universityView(
     allowedCloners: viewer.owner ? (uni.allowedCloners ?? []) : undefined,
     canClone: canCloneUniversity(uni, email, ownerApproved),
     clonedFrom: uni.clonedFrom,
+    myProgressShared: Boolean(uni.progressSharing?.[email]?.learnerApproved),
+    teacherRequestedProgress: Boolean(
+      uni.progressSharing?.[email]?.teacherRequested,
+    ),
     courses,
     roster,
     ...viewer,
@@ -277,6 +282,13 @@ function material(value: unknown) {
     title: title(item.title),
     notes: text(item.notes, 10000),
     url,
+    fileUrl: text(item.fileUrl, 500) || undefined,
+    fileName: text(item.fileName, 200) || undefined,
+    fileSize:
+      typeof item.fileSize === "number"
+        ? item.fileSize
+        : Number(item.fileSize) || undefined,
+    mimeType: text(item.mimeType, 120) || undefined,
   };
 }
 
@@ -436,6 +448,32 @@ export function changeUniversity(
       course.department = text(body.department) || "General studies";
       course.description = text(body.description, 2000);
       return;
+    case "setTranslation": {
+      requireAccess(editor);
+      const lang = text(body.language, 40);
+      if (!lang) throw new CourseError("Enter a language name or code.");
+      course.translations ??= {};
+      const translatedItems: Record<string, { title?: string; notes?: string }> =
+        {};
+      if (body.items && typeof body.items === "object") {
+        for (const [itemId, val] of Object.entries(
+          body.items as Record<string, unknown>,
+        )) {
+          if (val && typeof val === "object") {
+            const v = val as Record<string, unknown>;
+            const t = text(v.title, 200);
+            const n = text(v.notes, 10000);
+            if (t || n) translatedItems[itemId] = { title: t, notes: n };
+          }
+        }
+      }
+      course.translations[lang] = {
+        title: text(body.courseTitle, 200) || undefined,
+        description: text(body.description, 2000) || undefined,
+        items: translatedItems,
+      };
+      return;
+    }
     case "enrolCourse":
       requireAccess(!owner && listed && rights.separate);
       course.learners = withEmail(course.learners, email);
