@@ -6,21 +6,43 @@ export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PublisherPlan = "monthly" | "annual" | "ngo-free";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
+export type UploadScope = "course" | "submission" | "ngo";
+
+export interface UploadRecord {
+  filename: string;
+  ownerEmail: string;
+  scope: UploadScope;
+  universityId?: string;
+  courseId?: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface EmailUpgradeToken {
+  oldEmail: string;
+  newEmail: string;
+  code: string;
+  expiresAt: string;
+}
 
 export interface UserAccount {
   email: string;
   name: string;
   status: CreatorStatus;
   role: "admin" | "member";
+  preferredLanguage?: string;
   publishingPaid?: boolean;
   publisherPlan?: PublisherPlan;
   paidAt?: string;
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
+  donationPromptDismissedAt?: string;
   ngoStatus?: NgoStatus;
   ngoOrgName?: string;
   ngoProofName?: string;
   ngoProofUrl?: string;
+  ngoRejectionReason?: string;
   requestedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;
@@ -33,6 +55,8 @@ export interface StudentAccount {
   displayName: string;
   email?: string;
   pinHash: string;
+  pinLoginEnabled?: boolean;
+  preferredLanguage?: string;
   consentConfirmed: boolean;
   consentAt: string;
   createdBy: string;
@@ -58,8 +82,7 @@ export interface AssignmentSubmission {
   answerText?: string;
   attachmentName?: string;
   attachmentUrl?: string;
-  attachmentDataUrl?: string;
-  status: "submitted" | "reviewed";
+  status: "submitted" | "returned" | "reviewed";
   teacherComment?: string;
   reviewedBy?: string;
   reviewedAt?: string;
@@ -108,6 +131,10 @@ export interface University {
   clonePolicy?: ClonePolicy;
   allowedCloners?: string[];
   clonedFrom?: { id: string; name: string; ownerName: string };
+  minPinLength?: number;
+  logoUrl?: string;
+  brandPrimary?: string;
+  brandAccent?: string;
   inviteCode?: string;
   invitations?: string[];
   learners?: string[];
@@ -184,6 +211,7 @@ export interface UserPreferences {
   trackedTopics: string[];
   trackedAuthorIds: string[];
   activeUniversityId?: string;
+  preferredLanguage?: string;
 }
 
 export interface Database {
@@ -195,4 +223,6 @@ export interface Database {
   accounts: Record<string, UserAccount>;
   students: Record<string, StudentAccount>;
   submissions: AssignmentSubmission[];
+  uploads: Record<string, UploadRecord>;
+  emailUpgrades: Record<string, EmailUpgradeToken>;
 }

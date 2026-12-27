@@ -504,4 +504,6 @@ export const INITIAL_DB: Database = {
   },
   students: {},
   submissions: [],
+  uploads: {},
+  emailUpgrades: {},
 };

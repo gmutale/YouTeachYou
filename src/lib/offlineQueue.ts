@@ -1,69 +1,146 @@
+import { idbDelete, idbGetAll, idbPut } from "./idb";
+
 export interface QueuedSubmission {
   localId: string;
+  ownerEmail: string;
   universityId: string;
   courseId: string;
   itemId: string;
   answerText?: string;
   attachmentName?: string;
-  attachmentDataUrl?: string;
+  attachmentUrl?: string;
+  attachmentFile?: Blob;
   queuedAt: string;
 }
 
-const QUEUE_KEY = "yty_assignment_queue_v1";
+export const MAX_OFFLINE_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export function loadSubmissionQueue(): QueuedSubmission[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(QUEUE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+export async function loadSubmissionQueue(
+  ownerEmail: string,
+): Promise<QueuedSubmission[]> {
+  if (!ownerEmail) return [];
+  const norm = ownerEmail.toLowerCase();
+  const all = await idbGetAll<QueuedSubmission>("queue");
+  return all
+    .filter((q) => q.ownerEmail?.toLowerCase() === norm)
+    .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
 }
 
-export function enqueueSubmission(
+export async function enqueueSubmission(
   entry: Omit<QueuedSubmission, "localId" | "queuedAt">,
-): QueuedSubmission[] {
-  const next: QueuedSubmission[] = [
-    ...loadSubmissionQueue(),
-    {
-      ...entry,
-      localId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      queuedAt: new Date().toISOString(),
-    },
-  ];
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
-  return next;
+): Promise<QueuedSubmission[]> {
+  const norm = entry.ownerEmail.toLowerCase();
+  const record: QueuedSubmission = {
+    ...entry,
+    ownerEmail: norm,
+    localId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    queuedAt: new Date().toISOString(),
+  };
+  await idbPut("queue", record);
+  return loadSubmissionQueue(norm);
 }
 
-export async function flushSubmissionQueue(): Promise<{
+export interface FlushResult {
   sent: number;
   remaining: QueuedSubmission[];
-}> {
-  const queue = loadSubmissionQueue();
-  if (!queue.length) return { sent: 0, remaining: [] };
+  droppedErrors: string[];
+}
 
-  const remaining: QueuedSubmission[] = [];
+export async function flushSubmissionQueue(
+  currentOwnerEmail: string,
+  fetcher: typeof fetch = fetch,
+): Promise<FlushResult> {
+  if (!currentOwnerEmail) {
+    return { sent: 0, remaining: [], droppedErrors: [] };
+  }
+  const norm = currentOwnerEmail.toLowerCase();
+  const mine = await loadSubmissionQueue(norm);
+  if (!mine.length) return { sent: 0, remaining: [], droppedErrors: [] };
+
   let sent = 0;
+  const droppedErrors: string[] = [];
 
-  for (const item of queue) {
+  for (const item of mine) {
     try {
-      const res = await fetch("/api/assignments", {
+      let attachmentUrl = item.attachmentUrl;
+      const attachmentName = item.attachmentName;
+
+      // Upload queued Blob first if not yet uploaded
+      if (!attachmentUrl && item.attachmentFile) {
+        const fd = new FormData();
+        fd.append(
+          "file",
+          item.attachmentFile,
+          attachmentName || "attachment",
+        );
+        fd.append("scope", "submission");
+        fd.append("universityId", item.universityId);
+        fd.append("courseId", item.courseId);
+
+        const upRes = await fetcher("/api/uploads", {
+          method: "POST",
+          body: fd,
+        });
+        if (upRes.status === 401 || upRes.status === 403 || upRes.status >= 500) {
+          continue; // Keep in queue for retry
+        }
+        if (!upRes.ok) {
+          const err = (await upRes.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          droppedErrors.push(
+            err.error || `Attachment "${attachmentName}" was rejected.`,
+          );
+          await idbDelete("queue", item.localId);
+          continue;
+        }
+        const upData = (await upRes.json()) as { url: string };
+        attachmentUrl = upData.url;
+        // Persist uploaded URL immediately so we never re-upload on retry
+        await idbPut("queue", {
+          ...item,
+          attachmentUrl,
+          attachmentFile: undefined,
+        });
+      }
+
+      const res = await fetcher("/api/assignments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(item),
+        body: JSON.stringify({
+          universityId: item.universityId,
+          courseId: item.courseId,
+          itemId: item.itemId,
+          answerText: item.answerText,
+          attachmentName,
+          attachmentUrl,
+        }),
       });
+
       if (res.ok) {
         sent += 1;
-      } else if (res.status >= 500) {
-        remaining.push(item);
+        await idbDelete("queue", item.localId);
+      } else if (
+        res.status === 401 ||
+        res.status === 403 ||
+        res.status >= 500
+      ) {
+        // Keep queued: 401/403 means wait for owner session; 5xx means transient
+        continue;
+      } else {
+        // Permanent 4xx (400, 404, etc.): drop and tell the learner
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        droppedErrors.push(
+          err.error || "A queued hand-in could not be submitted.",
+        );
+        await idbDelete("queue", item.localId);
       }
     } catch {
-      remaining.push(item);
+      // Network error: keep queued
+      continue;
     }
   }
 
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-  return { sent, remaining };
+  const remaining = await loadSubmissionQueue(norm);
+  return { sent, remaining, droppedErrors };
 }

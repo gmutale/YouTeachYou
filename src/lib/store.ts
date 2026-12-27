@@ -7,6 +7,21 @@ const DATA_DIR = process.env.YTY_DATA_DIR || path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "db.json");
 
 function cloneInitial(): Database {
+  // In production, never seed demo universities, authors, lectures, or goals.
+  if (process.env.NODE_ENV === "production" && process.env.YTY_SEED_DEMO !== "1") {
+    return {
+      universities: [],
+      streams: [],
+      authors: [],
+      goals: [],
+      preferences: {},
+      accounts: {},
+      students: {},
+      submissions: [],
+      uploads: {},
+      emailUpgrades: {},
+    };
+  }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
 }
 
@@ -22,6 +37,8 @@ export function readDb(): Database {
   parsed.accounts ??= {};
   parsed.students ??= {};
   parsed.submissions ??= [];
+  parsed.uploads ??= {};
+  parsed.emailUpgrades ??= {};
   return parsed;
 }
 

@@ -36,6 +36,8 @@ export async function GET(
     );
   }
 
+  const omittedFiles: Array<{ fileName: string; reason: string }> = [];
+
   const items = rawCourse.items.map((item) => {
     let embeddedDataUrl: string | undefined;
     if (item.fileUrl?.startsWith("/api/uploads/")) {
@@ -46,7 +48,17 @@ export async function GET(
         if (stat.size <= MAX_INLINE_FILE_BYTES) {
           const b64 = fs.readFileSync(fullPath).toString("base64");
           embeddedDataUrl = `data:${item.mimeType || "application/octet-stream"};base64,${b64}`;
+        } else {
+          omittedFiles.push({
+            fileName: item.fileName || fname,
+            reason: `File is ${Math.round(stat.size / (1024 * 1024))} MB (over 2 MB inline limit)`,
+          });
         }
+      } else {
+        omittedFiles.push({
+          fileName: item.fileName || fname,
+          reason: "File missing on server",
+        });
       }
     }
     return {
@@ -56,6 +68,7 @@ export async function GET(
       notes: item.notes,
       url: item.url,
       fileName: item.fileName,
+      fileSize: item.fileSize,
       mimeType: item.mimeType,
       embeddedDataUrl,
     };
@@ -71,7 +84,9 @@ export async function GET(
     title: rawCourse.title,
     department: rawCourse.department,
     description: rawCourse.description,
+    preferredLanguage: user.preferredLanguage,
     translations: rawCourse.translations ?? {},
+    omittedFiles,
     items,
   };
 

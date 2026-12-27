@@ -1,27 +1,38 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Download, Share2, Trash2, Upload, WifiOff } from "lucide-react";
 import {
+  estimatePackageBytes,
+  formatBytes,
   loadOfflineCourses,
   type OfflineCoursePackage,
   removeOfflineCourse,
   saveOfflineCourse,
   shareOrDownloadCoursePackage,
 } from "@/lib/offline";
+import { AssignmentPanel } from "./AssignmentPanel";
 
-export function OfflineLibrary() {
+export function OfflineLibrary({
+  ownerEmail,
+  isGuest,
+}: {
+  ownerEmail: string;
+  isGuest: boolean;
+}) {
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
   const [langByCourse, setLangByCourse] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    void Promise.resolve().then(() => setCourses(loadOfflineCourses()));
-  }, []);
+    if (!ownerEmail) return;
+    void loadOfflineCourses(ownerEmail).then(setCourses);
+  }, [ownerEmail]);
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !ownerEmail) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as OfflineCoursePackage;
@@ -29,7 +40,7 @@ export function OfflineLibrary() {
         setNotice("Not a valid You Teach You course package.");
         return;
       }
-      const next = saveOfflineCourse(parsed);
+      const next = await saveOfflineCourse(parsed, ownerEmail);
       setCourses(next);
       setNotice(`Imported “${parsed.title}” for offline study.`);
     } catch {
@@ -37,6 +48,25 @@ export function OfflineLibrary() {
     } finally {
       e.target.value = "";
     }
+  }
+
+  if (isGuest || !ownerEmail) {
+    return (
+      <section className="panel space-y-3 max-w-xl">
+        <div className="kicker">
+          <WifiOff className="inline h-3.5 w-3.5 mr-1" />
+          Offline Library
+        </div>
+        <h1>Sign in to open your saved courses</h1>
+        <p className="text-sm opacity-85">
+          On shared devices, downloaded courses and queued hand-ins are kept
+          private to your account.
+        </p>
+        <Link className="btn compact" href="/signin?next=/offline">
+          Sign in
+        </Link>
+      </section>
+    );
   }
 
   return (
@@ -49,7 +79,8 @@ export function OfflineLibrary() {
           </div>
           <h1>Saved &amp; Shared Courses</h1>
           <p className="text-sm opacity-85">
-            Open downloaded courses without internet, or import a{" "}
+            Open downloaded courses without internet, hand in assignments
+            offline, or import a{" "}
             <code className="font-mono">.yty-course.json</code> package shared
             phone-to-phone.
           </p>
@@ -85,18 +116,22 @@ export function OfflineLibrary() {
         <div className="space-y-5">
           {courses.map((pkg) => {
             const langs = Object.keys(pkg.translations ?? {});
-            const activeLang = langByCourse[pkg.courseId] || "default";
+            const activeLang =
+              langByCourse[pkg.courseId] ||
+              pkg.preferredLanguage ||
+              "default";
             const tr =
               activeLang !== "default"
                 ? pkg.translations?.[activeLang]
                 : undefined;
+            const sizeLabel = formatBytes(estimatePackageBytes(pkg));
 
             return (
               <section key={pkg.courseId} className="panel space-y-4">
                 <div className="row between flow">
                   <div>
                     <div className="kicker">
-                      {pkg.universityName} · {pkg.department}
+                      {pkg.universityName} · {pkg.department} · {sizeLabel}
                     </div>
                     <h2>{tr?.title || pkg.title}</h2>
                     {(tr?.description || pkg.description) && (
@@ -137,8 +172,14 @@ export function OfflineLibrary() {
                     <button
                       type="button"
                       className="text-link"
-                      onClick={() =>
-                        setCourses(removeOfflineCourse(pkg.courseId))
+                      onClick={async () =>
+                        setCourses(
+                          await removeOfflineCourse(
+                            ownerEmail,
+                            pkg.universityId,
+                            pkg.courseId,
+                          ),
+                        )
                       }
                       aria-label={`Remove ${pkg.title}`}
                     >
@@ -146,6 +187,15 @@ export function OfflineLibrary() {
                     </button>
                   </div>
                 </div>
+
+                {pkg.omittedFiles && pkg.omittedFiles.length > 0 && (
+                  <div className="panel text-xs">
+                    <strong>Files left out of offline package:</strong>{" "}
+                    {pkg.omittedFiles
+                      .map((f) => `${f.fileName} (${f.reason})`)
+                      .join(", ")}
+                  </div>
+                )}
 
                 <div className="space-y-2 border-t pt-3">
                   {pkg.items.map((item) => {
@@ -170,6 +220,16 @@ export function OfflineLibrary() {
                             <Download className="h-3 w-3" />
                             {item.fileName || "Open offline attachment"}
                           </a>
+                        )}
+                        {item.type === "project" && (
+                          <AssignmentPanel
+                            ownerEmail={ownerEmail}
+                            universityId={pkg.universityId}
+                            courseId={pkg.courseId}
+                            itemId={item.id}
+                            isEditor={false}
+                            onNotice={setNotice}
+                          />
                         )}
                       </article>
                     );
