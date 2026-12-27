@@ -109,10 +109,12 @@ export function CourseForm({
 }
 
 function MaterialForm({
+  universityId,
   courseId,
   item,
   save,
 }: {
+  universityId: string;
   courseId: string;
   item?: CuratedItem;
   save: Save;
@@ -137,6 +139,9 @@ function MaterialForm({
     try {
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("scope", "course");
+      fd.append("universityId", universityId);
+      fd.append("courseId", courseId);
       const res = await fetch("/api/uploads", { method: "POST", body: fd });
       if (res.ok) {
         const data = (await res.json()) as {
@@ -249,6 +254,8 @@ export function CourseCard({
   uni,
   save,
   guest,
+  ownerEmail = "",
+  preferredLanguage,
   expanded,
   editableUniversities = [],
   onNotice,
@@ -257,6 +264,8 @@ export function CourseCard({
   uni: UniversityView;
   save: Save;
   guest: boolean;
+  ownerEmail?: string;
+  preferredLanguage?: string;
   expanded: boolean;
   editableUniversities?: { id: string; name: string }[];
   onNotice?: (msg: string) => void;
@@ -270,10 +279,11 @@ export function CourseCard({
   const [downloadedPkg, setDownloadedPkg] =
     useState<OfflineCoursePackage | null>(null);
   const availableLanguages = Object.keys(c.translations ?? {});
-  const [selectedLang, setSelectedLang] = useState<string>(() => {
-    if (typeof window === "undefined") return "default";
-    return localStorage.getItem(`yty_lang_${c.id}`) || "default";
-  });
+  const [selectedLang, setSelectedLang] = useState<string>(
+    preferredLanguage && availableLanguages.includes(preferredLanguage)
+      ? preferredLanguage
+      : "default",
+  );
 
   const activeTranslation =
     selectedLang !== "default" ? c.translations?.[selectedLang] : undefined;
@@ -281,6 +291,10 @@ export function CourseCard({
   const displayDescription = activeTranslation?.description || c.description;
 
   async function handleDownloadCourse() {
+    if (!ownerEmail) {
+      onNotice?.("Sign in to download courses for offline study.");
+      return;
+    }
     setDownloading(true);
     try {
       const res = await fetch(
@@ -291,10 +305,13 @@ export function CourseCard({
         return;
       }
       const pkg = (await res.json()) as OfflineCoursePackage;
-      saveOfflineCourse(pkg);
+      await saveOfflineCourse(pkg, ownerEmail);
       setDownloadedPkg(pkg);
+      const omittedMsg = pkg.omittedFiles?.length
+        ? ` Note: ${pkg.omittedFiles.length} large file(s) were left out (${pkg.omittedFiles.map((f) => f.fileName).join(", ")}).`
+        : "";
       onNotice?.(
-        `Saved “${pkg.title}” for offline study. Open it anytime at /offline.`,
+        `Saved “${pkg.title}” for offline study. Open it anytime at /offline.${omittedMsg}`,
       );
     } finally {
       setDownloading(false);
@@ -362,10 +379,16 @@ export function CourseCard({
               <select
                 aria-label="Course language"
                 value={selectedLang}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const val = e.target.value;
                   setSelectedLang(val);
-                  localStorage.setItem(`yty_lang_${c.id}`, val);
+                  if (!guest) {
+                    await fetch("/api/account/language", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ language: val }),
+                    }).catch(() => {});
+                  }
                 }}
               >
                 <option value="default">Original</option>
@@ -611,11 +634,17 @@ export function CourseCard({
               {uni.editor && (
                 <details className="ml-9">
                   <summary>Edit material</summary>
-                  <MaterialForm courseId={c.id} item={item} save={save} />
+                  <MaterialForm
+                    universityId={uni.id}
+                    courseId={c.id}
+                    item={item}
+                    save={save}
+                  />
                 </details>
               )}
               {c.study && item.type === "project" && (
                 <AssignmentPanel
+                  ownerEmail={ownerEmail}
                   universityId={uni.id}
                   courseId={c.id}
                   itemId={item.id}
@@ -632,7 +661,11 @@ export function CourseCard({
               <Plus size={16} />
               Add material
             </summary>
-            <MaterialForm courseId={c.id} save={save} />
+            <MaterialForm
+              universityId={uni.id}
+              courseId={c.id}
+              save={save}
+            />
           </details>
         )}
         {uni.editor && <TranslationEditor course={c} save={save} />}

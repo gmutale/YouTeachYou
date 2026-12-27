@@ -1,16 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CloudOff, RefreshCw, Send, Upload } from "lucide-react";
+import {
+  CheckCircle2,
+  CloudOff,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Upload,
+} from "lucide-react";
 import {
   enqueueSubmission,
   flushSubmissionQueue,
   loadSubmissionQueue,
+  MAX_OFFLINE_ATTACHMENT_BYTES,
   type QueuedSubmission,
 } from "@/lib/offlineQueue";
 import type { AssignmentSubmission } from "@/lib/types";
 
 interface AssignmentPanelProps {
+  ownerEmail: string;
   universityId: string;
   courseId: string;
   itemId: string;
@@ -18,16 +27,8 @@ interface AssignmentPanelProps {
   onNotice?: (msg: string) => void;
 }
 
-function readAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
 export function AssignmentPanel({
+  ownerEmail,
   universityId,
   courseId,
   itemId,
@@ -38,18 +39,18 @@ export function AssignmentPanel({
   const [queued, setQueued] = useState<QueuedSubmission[]>([]);
   const [answerText, setAnswerText] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [commentById, setCommentById] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
-    const queuedItems = loadSubmissionQueue().filter(
-      (q) =>
-        q.universityId === universityId &&
-        q.courseId === courseId &&
-        q.itemId === itemId,
+    const q = (await loadSubmissionQueue(ownerEmail)).filter(
+      (item) =>
+        item.universityId === universityId &&
+        item.courseId === courseId &&
+        item.itemId === itemId,
     );
-    await Promise.resolve();
-    setQueued(queuedItems);
+    setQueued(q);
     try {
       const res = await fetch(
         `/api/assignments?universityId=${encodeURIComponent(universityId)}&courseId=${encodeURIComponent(courseId)}`,
@@ -63,31 +64,52 @@ export function AssignmentPanel({
     } catch {
       // Offline — keep queued items visible
     }
-  }, [universityId, courseId, itemId]);
+  }, [ownerEmail, universityId, courseId, itemId]);
 
   useEffect(() => {
     void Promise.resolve().then(() => refresh());
     const onOnline = async () => {
-      const result = await flushSubmissionQueue();
+      if (!ownerEmail) return;
+      const result = await flushSubmissionQueue(ownerEmail);
       if (result.sent > 0) {
         onNotice?.(
           `Uploaded ${result.sent} queued assignment hand-in${result.sent === 1 ? "" : "s"}.`,
         );
-        void refresh();
       }
+      if (result.droppedErrors.length > 0) {
+        onNotice?.(result.droppedErrors.join(" "));
+      }
+      void refresh();
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
-  }, [refresh, onNotice]);
+  }, [ownerEmail, refresh, onNotice]);
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const chosen = e.target.files?.[0] ?? null;
+    setFileError(null);
+    if (chosen && chosen.size > MAX_OFFLINE_ATTACHMENT_BYTES) {
+      setFileError(
+        `"${chosen.name}" is too large (${Math.round(chosen.size / (1024 * 1024))} MB). Maximum attachment size is 10 MB.`,
+      );
+      setFile(null);
+      e.target.value = "";
+      return;
+    }
+    setFile(chosen);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!ownerEmail) {
+      onNotice?.("Sign in before handing in work.");
+      return;
+    }
     if (!answerText.trim() && !file) return;
     setBusy(true);
 
     let attachmentName: string | undefined;
     let attachmentUrl: string | undefined;
-    let attachmentDataUrl: string | undefined;
 
     try {
       if (file) {
@@ -96,6 +118,9 @@ export function AssignmentPanel({
           try {
             const fd = new FormData();
             fd.append("file", file);
+            fd.append("scope", "submission");
+            fd.append("universityId", universityId);
+            fd.append("courseId", courseId);
             const up = await fetch("/api/uploads", {
               method: "POST",
               body: fd,
@@ -103,24 +128,29 @@ export function AssignmentPanel({
             if (up.ok) {
               const upData = (await up.json()) as { url: string };
               attachmentUrl = upData.url;
+            } else if (up.status === 400) {
+              const err = (await up.json().catch(() => ({}))) as {
+                error?: string;
+              };
+              setFileError(err.error || "Unsupported file.");
+              return;
             }
           } catch {
-            // Fall through to offline data URL
+            // Fall through to offline Blob queue
           }
-        }
-        if (!attachmentUrl && file.size <= 1.5 * 1024 * 1024) {
-          attachmentDataUrl = await readAsDataUrl(file);
         }
       }
 
       if (!navigator.onLine) {
-        enqueueSubmission({
+        await enqueueSubmission({
+          ownerEmail,
           universityId,
           courseId,
           itemId,
           answerText: answerText.trim() || undefined,
           attachmentName,
-          attachmentDataUrl,
+          attachmentUrl,
+          attachmentFile: !attachmentUrl && file ? file : undefined,
         });
         setAnswerText("");
         setFile(null);
@@ -141,24 +171,46 @@ export function AssignmentPanel({
           answerText: answerText.trim() || undefined,
           attachmentName,
           attachmentUrl,
-          attachmentDataUrl,
         }),
       });
       if (!res.ok) {
-        throw new Error("Upload failed");
+        if (res.status === 401 || res.status === 403 || res.status >= 500) {
+          await enqueueSubmission({
+            ownerEmail,
+            universityId,
+            courseId,
+            itemId,
+            answerText: answerText.trim() || undefined,
+            attachmentName,
+            attachmentUrl,
+            attachmentFile: !attachmentUrl && file ? file : undefined,
+          });
+          setAnswerText("");
+          setFile(null);
+          await refresh();
+          onNotice?.(
+            "Saved to your offline queue — it will upload when you are signed in and online.",
+          );
+          return;
+        }
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        onNotice?.(err.error || "Could not submit hand-in.");
+        return;
       }
       setAnswerText("");
       setFile(null);
       await refresh();
       onNotice?.("Assignment handed in.");
     } catch {
-      enqueueSubmission({
+      await enqueueSubmission({
+        ownerEmail,
         universityId,
         courseId,
         itemId,
         answerText: answerText.trim() || undefined,
         attachmentName,
-        attachmentDataUrl,
+        attachmentUrl,
+        attachmentFile: !attachmentUrl && file ? file : undefined,
       });
       setAnswerText("");
       setFile(null);
@@ -171,14 +223,17 @@ export function AssignmentPanel({
     }
   }
 
-  async function handleReview(submissionId: string) {
+  async function handleReview(
+    submissionId: string,
+    status: "returned" | "reviewed" | "submitted",
+  ) {
     const res = await fetch("/api/assignments", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         submissionId,
-        teacherComment: commentById[submissionId] ?? "",
-        markReviewed: true,
+        teacherComment: commentById[submissionId],
+        status,
       }),
     });
     if (res.ok) {
@@ -194,7 +249,6 @@ export function AssignmentPanel({
       </summary>
 
       <div className="mt-2 space-y-3 border-l pl-3">
-        {/* Learner Hand-In Form */}
         <form onSubmit={handleSubmit} className="fields">
           <label>
             Your answer
@@ -205,14 +259,19 @@ export function AssignmentPanel({
               placeholder="Write your response, or attach a file or photo..."
             />
           </label>
+          {fileError && (
+            <div className="text-xs text-[#8A1F11]" role="alert">
+              {fileError}
+            </div>
+          )}
           <div className="row flow">
             <label className="btn compact pale cursor-pointer">
               <Upload className="h-3.5 w-3.5" />
               {file ? file.name : "Attach file or photo"}
               <input
                 type="file"
-                accept="image/*,.pdf,.doc,.docx,.txt"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                accept="image/*,.pdf,.doc,.docx,.txt,.md,.csv,audio/*"
+                onChange={handleFileChange}
                 className="hidden"
               />
             </label>
@@ -223,7 +282,6 @@ export function AssignmentPanel({
           </div>
         </form>
 
-        {/* Queued Offline Hand-Ins */}
         {queued.length > 0 && (
           <div className="space-y-1.5">
             <div className="row between text-xs">
@@ -235,7 +293,10 @@ export function AssignmentPanel({
                 type="button"
                 className="text-link"
                 onClick={async () => {
-                  await flushSubmissionQueue();
+                  const res = await flushSubmissionQueue(ownerEmail);
+                  if (res.droppedErrors.length) {
+                    onNotice?.(res.droppedErrors.join(" "));
+                  }
                   await refresh();
                 }}
               >
@@ -246,13 +307,14 @@ export function AssignmentPanel({
               <div key={q.localId} className="panel text-xs">
                 <div className="kicker">Queued offline</div>
                 {q.answerText && <p>{q.answerText}</p>}
-                {q.attachmentName && <small>Attachment: {q.attachmentName}</small>}
+                {q.attachmentName && (
+                  <small>Attachment: {q.attachmentName}</small>
+                )}
               </div>
             ))}
           </div>
         )}
 
-        {/* Submitted & Reviewed Hand-Ins */}
         {submissions.map((s) => (
           <div key={s.id} className="panel space-y-2 text-xs">
             <div className="row between">
@@ -263,15 +325,20 @@ export function AssignmentPanel({
                     <CheckCircle2 className="h-3.5 w-3.5 text-[#1F6F54]" />
                     Reviewed
                   </>
+                ) : s.status === "returned" ? (
+                  <>
+                    <RotateCcw className="h-3.5 w-3.5 text-[#D94E28]" />
+                    Returned for changes
+                  </>
                 ) : (
                   "Submitted"
                 )}
               </span>
             </div>
             {s.answerText && <p className="whitespace-pre-wrap">{s.answerText}</p>}
-            {(s.attachmentUrl || s.attachmentDataUrl) && (
+            {s.attachmentUrl && (
               <a
-                href={s.attachmentUrl || s.attachmentDataUrl}
+                href={s.attachmentUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 download={s.attachmentName}
@@ -284,6 +351,15 @@ export function AssignmentPanel({
               <p className="opacity-85">
                 <strong>Teacher feedback:</strong> {s.teacherComment}
               </p>
+            )}
+            {!isEditor && s.status === "returned" && (
+              <button
+                type="button"
+                className="btn compact pale"
+                onClick={() => handleReview(s.id, "submitted")}
+              >
+                Mark resubmitted
+              </button>
             )}
             {isEditor && (
               <div className="row flow pt-1">
@@ -301,7 +377,14 @@ export function AssignmentPanel({
                 />
                 <button
                   type="button"
-                  onClick={() => handleReview(s.id)}
+                  onClick={() => handleReview(s.id, "returned")}
+                  className="btn compact pale"
+                >
+                  Return for changes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleReview(s.id, "reviewed")}
                   className="btn compact"
                 >
                   Mark reviewed

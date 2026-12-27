@@ -54,7 +54,6 @@ export async function POST(req: Request) {
     answerText?: string;
     attachmentName?: string;
     attachmentUrl?: string;
-    attachmentDataUrl?: string;
   } | null;
 
   if (!body?.universityId || !body?.courseId || !body?.itemId) {
@@ -63,11 +62,7 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (
-    !body.answerText?.trim() &&
-    !body.attachmentUrl &&
-    !body.attachmentDataUrl
-  ) {
+  if (!body.answerText?.trim() && !body.attachmentUrl) {
     return NextResponse.json(
       { error: "Enter an answer or attach a file or photo." },
       { status: 400 },
@@ -93,6 +88,16 @@ export async function POST(req: Request) {
     );
   }
 
+  // Validate that itemId exists in the course and is a project
+  const rawCourse = uni.courses.find((c) => c.id === body.courseId);
+  const targetItem = rawCourse?.items.find((i) => i.id === body.itemId);
+  if (!targetItem || targetItem.type !== "project") {
+    return NextResponse.json(
+      { error: "Assignment project not found in this course." },
+      { status: 400 },
+    );
+  }
+
   const submission: AssignmentSubmission = {
     id: crypto.randomUUID(),
     universityId: body.universityId,
@@ -103,7 +108,6 @@ export async function POST(req: Request) {
     answerText: body.answerText?.trim() || undefined,
     attachmentName: body.attachmentName,
     attachmentUrl: body.attachmentUrl,
-    attachmentDataUrl: body.attachmentDataUrl,
     status: "submitted",
     createdAt: new Date().toISOString(),
   };
@@ -124,6 +128,7 @@ export async function PATCH(req: Request) {
   const body = (await req.json().catch(() => null)) as {
     submissionId?: string;
     teacherComment?: string;
+    status?: "submitted" | "returned" | "reviewed";
     markReviewed?: boolean;
   } | null;
 
@@ -146,19 +151,43 @@ export async function PATCH(req: Request) {
   }
 
   const uni = db.universities.find((u) => u.id === submission.universityId);
-  const isEditor =
-    uni &&
-    (uni.ownerEmail === user.email ||
-      (uni.collabMode !== "solo" && uni.collaborators.includes(user.email)));
-  if (!isEditor && !user.isAdmin) {
+  if (!uni) {
+    return NextResponse.json({ error: "University not found." }, { status: 404 });
+  }
+
+  const view = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+  );
+  const isEditor = Boolean(view?.editor) || user.isAdmin;
+
+  // Learners can resubmit their own returned work
+  if (
+    body.status === "submitted" &&
+    submission.learnerEmail === user.email &&
+    !isEditor
+  ) {
+    submission.status = "submitted";
+    writeDb(db);
+    return NextResponse.json({ submission });
+  }
+
+  if (!isEditor) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   if (body.teacherComment !== undefined) {
     submission.teacherComment = body.teacherComment.trim();
   }
-  if (body.markReviewed) {
-    submission.status = "reviewed";
+  const nextStatus =
+    body.status === "returned"
+      ? "returned"
+      : body.status === "reviewed" || body.markReviewed
+        ? "reviewed"
+        : undefined;
+  if (nextStatus) {
+    submission.status = nextStatus;
     submission.reviewedBy = user.email;
     submission.reviewedAt = new Date().toISOString();
   }
