@@ -2,12 +2,19 @@ export type Visibility = "private" | "invite-only" | "public";
 export type CollabMode = "solo" | "invite" | "open";
 export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
 export type CreatorStatus = "pending" | "approved" | "suspended";
+export type PublisherPlan = "monthly" | "annual";
+export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 
 export interface UserAccount {
   email: string;
   name: string;
   status: CreatorStatus;
   role: "admin" | "member";
+  publishingPaid?: boolean;
+  publisherPlan?: PublisherPlan;
+  paidAt?: string;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
   requestedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;

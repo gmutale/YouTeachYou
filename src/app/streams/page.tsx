@@ -2,7 +2,7 @@ import { StreamsHub } from "@/components/StreamsHub";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canViewStream, isApprovedCreator } from "@/lib/vetting";
+import { canPublishUniversity, canViewStream } from "@/lib/vetting";
 
 export default async function StreamsPage({
   searchParams,
@@ -13,7 +13,7 @@ export default async function StreamsPage({
   const user = await getSessionUser();
   const db = readDb();
   const destinations = catalogue(db.universities, user.email, (owner) =>
-    isApprovedCreator(db, owner),
+    canPublishUniversity(db, owner),
   ).flatMap((u) =>
     u.courses
       .filter((c) => c.contribute)

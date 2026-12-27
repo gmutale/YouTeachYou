@@ -42,6 +42,7 @@ export function ensureAccount(
     }
     if (admin && existing.role !== "admin") {
       existing.role = "admin";
+      existing.publishingPaid = true;
       if (existing.status === "pending") {
         existing.status = "approved";
         existing.reviewedAt = new Date().toISOString();
@@ -56,8 +57,9 @@ export function ensureAccount(
     name: name || normalized.split("@")[0],
     status: admin ? "approved" : "pending",
     role: admin ? "admin" : "member",
+    publishingPaid: admin,
     requestedAt: now,
-    ...(admin ? { reviewedAt: now, reviewedBy: "system" } : {}),
+    ...(admin ? { reviewedAt: now, reviewedBy: "system", paidAt: now } : {}),
   };
   db.accounts[normalized] = account;
   return { account, created: true };
@@ -71,6 +73,16 @@ export function getCreatorStatus(db: Database, email: string): CreatorStatus {
 
 export function isApprovedCreator(db: Database, email: string): boolean {
   return getCreatorStatus(db, email) === "approved";
+}
+
+export function isPaidPublisher(db: Database, email: string): boolean {
+  if (!email) return false;
+  if (isAdminEmail(email)) return true;
+  return Boolean(db.accounts?.[email.toLowerCase()]?.publishingPaid);
+}
+
+export function canPublishUniversity(db: Database, email: string): boolean {
+  return isApprovedCreator(db, email) && isPaidPublisher(db, email);
 }
 
 export function canViewStream(

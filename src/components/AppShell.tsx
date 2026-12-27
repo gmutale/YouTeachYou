@@ -93,17 +93,28 @@ export function AppShell({
         </div>
       </header>
       <main className="wrap">
-        {!user.isGuest && user.creatorStatus !== "approved" && (
+        {!user.isGuest && !user.canPublish && (
           <div className="panel mb-6" role="status">
             <div className="kicker">
               {user.creatorStatus === "suspended"
                 ? "Sharing suspended"
-                : "Pending administrator vetting"}
+                : user.creatorStatus !== "approved"
+                  ? "Pending administrator vetting"
+                  : "Publisher Pass required to publish"}
             </div>
             <p className="mt-1">
-              You can create universities, lectures, and goals for yourself,
-              but your content is private to you only until an administrator
-              approves your account for publishing and sharing.
+              {user.creatorStatus !== "approved"
+                ? "You can create universities, lectures, and goals for yourself, but your content is private to you only until an administrator approves your account."
+                : "Your account is vetted. Activate a Publisher Pass to publish your university for others and fund active oversight."}{" "}
+              {!user.publishingPaid && user.creatorStatus !== "suspended" && (
+                <Link href="/publish" className="underline font-semibold">
+                  Activate Publisher Pass
+                </Link>
+              )}{" "}
+              ·{" "}
+              <Link href="/guidelines" className="underline">
+                Platform guidelines
+              </Link>
             </p>
           </div>
         )}
@@ -111,7 +122,11 @@ export function AppShell({
       </main>
       <footer className="wrap row between">
         <span>You Teach You</span>
-        <Link href="/discover">Explore universities →</Link>
+        <div className="row flow">
+          <Link href="/guidelines">Guidelines</Link>
+          <Link href="/publish">Publish</Link>
+          <Link href="/discover">Explore universities →</Link>
+        </div>
       </footer>
     </>
   );

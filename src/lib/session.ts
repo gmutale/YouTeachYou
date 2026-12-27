@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { readDb, writeDb } from "./store";
 import type { CreatorStatus } from "./types";
-import { ensureAccount, isAdminEmail } from "./vetting";
+import { ensureAccount, isAdminEmail, isPaidPublisher } from "./vetting";
 
 export interface SessionUser {
   email: string;
@@ -9,6 +9,8 @@ export interface SessionUser {
   isGuest: boolean;
   isAdmin: boolean;
   creatorStatus: CreatorStatus;
+  publishingPaid: boolean;
+  canPublish: boolean;
 }
 
 export async function getSessionUser(): Promise<SessionUser> {
@@ -21,12 +23,16 @@ export async function getSessionUser(): Promise<SessionUser> {
     if (created) {
       writeDb(db);
     }
+    const isAdmin = account.role === "admin" || isAdminEmail(email);
+    const publishingPaid = isAdmin || isPaidPublisher(db, email);
     return {
       email,
       name,
       isGuest: false,
-      isAdmin: account.role === "admin" || isAdminEmail(email),
+      isAdmin,
       creatorStatus: account.status,
+      publishingPaid,
+      canPublish: account.status === "approved" && publishingPaid,
     };
   }
   return {
@@ -35,5 +41,7 @@ export async function getSessionUser(): Promise<SessionUser> {
     isGuest: true,
     isAdmin: false,
     creatorStatus: "pending",
+    publishingPaid: false,
+    canPublish: false,
   };
 }

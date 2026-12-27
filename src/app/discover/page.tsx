@@ -4,7 +4,7 @@ import { TrackingHub } from "@/components/TrackingHub";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canViewStream, isApprovedCreator } from "@/lib/vetting";
+import { canPublishUniversity, canViewStream } from "@/lib/vetting";
 
 export default async function DiscoverPage({
   searchParams,
@@ -27,7 +27,7 @@ export default async function DiscoverPage({
   const { q } = await searchParams;
   const query = typeof q === "string" ? q.trim().toLowerCase() : "";
   const results = catalogue(db.universities, user.email, (owner) =>
-    isApprovedCreator(db, owner),
+    canPublishUniversity(db, owner),
   ).filter((u) => u.listed);
   return (
     <>

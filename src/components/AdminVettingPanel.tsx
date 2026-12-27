@@ -147,7 +147,9 @@ export function AdminVettingPanel({
 
                 <p className="text-xs opacity-80">
                   Private/created items: {acc.universityCount} universities ·{" "}
-                  {acc.streamCount} lectures · {acc.goalCount} goals
+                  {acc.streamCount} lectures · {acc.goalCount} goals ·{" "}
+                  Publisher Pass:{" "}
+                  <strong>{acc.publishingPaid ? "Paid" : "Unpaid"}</strong>
                   {acc.reviewedBy && (
                     <>
                       {" "}

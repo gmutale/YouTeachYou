@@ -10,14 +10,14 @@ import {
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canViewStream, isApprovedCreator } from "@/lib/vetting";
+import { canPublishUniversity, canViewStream } from "@/lib/vetting";
 import { CourseCover } from "@/components/CourseCover";
 
 export default async function HomePage() {
   const { email, isGuest } = await getSessionUser();
   const db = readDb();
   const unis = catalogue(db.universities, email, (owner) =>
-    isApprovedCreator(db, owner),
+    canPublishUniversity(db, owner),
   );
   const courses = unis.flatMap((u) =>
     u.courses

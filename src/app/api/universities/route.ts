@@ -7,13 +7,13 @@ import {
   input,
   universityView,
 } from "@/lib/universities";
-import { isApprovedCreator } from "@/lib/vetting";
+import { canPublishUniversity } from "@/lib/vetting";
 
 export async function GET() {
   const user = await getSessionUser();
   const db = readDb();
   const universities = catalogue(db.universities, user.email, (owner) =>
-    isApprovedCreator(db, owner),
+    canPublishUniversity(db, owner),
   );
   const preferred = db.preferences[user.email]?.activeUniversityId;
   const activeUniversityId =
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   try {
     const body = input(await req.json().catch(() => null));
     const db = readDb();
-    const approved = isApprovedCreator(db, user.email);
+    const approved = canPublishUniversity(db, user.email);
     const uni = createUniversity(user.email, user.name, body, approved);
     db.universities.unshift(uni);
     getOrCreatePreferences(db, user.email).activeUniversityId = uni.id;

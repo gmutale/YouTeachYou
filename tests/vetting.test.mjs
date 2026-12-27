@@ -126,3 +126,26 @@ test("unapproved creator content is hidden from everyone else even if marked pub
   assert.equal(canViewStream(db, privateStream, "other@example.com"), true);
   assert.equal(canViewGoal(db, privateGoal, "other@example.com"), true);
 });
+
+test("approved creator without Publisher Pass still cannot publish a university", () => {
+  const db = freshDb();
+  const { account } = ensureAccount(db, "unpaid@example.com", "Unpaid");
+  account.status = "approved";
+  account.publishingPaid = false;
+
+  assert.equal(isApprovedCreator(db, "unpaid@example.com"), true);
+  assert.equal(
+    catalogue(
+      [
+        createUniversity("unpaid@example.com", "Unpaid", {
+          name: "Private Only",
+          visibility: "private",
+          collabMode: "solo",
+        }),
+      ],
+      "other@example.com",
+      (o) => isApprovedCreator(db, o) && Boolean(db.accounts[o]?.publishingPaid),
+    ).length,
+    0,
+  );
+});

@@ -2,7 +2,7 @@ import { UniversityBuilder } from "@/components/UniversityBuilder";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { isApprovedCreator } from "@/lib/vetting";
+import { canPublishUniversity } from "@/lib/vetting";
 
 export default async function UniversityPage({
   searchParams,
@@ -13,7 +13,7 @@ export default async function UniversityPage({
   const params = await searchParams;
   const db = readDb();
   const list = catalogue(db.universities, user.email, (owner) =>
-    isApprovedCreator(db, owner),
+    canPublishUniversity(db, owner),
   );
   const mine = list.filter((u) => u.mine || u.invited);
   const active = params.id
