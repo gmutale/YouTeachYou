@@ -44,3 +44,11 @@ Use two browser profiles on the [development server](http://localhost:3000). To 
 3. As the teacher, check People for both enrolments. Your own checkmark should still be empty. Offer the second course through the university only.
 4. Refresh as the learner. The second course should appear. Leave the university and check that the first course and checkmark remain. Leave the course to remove it from Home.
 5. Try an invite-only university. A shared link alone must not reveal materials. Invite the learner under People, sign in with the matching address and enrol. Revoke the invitation and refresh to verify that access is gone.
+
+## Student accounts, offline study, and assignments
+
+- **Student ID & PIN accounts:** University admins can create student accounts with an internal ID (e.g. `STU-1042`) and a PIN/password (minimum length configurable per university, default 6), after ticking the consent confirmation box. Sign-in always requires both ID and PIN, is rate-limited per IP and locked out briefly after repeated wrong PINs, and admins can reset forgotten PINs. Students can later upgrade their account with a confirmed email address, moving all enrolments, progress, and hand-ins to the email identity.
+- **Shared devices:** Use **Switch user** in the header to hand off a shared phone or computer. Offline courses, queued hand-ins, and language preferences are scoped to each signed-in account.
+- **Mutual progress sharing:** A learner's completed items and hand-ins remain private by default and are shown to teachers only when both the teacher requests it and the learner agrees. Either side can stop sharing at any time.
+- **Assignments & multi-language courses:** Learners can hand in text, files, or photos on project items (online or queued offline in `/offline`), teachers can mark hand-ins **reviewed** or **returned for changes**, and courses support translations in any language alongside a per-learner language preference.
+- **Free NGO Publisher Pass:** Not-for-profits and NGOs can upload private proof of status at `/publish` for administrator approval, receiving a free Publisher Pass with no ongoing fees.

@@ -25,3 +25,10 @@ The production site (`youteachyou.com`, `www.youteachyou.com`) is served behind 
 ## Checks
 
 Run `npm test`, `npm run lint` and `npm run build`. Use `npm start` to serve a production build. The app uses the Next.js App Router, React, Auth.js and Tailwind CSS. Lecture entries represent sessions and shared notes. The app does not host a video transport.
+
+## Platform capabilities
+
+- **About (`/about`) and Guidelines (`/guidelines`):** Plain-language overview and community rules.
+- **Production data:** Production (`NODE_ENV=production`) starts with an empty `data/db.json` (no seeded demo universities or lectures) unless `YTY_SEED_DEMO=1` is set.
+- **Private uploads (`/api/uploads`):** Course files, assignment hand-ins, and NGO proof documents are stored under `data/uploads/` and served only to authorized learners, teachers, or platform admins with strict `Content-Type` and `X-Content-Type-Options: nosniff` headers.
+- **Offline PWA (`/offline`):** Courses and assignment hand-in queues are stored in IndexedDB scoped to the signed-in account on shared devices. The service worker (`public/sw.js`) caches only static assets and `/offline`, never signed-in HTML pages.

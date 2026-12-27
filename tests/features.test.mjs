@@ -3,9 +3,10 @@ import test from "node:test";
 import { INITIAL_DB } from "../src/lib/seed.ts";
 import {
   authenticateStudent,
+  confirmEmailUpgrade,
   createStudentAccount,
-  linkStudentEmail,
   MAX_PIN_ATTEMPTS,
+  requestEmailUpgrade,
   resetStudentPin,
   StudentError,
   studentIdentifier,
@@ -46,7 +47,7 @@ test("student accounts require consent, ID + PIN, lock out after wrong PINs, and
   const student = createStudentAccount(db, {
     universityId: uni.id,
     displayName: "Chanda",
-    pin: "4321",
+    pin: "432100",
     studentId: "STU-101",
     consentConfirmed: true,
     createdBy: "teacher@example.org",
@@ -61,20 +62,26 @@ test("student accounts require consent, ID + PIN, lock out after wrong PINs, and
   // Lockout after 5 wrong PINs
   const baseNow = Date.now();
   for (let i = 0; i < MAX_PIN_ATTEMPTS; i++) {
-    const res = authenticateStudent(db, "STU-101", "9999", baseNow + i * 100);
+    const res = authenticateStudent(db, "STU-101", "999999", baseNow + i * 100);
     assert.equal(res.ok, false);
   }
-  const lockedRes = authenticateStudent(db, "STU-101", "4321", baseNow + 1000);
+  const lockedRes = authenticateStudent(db, "STU-101", "432100", baseNow + 1000);
   assert.equal(lockedRes.ok, false);
 
   // Volunteer PIN reset clears lockout
-  resetStudentPin(db, uni.id, "STU-101", "7788");
-  const okRes = authenticateStudent(db, "STU-101", "7788", baseNow + 2000);
+  resetStudentPin(db, uni.id, "STU-101", "778899");
+  const okRes = authenticateStudent(db, "STU-101", "778899", baseNow + 2000);
   assert.equal(okRes.ok, true);
   assert.ok(student.lastActiveAt);
 
-  // Email can be added later
-  linkStudentEmail(db, uni.id, "STU-101", "chanda@example.org");
+  // Email can be added later via confirmation code
+  const { code } = requestEmailUpgrade(
+    db,
+    "student:stu-101",
+    "chanda@example.org",
+    baseNow + 3000,
+  );
+  confirmEmailUpgrade(db, "student:stu-101", code, baseNow + 4000);
   assert.equal(studentIdentifier(student), "chanda@example.org");
   assert.ok(uni.learners?.includes("chanda@example.org"));
 });
