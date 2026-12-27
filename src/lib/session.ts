@@ -16,7 +16,7 @@ export async function getSessionUser(): Promise<SessionUser> {
     };
   }
   return {
-    email: "scholar@youteachyou.edu",
+    email: "",
     name: "Guest Scholar",
     isGuest: true,
   };

@@ -1,24 +1,32 @@
 import { UniversityBuilder } from "@/components/UniversityBuilder";
 import { getSessionUser } from "@/lib/session";
-import { getOrCreatePreferences, readDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { catalogue } from "@/lib/universities";
 
-export default async function UniversityPage() {
+export default async function UniversityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ id?: string; course?: string; new?: string }>;
+}) {
   const user = await getSessionUser();
+  const params = await searchParams;
   const db = readDb();
-  const prefs = getOrCreatePreferences(db, user.email);
-
-  const visibleUniversities = db.universities.filter(
-    (u) =>
-      u.ownerEmail === user.email ||
-      u.collaborators.includes(user.email) ||
-      u.visibility === "public"
-  );
-
+  const list = catalogue(db.universities, user.email);
+  const mine = list.filter((u) => u.mine || u.invited);
+  const active = params.id
+    ? list.find((u) => u.id === params.id)
+    : (mine.find(
+        (u) => u.id === db.preferences[user.email]?.activeUniversityId,
+      ) ?? mine[0]);
   return (
     <UniversityBuilder
-      initialUniversities={visibleUniversities}
-      initialActiveId={prefs.activeUniversityId}
-      currentUser={user}
+      key={JSON.stringify([active?.id, params.new, params.course])}
+      requestedId={typeof params.id === "string" ? params.id : undefined}
+      university={active}
+      options={mine.map(({ name, id }) => ({ name, id }))}
+      create={params.new === "1"}
+      courseId={params.course}
+      guest={user.isGuest}
     />
   );
 }

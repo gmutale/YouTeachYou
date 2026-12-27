@@ -272,7 +272,7 @@ export const SEED_UNIVERSITIES: University[] = [
     name: "Atelier of Independent Thought",
     motto: "Nullius in verba — Own your curriculum, question every premise.",
     manifesto:
-      "A personal university blending distributed systems engineering, epistemology, and acoustic harmony. Private notes stay encrypted in my vault; curated syllabi are shared with fellow builders.",
+      "A personal university blending distributed systems engineering, epistemology, and acoustic harmony. I keep my early work private and share finished courses with fellow builders.",
     visibility: "private",
     collabMode: "invite",
     inviteCode: "ATELIER-7749",

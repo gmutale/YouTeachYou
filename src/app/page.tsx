@@ -1,290 +1,227 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  Compass,
-  Globe,
-  GraduationCap,
-  Lock,
+  ChevronRight,
+  Landmark,
   Radio,
-  Sliders,
-  Users,
+  SlidersHorizontal,
+  BookOpen,
 } from "lucide-react";
 import { getSessionUser } from "@/lib/session";
-import { getOrCreatePreferences, readDb } from "@/lib/store";
+import { readDb } from "@/lib/store";
+import { catalogue } from "@/lib/universities";
+import { CourseCover } from "@/components/CourseCover";
 
 export default async function HomePage() {
-  const user = await getSessionUser();
+  const { email, isGuest } = await getSessionUser();
   const db = readDb();
-  const prefs = getOrCreatePreferences(db, user.email);
-
-  const myUnis = db.universities.filter(
-    (u) => u.ownerEmail === user.email || u.collaborators.includes(user.email)
+  const unis = catalogue(db.universities, email);
+  const courses = unis.flatMap((u) =>
+    u.courses
+      .filter((c) => c.study)
+      .map((c) => ({
+        u,
+        c,
+        href: `/university?id=${u.id}&course=${c.id}#${c.id}`,
+      })),
   );
-  const activeUni =
-    myUnis.find((u) => u.id === prefs.activeUniversityId) ?? myUnis[0];
-
-  const liveStreams = db.streams.filter((s) => s.mode === "live-impromptu");
-  const myGoals = db.goals.filter((g) => g.ownerEmail === user.email);
-  const trackedStreams = db.streams.filter(
+  const next = courses.find(({ c }) => c.items.some((i) => !i.completed));
+  const live = db.streams.find(
     (s) =>
-      prefs.trackedTopics.includes(s.discipline) ||
-      prefs.trackedAuthorIds.includes(s.authorId)
+      s.mode === "live-impromptu" &&
+      courses.some(({ c }) =>
+        c.items.some((i) => !i.completed && i.sourceStreamId === s.id),
+      ),
   );
-
+  const goals = db.goals.filter((g) => g.ownerEmail === email);
+  const newcomer = !unis.some((u) => u.mine);
+  const invitations = unis.filter((u) => u.invited && !u.mine);
   return (
-    <div className="space-y-8">
-      {/* Manifesto Hero */}
-      <section className="rounded-2xl border border-[#E2DDD5] bg-white p-6 sm:p-10">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E2DDD5] bg-[#F7F5F0] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-[#64615B]">
-              <span className="h-2 w-2 rounded-full bg-[#D94E28]" />
-              Unapologetic Self-Directed Education
-            </div>
-            <h1 className="mt-4 text-3xl sm:text-5xl font-bold tracking-tight text-[#121316] leading-[1.08]">
-              Build your own university.
-              <span className="block text-[#64615B]">
-                Total freedom, zero gatekeepers.
-              </span>
-            </h1>
-            <p className="mt-4 text-base text-[#4A4742] leading-relaxed">
-              Create, curate, and collaborate on your own terms. Keep your vault
-              private or open it to the world. Stream scheduled or impromptu
-              lectures. Track topics or authors. Choose 0% hand-holding or 100%
-              scaffolding.
-            </p>
+    <>
+      {invitations.map((u) => (
+        <Link
+          key={u.id}
+          href={`/university?id=${u.id}`}
+          className="row panel mb-4"
+        >
+          Invitation to {u.name} <ArrowRight size={17} />
+        </Link>
+      ))}
+      {newcomer ? (
+        <section className="landscape">
+          <div className="kicker">
+            <Landmark size={18} />
+            Self-directed education
           </div>
-
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href="/university"
-              className="inline-flex items-center gap-2 rounded-xl bg-[#121316] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#2B2D33]"
-            >
-              <GraduationCap className="h-4 w-4" />
-              Open My University
+          <h1>
+            Build your own university.
+            <br />
+            Or enrol in one.
+          </h1>
+          <p>
+            Take a single course, follow a whole curriculum or teach a subject
+            you love.
+          </p>
+          <div className="row flow">
+            <Link className="btn" href="/discover">
+              Explore universities
             </Link>
             <Link
-              href="/streams"
-              className="inline-flex items-center gap-2 rounded-xl bg-[#D94E28] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#B83E1D]"
+              className="btn pale"
+              href={
+                isGuest ? "/signin?next=/university?new=1" : "/university?new=1"
+              }
             >
-              <Radio className="h-4 w-4" />
-              {liveStreams.length} Live Lectures
+              Build your own
             </Link>
           </div>
-        </div>
-
-        {/* Four Pillars Strip */}
-        <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 border-t border-[#E2DDD5] pt-6">
-          <div className="rounded-xl bg-[#FAF8F4] p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#64615B]">
-              <Lock className="h-3.5 w-3.5 text-[#121316]" />
-              Privacy & Collab
-            </div>
-            <p className="mt-1.5 text-sm font-medium text-[#121316]">
-              Private vault, invite-only, or open co-creation. Your call.
-            </p>
+        </section>
+      ) : live ? (
+        <section className="landscape">
+          <div className="kicker">
+            <Radio size={18} />
+            Live in your course
           </div>
-          <div className="rounded-xl bg-[#FAF8F4] p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#64615B]">
-              <Radio className="h-3.5 w-3.5 text-[#D94E28]" />
-              340+ Lecture Streams
-            </div>
-            <p className="mt-1.5 text-sm font-medium text-[#121316]">
-              Scheduled seminars & spontaneous impromptu whiteboard sessions.
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#FAF8F4] p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#64615B]">
-              <Compass className="h-3.5 w-3.5 text-[#1F6F54]" />
-              Track Content or Authors
-            </div>
-            <p className="mt-1.5 text-sm font-medium text-[#121316]">
-              Follow disciplines you care about or creators you trust.
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#FAF8F4] p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#64615B]">
-              <Sliders className="h-3.5 w-3.5 text-[#121316]" />
-              0% – 100% Scaffolding
-            </div>
-            <p className="mt-1.5 text-sm font-medium text-[#121316]">
-              Total sovereign control or step-by-step guided help.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Command Grid */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Active University Card */}
-        <section className="rounded-2xl border border-[#E2DDD5] bg-white p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs uppercase tracking-wider text-[#64615B]">
-                Active University
-              </span>
-              {activeUni && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#E2DDD5] bg-[#F7F5F0] px-2.5 py-0.5 font-mono text-[11px] text-[#121316]">
-                  {activeUni.visibility === "private" ? (
-                    <Lock className="h-3 w-3" />
-                  ) : activeUni.visibility === "public" ? (
-                    <Globe className="h-3 w-3" />
-                  ) : (
-                    <Users className="h-3 w-3" />
-                  )}
-                  {activeUni.visibility}
-                </span>
-              )}
-            </div>
-
-            {activeUni ? (
-              <>
-                <h2 className="mt-3 text-xl font-bold text-[#121316]">
-                  {activeUni.name}
-                </h2>
-                <p className="mt-1 text-xs italic text-[#64615B]">
-                  “{activeUni.motto}”
-                </p>
-                <div className="mt-4 space-y-2">
-                  {activeUni.courses.map((c) => (
-                    <div
-                      key={c.id}
-                      className="flex items-center justify-between rounded-lg border border-[#E2DDD5] bg-[#FAF8F4] px-3 py-2 text-xs"
-                    >
-                      <span className="font-medium text-[#121316] truncate">
-                        {c.title}
-                      </span>
-                      <span className="font-mono text-[#64615B] shrink-0 ml-2">
-                        {c.items.length} items
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="mt-3 text-sm text-[#64615B]">
-                No university created yet. Start your own in seconds.
-              </p>
-            )}
-          </div>
-
-          <Link
-            href="/university"
-            className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#121316] hover:text-[#D94E28]"
-          >
-            Manage curriculum & privacy
-            <ArrowRight className="h-4 w-4" />
+          <h1>{live.title.replace(/^Impromptu: /, "")}</h1>
+          <p>
+            {live.authorName} · {live.viewersCount} watching
+          </p>
+          <Link className="btn" href={`/streams?focus=${live.id}`}>
+            Open lecture <ArrowRight size={17} />
           </Link>
         </section>
-
-        {/* Live Impromptu Lectures */}
-        <section className="rounded-2xl border border-[#E2DDD5] bg-white p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs uppercase tracking-wider text-[#D94E28] font-semibold">
-                Streaming Now · Impromptu
-              </span>
-              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-[#D94E28] animate-pulse" />
-            </div>
-
-            <div className="mt-4 space-y-3">
-              {liveStreams.slice(0, 3).map((stream) => (
-                <Link
-                  key={stream.id}
-                  href={`/streams?focus=${stream.id}`}
-                  className="block rounded-xl border border-[#E2DDD5] bg-[#FAF8F4] p-3 transition hover:border-[#121316]"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-mono text-[#64615B]">
-                    <span>{stream.discipline}</span>
-                    <span>{stream.viewersCount} watching</span>
+      ) : (
+        <section className="landscape">
+          <div className="kicker">
+            <BookOpen size={18} />
+            {next ? "Continue studying" : "My university"}
+          </div>
+          <h1>{next?.c.title ?? unis.find((u) => u.mine)?.name}</h1>
+          <p>
+            {next?.c.items.find((i) => !i.completed)?.title ??
+              "Choose what to study or teach next."}
+          </p>
+          <Link className="btn" href={next?.href ?? "/university"}>
+            {next ? "Open course" : "View university"} <ArrowRight size={17} />
+          </Link>
+        </section>
+      )}
+      <div className="columns">
+        <section>
+          <div className="section-head">
+            <h2>{newcomer ? "Explore courses" : "My courses"}</h2>
+            <Link href={newcomer ? "/discover" : "/university"}>
+              {newcomer ? "Discover" : "My university"} <ArrowRight size={16} />
+            </Link>
+          </div>
+          {newcomer
+            ? unis
+                .flatMap((u) => u.courses.map((c) => ({ c, u })))
+                .slice(0, 4)
+                .map(({ u, c }) => (
+                  <Link
+                    key={c.id}
+                    className="course-row"
+                    href={`/university?id=${u.id}&course=${c.id}#${c.id}`}
+                  >
+                    <CourseCover id={c.id} />
+                    <div>
+                      <div className="kicker">{c.department}</div>
+                      <h3>{c.title}</h3>
+                      <small>{u.name}</small>
+                    </div>
+                    <ChevronRight />
+                  </Link>
+                ))
+            : courses.map(({ c, u, href }) => (
+                <Link key={c.id} className="course-row" href={href}>
+                  <CourseCover id={c.id} />
+                  <div>
+                    <div className="kicker">{c.department}</div>
+                    <h3>{c.title}</h3>
+                    <small>
+                      {c.items.filter((i) => i.completed).length} of {c.count}{" "}
+                      complete ·{" "}
+                      {u.visibility === "private"
+                        ? "Private"
+                        : u.editor
+                          ? "Teaching"
+                          : "Studying"}{" "}
+                      · {u.name}
+                    </small>
                   </div>
-                  <div className="mt-1 text-sm font-semibold text-[#121316] line-clamp-1">
-                    {stream.title}
-                  </div>
-                  <div className="mt-0.5 text-xs text-[#64615B]">
-                    {stream.authorName} · {stream.authorHandle}
-                  </div>
+                  <ChevronRight />
                 </Link>
               ))}
-            </div>
-          </div>
-
-          <Link
-            href="/streams"
-            className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#121316] hover:text-[#D94E28]"
-          >
-            Browse all streams or go live
-            <ArrowRight className="h-4 w-4" />
-          </Link>
+          {!courses.length && !newcomer && (
+            <Link href="/university" className="btn">
+              Open my library
+            </Link>
+          )}
         </section>
-
-        {/* Goals & Tracked Feed */}
-        <section className="rounded-2xl border border-[#E2DDD5] bg-white p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs uppercase tracking-wider text-[#64615B]">
-                Goals & Scaffolding
-              </span>
-              <span className="font-mono text-xs text-[#1F6F54] font-semibold">
-                {myGoals.length} active
-              </span>
-            </div>
-
-            <div className="mt-4 space-y-3">
-              {myGoals.slice(0, 2).map((goal) => (
-                <div
-                  key={goal.id}
-                  className="rounded-xl border border-[#E2DDD5] bg-[#FAF8F4] p-3"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-mono">
-                    <span className="text-[#64615B]">{goal.discipline}</span>
-                    <span className="font-semibold text-[#121316]">
-                      {goal.scaffoldingLevel}% Scaffolding
-                    </span>
-                  </div>
-                  <div className="mt-1 text-sm font-semibold text-[#121316]">
-                    {goal.title}
-                  </div>
-                  <div className="mt-2 h-1.5 w-full rounded-full bg-[#E2DDD5] overflow-hidden">
-                    <div
-                      className="h-full bg-[#1F6F54]"
-                      style={{ width: `${goal.scaffoldingLevel}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-
-              <div className="rounded-xl border border-dashed border-[#D6CFC4] p-3 text-xs text-[#64615B]">
-                Tracking{" "}
-                <strong className="text-[#121316]">
-                  {prefs.trackedTopics.length} topics
-                </strong>{" "}
-                and{" "}
-                <strong className="text-[#121316]">
-                  {prefs.trackedAuthorIds.length} authors
-                </strong>{" "}
-                ({trackedStreams.length} matching lectures).
+        <section>
+          {isGuest ? (
+            <>
+              <div className="section-head">
+                <h2>Live lectures</h2>
+                <Link href="/streams">
+                  All lectures <ArrowRight size={16} />
+                </Link>
               </div>
-            </div>
-          </div>
-
-          <div className="mt-5 flex items-center justify-between">
-            <Link
-              href="/goals"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#121316] hover:text-[#D94E28]"
-            >
-              Adjust scaffolding
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/discover"
-              className="text-xs font-medium text-[#64615B] hover:text-[#121316]"
-            >
-              Tracked feed →
-            </Link>
-          </div>
+              {db.streams
+                .filter((s) => s.mode === "live-impromptu")
+                .slice(0, 3)
+                .map((s) => (
+                  <Link
+                    key={s.id}
+                    className="block border-t py-4"
+                    href={`/streams?focus=${s.id}`}
+                  >
+                    <div className="kicker">{s.authorName}</div>
+                    {s.title.replace(/^Impromptu: /, "")}
+                  </Link>
+                ))}
+            </>
+          ) : (
+            <>
+              <div className="section-head">
+                <h2>My goals</h2>
+                <Link href="/goals">
+                  All goals <ArrowRight size={16} />
+                </Link>
+              </div>
+              {!goals.length && (
+                <Link href="/goals" className="panel block">
+                  Choose a goal and set your own level of guidance →
+                </Link>
+              )}
+              {goals.slice(0, 2).map((g) => {
+                const remaining = g.milestones.filter((m) => !m.completed);
+                const complete = g.milestones.length - remaining.length;
+                return (
+                  <Link href="/goals" key={g.id} className="panel block mb-4">
+                    <div className="kicker">{g.discipline}</div>
+                    <h3>{g.title}</h3>
+                    <progress
+                      aria-label="Milestones completed"
+                      value={complete}
+                      max={g.milestones.length || 1}
+                    />
+                    <small>
+                      {complete} of {g.milestones.length} milestones complete
+                    </small>
+                    <p>{remaining[0] && "Next up · " + remaining[0].title}</p>
+                    <b className="row">
+                      <SlidersHorizontal size={16} />
+                      Guidance set to {g.scaffoldingLevel}%
+                    </b>
+                  </Link>
+                );
+              })}
+            </>
+          )}
         </section>
       </div>
-    </div>
+    </>
   );
 }

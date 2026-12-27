@@ -1,26 +1,105 @@
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { TrackingHub } from "@/components/TrackingHub";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
+import { catalogue } from "@/lib/universities";
 
-export default async function DiscoverPage() {
+export default async function DiscoverPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
   const user = await getSessionUser();
   const db = readDb();
   const prefs = getOrCreatePreferences(db, user.email);
-
   const allTopics = Array.from(
     new Set([
       ...db.streams.map((s) => s.discipline),
       ...db.authors.flatMap((a) => a.disciplines),
       ...prefs.trackedTopics,
-    ])
+    ]),
   ).sort();
-
+  const { q } = await searchParams;
+  const query = typeof q === "string" ? q.trim().toLowerCase() : "";
+  const results = catalogue(db.universities, user.email).filter(
+    (u) => u.listed,
+  );
   return (
-    <TrackingHub
-      initialPreferences={prefs}
-      authors={db.authors}
-      allTopics={allTopics}
-      allStreams={db.streams}
-    />
+    <>
+      <h1>Discover</h1>
+      <p>
+        Take a single course or enrol in a university to follow its curriculum.
+      </p>
+      <form className="row fields search-bar" action="/discover">
+        <input
+          name="q"
+          type="search"
+          aria-label="Find a university or course"
+          defaultValue={query}
+          placeholder="University, course, teacher or subject"
+        />
+        <button className="btn">Search</button>
+      </form>
+      <div className="catalogue mb-10">
+        {results.map((u) => {
+          const match = [u.name, u.ownerName].some((t) =>
+            t.toLowerCase().includes(query),
+          );
+          const courses = u.courses
+            .filter((c) => c.included || c.separate)
+            .filter(
+              (c) =>
+                match ||
+                [c.title, c.department].some((t) =>
+                  t.toLowerCase().includes(query),
+                ),
+            );
+          if (!match && !courses.length) return null;
+          return (
+            <section key={u.id} className="panel">
+              <div className="kicker">
+                {u.invited ? "Invitation" : u.visibility} · {u.ownerName}
+              </div>
+              <h2>
+                <Link href={`/university?id=${u.id}`}>{u.name}</Link>
+              </h2>
+              <p>{u.motto}</p>
+              {courses.map((c) => (
+                <Link
+                  key={c.id}
+                  href={`/university?id=${u.id}&course=${c.id}#${c.id}`}
+                  className="entry block"
+                >
+                  {c.title}{" "}
+                  <small>
+                    {" "}
+                    · {c.separate ? "Available separately" : "University only"}
+                  </small>
+                </Link>
+              ))}
+              <Link className="text-link" href={`/university?id=${u.id}`}>
+                View university <ArrowRight size={16} />
+              </Link>
+            </section>
+          );
+        })}
+        <p className="only:block hidden">
+          No matching offers. Try another search.
+        </p>
+      </div>
+      {user.isGuest ? (
+        <Link className="btn" href="/signin">
+          Sign in to follow authors and subjects
+        </Link>
+      ) : (
+        <TrackingHub
+          initialPreferences={prefs}
+          authors={db.authors}
+          allTopics={allTopics}
+          allStreams={db.streams}
+        />
+      )}
+    </>
   );
 }

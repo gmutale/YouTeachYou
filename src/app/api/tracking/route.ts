@@ -12,13 +12,13 @@ export async function GET() {
       ...db.streams.map((s) => s.discipline),
       ...db.authors.flatMap((a) => a.disciplines),
       ...prefs.trackedTopics,
-    ])
+    ]),
   ).sort();
 
   const trackedFeed = db.streams.filter(
     (s) =>
       prefs.trackedTopics.includes(s.discipline) ||
-      prefs.trackedAuthorIds.includes(s.authorId)
+      prefs.trackedAuthorIds.includes(s.authorId),
   );
 
   return NextResponse.json({
@@ -31,6 +31,8 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
+  if (user.isGuest)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const body = (await req.json()) as {
     kind: "topic" | "author";
     value: string;
@@ -48,7 +50,7 @@ export async function POST(req: Request) {
   } else if (body.kind === "author") {
     if (prefs.trackedAuthorIds.includes(body.value)) {
       prefs.trackedAuthorIds = prefs.trackedAuthorIds.filter(
-        (id) => id !== body.value
+        (id) => id !== body.value,
       );
     } else {
       prefs.trackedAuthorIds.push(body.value);

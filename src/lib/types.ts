@@ -2,6 +2,9 @@ export type Visibility = "private" | "invite-only" | "public";
 export type CollabMode = "solo" | "invite" | "open";
 export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
 
+export type Offer =
+  "inherit" | "public" | "private" | "university" | "standalone";
+
 export interface CuratedItem {
   id: string;
   type: "lecture" | "reading" | "note" | "project";
@@ -9,6 +12,7 @@ export interface CuratedItem {
   authorName?: string;
   sourceStreamId?: string;
   notes?: string;
+  url?: string;
   completed: boolean;
   addedAt: string;
 }
@@ -17,7 +21,9 @@ export interface CourseModule {
   id: string;
   title: string;
   department: string;
-  visibilityOverride: "inherit" | "private" | "public";
+  visibilityOverride: Offer;
+  description?: string;
+  learners?: string[];
   items: CuratedItem[];
 }
 
@@ -30,7 +36,10 @@ export interface University {
   manifesto: string;
   visibility: Visibility;
   collabMode: CollabMode;
-  inviteCode: string;
+  inviteCode?: string;
+  invitations?: string[];
+  learners?: string[];
+  progress?: Record<string, string[]>;
   collaborators: string[];
   courses: CourseModule[];
   createdAt: string;

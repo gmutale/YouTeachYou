@@ -1,0 +1,360 @@
+import type {
+  CollabMode,
+  CourseModule,
+  CuratedItem,
+  Offer,
+  University,
+  Visibility,
+} from "./types";
+
+function role(uni: University, email: string) {
+  const owner = !!email && uni.ownerEmail === email;
+  const editor =
+    owner ||
+    (!!email && uni.collabMode !== "solo" && uni.collaborators.includes(email));
+  const invited = !!email && !!uni.invitations?.includes(email);
+  const listed =
+    uni.visibility === "public" ||
+    (uni.visibility === "invite-only" && invited);
+  const enrolled = !!email && !!uni.learners?.includes(email);
+  return { owner, editor, invited, listed, enrolled };
+}
+
+function access(uni: University, course: CourseModule, email: string) {
+  const { editor, listed, enrolled } = role(uni, email);
+  const offer = course.visibilityOverride;
+  const both = offer === "public" || offer === "inherit";
+  const included = both || offer === "university";
+  const separate = both || offer === "standalone";
+  const direct = !!email && !!course.learners?.includes(email);
+  const visible = editor || (listed && (included || separate));
+  const study =
+    editor || (listed && ((included && enrolled) || (separate && direct)));
+  const contribute = editor || (study && uni.collabMode === "open");
+  return { included, separate, direct, visible, study, contribute };
+}
+
+function completedIds(uni: University, email: string) {
+  // Older files only had one set of ticks, recorded on the syllabus itself.
+  return (
+    uni.progress?.[email] ??
+    (uni.ownerEmail === email
+      ? uni.courses.flatMap((c) =>
+          c.items.filter((i) => i.completed).map((i) => i.id),
+        )
+      : [])
+  );
+}
+
+export function universityView(uni: University, email: string) {
+  const viewer = role(uni, email);
+  if (!viewer.editor && !viewer.listed) return null;
+  const done = new Set(completedIds(uni, email));
+  const courses = uni.courses.flatMap((course) => {
+    const rights = access(uni, course, email);
+    if (!rights.visible) return [];
+    return [
+      {
+        id: course.id,
+        title: course.title,
+        department: course.department,
+        description: course.description,
+        visibilityOverride: course.visibilityOverride,
+        ...rights,
+        count: course.items.length,
+        items: rights.study
+          ? course.items.map((item) => ({
+              ...item,
+              completed: done.has(item.id),
+            }))
+          : [],
+      },
+    ];
+  });
+  const roster = viewer.owner
+    ? {
+        collaborators: uni.collaborators,
+        invitations: uni.invitations ?? [],
+        learners: [
+          ...new Set([
+            ...(uni.learners ?? []),
+            ...uni.courses.flatMap((c) => c.learners ?? []),
+          ]),
+        ].map((address) => ({
+          email: address,
+          member: !!uni.learners?.includes(address),
+          courses: uni.courses
+            .filter((c) => c.learners?.includes(address))
+            .map((c) => c.title),
+        })),
+      }
+    : undefined;
+  return {
+    id: uni.id,
+    name: uni.name,
+    ownerName: uni.ownerName,
+    motto: uni.motto,
+    manifesto: uni.manifesto,
+    visibility: uni.visibility,
+    collabMode: uni.collabMode,
+    courses,
+    roster,
+    ...viewer,
+    mine: viewer.editor || viewer.enrolled || courses.some((c) => c.direct),
+  };
+}
+
+export type UniversityView = NonNullable<ReturnType<typeof universityView>>;
+export type CourseView = UniversityView["courses"][number];
+
+export function catalogue(universities: University[], email: string) {
+  return universities
+    .map((u) => universityView(u, email))
+    .filter((u) => u !== null);
+}
+
+export class CourseError extends Error {
+  constructor(message: string, publicStatus = 400) {
+    super(message);
+    this.status = publicStatus;
+  }
+  status: number;
+}
+
+function requireAccess(condition: boolean) {
+  if (!condition)
+    throw new CourseError("You don’t have access to this action.", 403);
+}
+function text(value: unknown, max = 200) {
+  if (value === undefined) return "";
+  if (typeof value !== "string" || value.trim().length > max)
+    throw new CourseError(`Use text up to ${max} characters.`);
+  return value.trim();
+}
+function title(value: unknown) {
+  const result = text(value);
+  if (!result) throw new CourseError("Please enter a name or title.");
+  return result;
+}
+function option<T extends string>(value: unknown, options: readonly T[]): T {
+  const match = options.find((v) => v === value);
+  if (!match) throw new CourseError("Invalid option.");
+  return match;
+}
+const visibility = (v: unknown) =>
+  option<Visibility>(v, ["private", "invite-only", "public"]);
+const collaboration = (v: unknown) =>
+  option<CollabMode>(v, ["solo", "invite", "open"]);
+const offer = (v: unknown) =>
+  option<Offer>(v, [
+    "inherit",
+    "private",
+    "public",
+    "university",
+    "standalone",
+  ]);
+const without = (list: string[] = [], email: string) =>
+  list.filter((e) => e !== email);
+const withEmail = (list: string[] = [], email: string) => [
+  ...new Set([...list, email]),
+];
+type Input = Record<string, unknown>;
+export function input(value: unknown): Input {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new CourseError("Expected an object.");
+  return value as Input;
+}
+
+export function createUniversity(
+  email: string,
+  name: string,
+  body: Input,
+): University {
+  requireAccess(!!email);
+  return {
+    id: crypto.randomUUID(),
+    name: title(body.name),
+    ownerName: name,
+    ownerEmail: email,
+    motto: text(body.motto),
+    manifesto: text(body.manifesto, 5000),
+    visibility: visibility(body.visibility ?? "private"),
+    collabMode: collaboration(body.collabMode ?? "solo"),
+    courses: [],
+    collaborators: [],
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function material(value: unknown) {
+  const item = input(value);
+  const type = option<CuratedItem["type"]>(item.type, [
+    "reading",
+    "lecture",
+    "note",
+    "project",
+  ]);
+  const url = text(item.url, 2048);
+  if (
+    url &&
+    (!URL.canParse(url) || !["http:", "https:"].includes(new URL(url).protocol))
+  ) {
+    throw new CourseError("Use an http or https link.");
+  }
+  return {
+    type,
+    title: title(item.title),
+    notes: text(item.notes, 10000),
+    url,
+  };
+}
+
+// Callers persist only after a successful change. Authority always comes from the session.
+export function changeUniversity(uni: University, email: string, body: Input) {
+  requireAccess(!!email);
+  const { owner, editor, listed } = role(uni, email);
+  requireAccess(editor || listed);
+  const action = body.action;
+  switch (action) {
+    case "updateSettings":
+      requireAccess(owner);
+      if (body.name !== undefined) uni.name = title(body.name);
+      if (body.motto !== undefined) uni.motto = text(body.motto);
+      if (body.manifesto !== undefined)
+        uni.manifesto = text(body.manifesto, 5000);
+      if (body.visibility !== undefined)
+        uni.visibility = visibility(body.visibility);
+      if (body.collabMode !== undefined)
+        uni.collabMode = collaboration(body.collabMode);
+      return;
+    case "inviteCollaborator":
+    case "removeCollaborator":
+    case "inviteLearner":
+    case "removeLearner": {
+      requireAccess(owner);
+      const address = text(
+        body.email ?? body.collaboratorEmail,
+        254,
+      ).toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) || address === email)
+        throw new CourseError("Enter another person’s email address.");
+      if (action === "inviteCollaborator")
+        uni.collaborators = withEmail(uni.collaborators, address);
+      if (action === "removeCollaborator")
+        uni.collaborators = without(uni.collaborators, address);
+      if (action === "inviteLearner")
+        uni.invitations = withEmail(uni.invitations, address);
+      if (action === "removeLearner") {
+        uni.invitations = without(uni.invitations, address);
+        uni.learners = without(uni.learners, address);
+        for (const c of uni.courses) c.learners = without(c.learners, address);
+      }
+      return;
+    }
+    case "enrolUniversity":
+      requireAccess(
+        !owner &&
+          listed &&
+          uni.courses.some((c) => access(uni, c, email).included),
+      );
+      uni.learners = withEmail(uni.learners, email);
+      return;
+    case "leaveUniversity":
+      uni.learners = without(uni.learners, email);
+      return;
+    case "addCourse":
+      requireAccess(editor);
+      uni.courses.push({
+        id: crypto.randomUUID(),
+        title: title(body.courseTitle),
+        department: text(body.department) || "General studies",
+        description: text(body.description, 2000),
+        visibilityOverride: owner
+          ? offer(body.visibilityOverride ?? "private")
+          : "private",
+        items: [],
+      });
+      return;
+  }
+
+  const course = uni.courses.find((c) => c.id === body.courseId);
+  if (!course) throw new CourseError("Course unavailable.", 404);
+  const rights = access(uni, course, email);
+  if (!rights.visible) throw new CourseError("Course unavailable.", 404);
+  if (action === "moveCourse") {
+    requireAccess(editor);
+    move(uni.courses, uni.courses.indexOf(course), body.direction);
+    return;
+  }
+  switch (action) {
+    case "updateCourse":
+      requireAccess(editor);
+      if (body.visibilityOverride !== undefined) {
+        requireAccess(owner);
+        course.visibilityOverride = offer(body.visibilityOverride);
+      }
+      course.title = title(body.courseTitle);
+      course.department = text(body.department) || "General studies";
+      course.description = text(body.description, 2000);
+      return;
+    case "enrolCourse":
+      requireAccess(!owner && listed && rights.separate);
+      course.learners = withEmail(course.learners, email);
+      return;
+    case "leaveCourse":
+      course.learners = without(course.learners, email);
+      return;
+    case "addItem": {
+      requireAccess(rights.contribute);
+      const data = input(body.item);
+      const item = material(data);
+      course.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        addedAt: new Date().toISOString(),
+        completed: false,
+        sourceStreamId:
+          item.type === "lecture" ? text(data.sourceStreamId) : undefined,
+        authorName: text(data.authorName),
+      });
+      return;
+    }
+  }
+  requireAccess(rights.study);
+  const index = course.items.findIndex((i) => i.id === body.itemId);
+  const item = course.items[index];
+  if (!item) throw new CourseError("Material unavailable.", 404);
+  if (action === "toggleItem") {
+    const done = completedIds(uni, email);
+    uni.progress ??= {};
+    uni.progress[email] = done.includes(item.id)
+      ? without(done, item.id)
+      : [...done, item.id];
+    return;
+  }
+  requireAccess(editor);
+  switch (action) {
+    case "updateItem":
+      Object.assign(item, material(body.item));
+      if (item.type !== "lecture") {
+        delete item.sourceStreamId;
+        delete item.authorName;
+      }
+      return;
+    case "removeItem":
+      course.items.splice(index, 1);
+      return;
+    case "moveItem":
+      move(course.items, index, body.direction);
+      return;
+    default:
+      throw new CourseError("Unknown action.");
+  }
+}
+
+function move<T>(list: T[], index: number, direction: unknown) {
+  const next = index + (option(direction, ["up", "down"]) === "up" ? -1 : 1);
+  if (!list[next]) throw new CourseError("Already at the end of the list.");
+  const [entry] = list.splice(index, 1);
+  list.splice(next, 0, entry);
+}

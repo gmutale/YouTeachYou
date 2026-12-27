@@ -4,10 +4,12 @@ import { readDb, writeDb } from "@/lib/store";
 
 export async function POST(
   req: Request,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
   const user = await getSessionUser();
+  if (user.isGuest)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const body = (await req.json()) as { text?: string; timestamp?: string };
 
   if (!body.text?.trim()) {
