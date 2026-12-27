@@ -335,6 +335,7 @@ export const SEED_UNIVERSITIES: University[] = [
       "An open-collaboration university where systems engineers and category theorists co-curate formal verification tracks, live debugging streams, and peer-reviewed implementations.",
     visibility: "public",
     collabMode: "open",
+    clonePolicy: "everyone",
     inviteCode: "GUILD-OPEN",
     collaborators: ["soren@youteachyou.edu", "scholar@youteachyou.edu"],
     courses: [

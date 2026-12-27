@@ -1,9 +1,11 @@
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
   Circle,
+  CopyPlus,
   ExternalLink,
   Plus,
   Trash2,
@@ -180,14 +182,49 @@ export function CourseCard({
   save,
   guest,
   expanded,
+  editableUniversities = [],
+  onNotice,
 }: {
   course: CourseView;
   uni: UniversityView;
   save: Save;
   guest: boolean;
   expanded: boolean;
+  editableUniversities?: { id: string; name: string }[];
+  onNotice?: (msg: string) => void;
 }) {
   const courseId = c.id;
+  const copyTargets = editableUniversities.filter((u) => u.id !== uni.id);
+  const [targetId, setTargetId] = useState(copyTargets[0]?.id ?? "");
+  const [copying, setCopying] = useState(false);
+  const [copiedTo, setCopiedTo] = useState<string | null>(null);
+
+  async function handleCopyCourse() {
+    const destId = targetId || copyTargets[0]?.id;
+    if (!destId) return;
+    setCopying(true);
+    try {
+      const res = await fetch(`/api/universities/${uni.id}/copy-course`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseId, targetUniversityId: destId }),
+      });
+      const data = (await res.json()) as {
+        targetUniversityName?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        onNotice?.(data.error || "Could not copy course.");
+        return;
+      }
+      setCopiedTo(data.targetUniversityName || "your university");
+      onNotice?.(
+        `Copied “${c.title}” to ${data.targetUniversityName || "your university"}.`,
+      );
+    } finally {
+      setCopying(false);
+    }
+  }
   const position = uni.courses.indexOf(c);
   const move = (direction: string) =>
     void save({ action: "moveCourse", courseId, direction });
@@ -279,6 +316,36 @@ export function CourseCard({
               )
             )}
           </>
+        )}
+        {!guest && copyTargets.length > 0 && (
+          <div className="row flow">
+            {copyTargets.length > 1 && (
+              <select
+                aria-label="Destination university"
+                value={targetId}
+                onChange={(e) => setTargetId(e.target.value)}
+              >
+                {copyTargets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              className="btn compact pale"
+              disabled={copying}
+              onClick={handleCopyCourse}
+            >
+              <CopyPlus size={15} />
+              {copying
+                ? "Copying..."
+                : copiedTo
+                  ? `Copied to ${copiedTo}`
+                  : "Copy to my university"}
+            </button>
+          </div>
         )}
         {c.direct && (
           <div>

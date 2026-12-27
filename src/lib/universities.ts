@@ -1,4 +1,5 @@
 import type {
+  ClonePolicy,
   CollabMode,
   CourseModule,
   CuratedItem,
@@ -110,6 +111,10 @@ export function universityView(
     manifesto: uni.manifesto,
     visibility: uni.visibility,
     collabMode: uni.collabMode,
+    clonePolicy: uni.clonePolicy ?? "none",
+    allowedCloners: viewer.owner ? (uni.allowedCloners ?? []) : undefined,
+    canClone: canCloneUniversity(uni, email, ownerApproved),
+    clonedFrom: uni.clonedFrom,
     courses,
     roster,
     ...viewer,
@@ -162,6 +167,46 @@ const visibility = (v: unknown) =>
   option<Visibility>(v, ["private", "invite-only", "public"]);
 const collaboration = (v: unknown) =>
   option<CollabMode>(v, ["solo", "invite", "open"]);
+const clonePolicyOption = (v: unknown) =>
+  option<ClonePolicy>(v, ["none", "selected", "everyone"]);
+function emailList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return [
+      ...new Set(
+        value
+          .map((v) => String(v).trim().toLowerCase())
+          .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)),
+      ),
+    ];
+  }
+  if (typeof value !== "string") return [];
+  return [
+    ...new Set(
+      value
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)),
+    ),
+  ];
+}
+
+export function canCloneUniversity(
+  uni: University,
+  email: string,
+  ownerApproved = true,
+): boolean {
+  if (!email) return false;
+  const viewer = role(uni, email, ownerApproved);
+  if (!viewer.owner && !viewer.editor && !viewer.listed) return false;
+  const policy = uni.clonePolicy ?? "none";
+  if (policy === "everyone") return true;
+  if (policy === "selected") {
+    return (
+      viewer.owner || Boolean(uni.allowedCloners?.includes(email.toLowerCase()))
+    );
+  }
+  return false;
+}
 const offer = (v: unknown) =>
   option<Offer>(v, [
     "inherit",
@@ -274,6 +319,19 @@ export function changeUniversity(
           );
         }
         uni.collabMode = nextCollab;
+      }
+      if (body.clonePolicy !== undefined) {
+        const nextClone = clonePolicyOption(body.clonePolicy);
+        if (!ownerApproved && nextClone !== "none") {
+          throw new CourseError(
+            "Your account must be vetted and approved before permitting others to clone your university.",
+            403,
+          );
+        }
+        uni.clonePolicy = nextClone;
+      }
+      if (body.allowedCloners !== undefined) {
+        uni.allowedCloners = emailList(body.allowedCloners);
       }
       return;
     case "inviteCollaborator":
@@ -444,4 +502,98 @@ function move<T>(list: T[], index: number, direction: unknown) {
   if (!list[next]) throw new CourseError("Already at the end of the list.");
   const [entry] = list.splice(index, 1);
   list.splice(next, 0, entry);
+}
+
+function cloneCourseModule(source: CourseModule): CourseModule {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    title: source.title,
+    department: source.department,
+    description: source.description,
+    visibilityOverride: "private",
+    learners: [],
+    items: source.items.map((item) => ({
+      id: crypto.randomUUID(),
+      type: item.type,
+      title: item.title,
+      authorName: item.authorName,
+      sourceStreamId: item.sourceStreamId,
+      notes: item.notes,
+      url: item.url,
+      completed: false,
+      addedAt: now,
+    })),
+  };
+}
+
+/**
+ * Clones a source university's curriculum into a new private, solo university.
+ * Deliberately excludes learners, invitations, collaborators, and progress.
+ */
+export function cloneUniversity(
+  source: University,
+  clonerEmail: string,
+  clonerName: string,
+  body: Input,
+  sourceOwnerApproved = true,
+): University {
+  requireAccess(!!clonerEmail);
+  requireAccess(canCloneUniversity(source, clonerEmail, sourceOwnerApproved));
+
+  const visibleCourses = source.courses.filter(
+    (c) => access(source, c, clonerEmail, sourceOwnerApproved).visible,
+  );
+
+  return {
+    id: crypto.randomUUID(),
+    name: title(body.name ?? `Copy of ${source.name}`),
+    ownerName: clonerName,
+    ownerEmail: clonerEmail,
+    motto: body.motto !== undefined ? text(body.motto) : source.motto,
+    manifesto:
+      body.manifesto !== undefined
+        ? text(body.manifesto, 5000)
+        : source.manifesto,
+    visibility: "private",
+    collabMode: "solo",
+    clonePolicy: "none",
+    allowedCloners: [],
+    collaborators: [],
+    learners: [],
+    invitations: [],
+    progress: {},
+    clonedFrom: {
+      id: source.id,
+      name: source.name,
+      ownerName: source.ownerName,
+    },
+    courses: visibleCourses.map(cloneCourseModule),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Copies a single visible course from a source university into a target
+ * university that the actor can edit. Excludes learners and progress.
+ */
+export function copyCourseToUniversity(
+  sourceUni: University,
+  courseId: string,
+  targetUni: University,
+  actorEmail: string,
+  sourceOwnerApproved = true,
+): CourseModule {
+  requireAccess(!!actorEmail);
+  requireAccess(role(targetUni, actorEmail).editor);
+
+  const sourceCourse = sourceUni.courses.find((c) => c.id === courseId);
+  if (!sourceCourse) throw new CourseError("Course unavailable.", 404);
+  requireAccess(
+    access(sourceUni, sourceCourse, actorEmail, sourceOwnerApproved).visible,
+  );
+
+  const copied = cloneCourseModule(sourceCourse);
+  targetUni.courses.push(copied);
+  return copied;
 }

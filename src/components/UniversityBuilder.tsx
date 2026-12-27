@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, useRef, useEffect } from "react";
-import { ArrowRight, Landmark, Plus, Users } from "lucide-react";
+import { ArrowRight, CopyPlus, Landmark, Plus, Users } from "lucide-react";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
@@ -11,6 +11,7 @@ import { CourseCard, CourseForm } from "./CourseCard";
 type Props = {
   university?: UniversityView;
   options: { id: string; name: string }[];
+  editableUniversities?: { id: string; name: string }[];
   create: boolean;
   guest: boolean;
   courseId?: string;
@@ -82,6 +83,26 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
           <small>
             Editors can change all courses, including drafts. Learner
             contributions let students add materials to their courses.
+          </small>
+          <label>
+            Permit cloning
+            <select name="clonePolicy" defaultValue={uni.clonePolicy}>
+              <option value="none">Off · do not allow cloning</option>
+              <option value="selected">Specific people only</option>
+              <option value="everyone">Everyone</option>
+            </select>
+          </label>
+          <label>
+            Allowed cloners (emails, comma-separated)
+            <input
+              name="allowedCloners"
+              placeholder="alice@example.org, bob@example.org"
+              defaultValue={(uni.allowedCloners ?? []).join(", ")}
+            />
+          </label>
+          <small>
+            Cloners copy courses and materials into their own private
+            university without your students, progress, or comments.
           </small>
         </>
       )}
@@ -192,6 +213,7 @@ function People({ uni, save }: { uni: UniversityView; save: Save }) {
 export function UniversityBuilder({
   university: uni,
   options,
+  editableUniversities = [],
   create,
   guest,
   courseId,
@@ -383,6 +405,77 @@ export function UniversityBuilder({
                 </button>
               )
             )}
+            {!guest && uni.canClone && !uni.owner && (
+              <details className="editor mt-4 max-w-xl">
+                <summary>
+                  <CopyPlus size={16} />
+                  Clone university
+                </summary>
+                <form
+                  className="fields"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const payload = Object.fromEntries(new FormData(form));
+                    start(async () => {
+                      const res = await fetch(
+                        `/api/universities/${uni.id}/clone`,
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify(payload),
+                        },
+                      );
+                      const data = (await res.json()) as {
+                        university?: UniversityView;
+                        error?: string;
+                      };
+                      if (!res.ok || !data.university) {
+                        setNotice(
+                          data.error || "Could not clone university.",
+                        );
+                        return;
+                      }
+                      router.push(`/university?id=${data.university.id}`);
+                      router.refresh();
+                    });
+                  }}
+                >
+                  <p className="text-xs opacity-80">
+                    Clones all {uni.courses.length} courses and materials into
+                    your own private university. Students, progress, and
+                    comments are not copied.
+                  </p>
+                  <label>
+                    University name
+                    <input
+                      required
+                      maxLength={200}
+                      name="name"
+                      defaultValue={`Copy of ${uni.name}`}
+                    />
+                  </label>
+                  <label>
+                    Motto
+                    <input
+                      name="motto"
+                      maxLength={200}
+                      defaultValue={uni.motto}
+                    />
+                  </label>
+                  <label>
+                    Introduction
+                    <textarea
+                      name="manifesto"
+                      rows={3}
+                      maxLength={5000}
+                      defaultValue={uni.manifesto}
+                    />
+                  </label>
+                  <button className="btn">Clone university</button>
+                </form>
+              </details>
+            )}
           </section>
           <div className="columns">
             <section>
@@ -428,6 +521,8 @@ export function UniversityBuilder({
                   save={save}
                   guest={guest}
                   expanded={c.id === courseId}
+                  editableUniversities={editableUniversities}
+                  onNotice={setNotice}
                 />
               ))}
             </section>
@@ -450,6 +545,12 @@ export function UniversityBuilder({
                 )}
                 {uni.collabMode === "open" && (
                   <p>Students can contribute materials to their courses.</p>
+                )}
+                {uni.clonedFrom && (
+                  <p className="text-xs opacity-75">
+                    Cloned from <strong>{uni.clonedFrom.name}</strong> by{" "}
+                    {uni.clonedFrom.ownerName}
+                  </p>
                 )}
               </div>
               {uni.enrolled && (

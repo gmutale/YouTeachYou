@@ -21,12 +21,16 @@ export default async function UniversityPage({
     : (mine.find(
         (u) => u.id === db.preferences[user.email]?.activeUniversityId,
       ) ?? mine[0]);
+  const editable = list
+    .filter((u) => u.editor)
+    .map(({ name, id }) => ({ name, id }));
   return (
     <UniversityBuilder
       key={JSON.stringify([active?.id, params.new, params.course])}
       requestedId={typeof params.id === "string" ? params.id : undefined}
       university={active}
       options={mine.map(({ name, id }) => ({ name, id }))}
+      editableUniversities={editable}
       create={params.new === "1"}
       courseId={params.course}
       guest={user.isGuest}

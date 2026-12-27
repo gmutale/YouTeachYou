@@ -1,6 +1,7 @@
 export type Visibility = "private" | "invite-only" | "public";
 export type CollabMode = "solo" | "invite" | "open";
 export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
+export type ClonePolicy = "none" | "selected" | "everyone";
 export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PublisherPlan = "monthly" | "annual";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
@@ -55,6 +56,9 @@ export interface University {
   manifesto: string;
   visibility: Visibility;
   collabMode: CollabMode;
+  clonePolicy?: ClonePolicy;
+  allowedCloners?: string[];
+  clonedFrom?: { id: string; name: string; ownerName: string };
   inviteCode?: string;
   invitations?: string[];
   learners?: string[];
