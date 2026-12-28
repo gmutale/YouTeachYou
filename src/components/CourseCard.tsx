@@ -9,7 +9,9 @@ import {
   CopyPlus,
   Download,
   ExternalLink,
+  GitFork,
   Headphones,
+  Info,
   Lock,
   Plus,
   Trash2,
@@ -22,6 +24,12 @@ import {
 import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
 import { formatMediaSize } from "@/lib/mediaVariants";
 import {
+  COURSE_REMIX_TERMS_OPTIONS,
+  formatCourseListingLabel,
+  formatRemixTermsDetail,
+  formatRemixTermsLabel,
+} from "@/lib/remixShared";
+import {
   COMMON_LANGUAGE_OPTIONS,
   formatLanguageName,
   normalizeLanguageTag,
@@ -29,6 +37,8 @@ import {
 } from "@/lib/readAloud";
 import { effectiveScheduleWindow, type ScheduleWindow } from "@/lib/schedule";
 import type {
+  CourseListingType,
+  CourseRemixTerms,
   CuratedItem,
   DataModePreference,
   TeacherAudioRecording,
@@ -61,20 +71,49 @@ export function CourseForm({
   save: Save;
   parentWindow?: ScheduleWindow;
 }) {
+  const notForSale = Boolean(course?.notForSale);
+  const [remixTerms, setRemixTerms] = useState<CourseRemixTerms>(
+    course?.remixSettings?.terms ?? "not-remixable",
+  );
+  const [remixAllowFileCopy, setRemixAllowFileCopy] = useState<boolean>(
+    Boolean(course?.remixSettings?.allowFileCopy),
+  );
+  const [listingType, setListingType] = useState<CourseListingType>(
+    course?.listingType === "paid" && !notForSale ? "paid" : "free",
+  );
+  const [priceDollars, setPriceDollars] = useState<string>(
+    course?.priceCents ? (course.priceCents / 100).toFixed(2) : "",
+  );
+  const [priceCurrency, setPriceCurrency] = useState<string>(
+    course?.priceCurrency ?? "USD",
+  );
+
   return (
     <form
       className="fields"
       onSubmit={(e) => {
         e.preventDefault();
         const form = e.currentTarget;
-        void save(
-          {
-            action: course ? "updateCourse" : "addCourse",
-            courseId: course?.id,
-            ...Object.fromEntries(new FormData(form)),
-          },
-          form,
-        );
+        const raw = Object.fromEntries(new FormData(form));
+        const payload: Record<string, unknown> = {
+          action: course ? "updateCourse" : "addCourse",
+          courseId: course?.id,
+          ...raw,
+        };
+        if (owner) {
+          payload.remixTerms = remixTerms;
+          payload.remixAllowFileCopy =
+            remixTerms !== "not-remixable" && remixAllowFileCopy;
+          payload.listingType = notForSale ? "free" : listingType;
+          if (!notForSale && listingType === "paid") {
+            payload.priceDollars = priceDollars;
+            payload.priceCurrency = priceCurrency || "USD";
+          } else {
+            delete payload.priceDollars;
+            delete payload.priceCurrency;
+          }
+        }
+        void save(payload, form);
       }}
     >
       <label>
@@ -149,6 +188,101 @@ export function CourseForm({
             university. Private universities stay closed. Changing the offer
             affects existing learners.
           </small>
+          <div className="w-full rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-3 space-y-2">
+            <label>
+              Course remixing
+              <select
+                name="remixTerms"
+                value={remixTerms}
+                onChange={(e) => {
+                  const next = e.target.value as CourseRemixTerms;
+                  setRemixTerms(next);
+                  if (next === "not-remixable") setRemixAllowFileCopy(false);
+                }}
+              >
+                {COURSE_REMIX_TERMS_OPTIONS.map((opt) => (
+                  <option
+                    key={opt.value}
+                    value={opt.value}
+                    disabled={notForSale && opt.value === "credit"}
+                  >
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small className="block">
+              {
+                COURSE_REMIX_TERMS_OPTIONS.find((o) => o.value === remixTerms)
+                  ?.description
+              }{" "}
+              Changing this setting later never affects remixes already made.
+              Private or unpublished courses can never be remixed.
+            </small>
+            {remixTerms !== "not-remixable" && (
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={remixAllowFileCopy}
+                  onChange={(e) => setRemixAllowFileCopy(e.target.checked)}
+                />
+                <span>
+                  Allow copying uploaded course files into remixes (as new
+                  private files owned by the remix)
+                </span>
+              </label>
+            )}
+          </div>
+          <div className="w-full rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-3 space-y-2">
+            <label>
+              Course listing
+              <select
+                name="listingType"
+                value={notForSale ? "free" : listingType}
+                onChange={(e) =>
+                  setListingType(e.target.value as CourseListingType)
+                }
+              >
+                <option value="free">Free</option>
+                <option value="paid" disabled={notForSale}>
+                  Paid course
+                </option>
+              </select>
+            </label>
+            {notForSale ? (
+              <small className="block">
+                This remix follows &ldquo;not for sale&rdquo; terms from the
+                original course, so it cannot be listed as a paid course.
+              </small>
+            ) : (
+              listingType === "paid" && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label>
+                    Price (optional)
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      placeholder="15.00"
+                      value={priceDollars}
+                      onChange={(e) => setPriceDollars(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Currency
+                    <input
+                      maxLength={3}
+                      placeholder="USD"
+                      value={priceCurrency}
+                      onChange={(e) =>
+                        setPriceCurrency(e.target.value.toUpperCase())
+                      }
+                    />
+                  </label>
+                </div>
+              )
+            )}
+          </div>
         </>
       )}
       <button className="btn">
@@ -496,10 +630,17 @@ export function CourseCard({
   onNotice?: (msg: string) => void;
 }) {
   const courseId = c.id;
-  const copyTargets = editableUniversities.filter((u) => u.id !== uni.id);
-  const [targetId, setTargetId] = useState(copyTargets[0]?.id ?? "");
-  const [copying, setCopying] = useState(false);
-  const [copiedTo, setCopiedTo] = useState<string | null>(null);
+  const remixTargets = [
+    ...editableUniversities.filter((u) => u.id !== uni.id),
+    ...editableUniversities.filter((u) => u.id === uni.id),
+  ];
+  const [targetId, setTargetId] = useState(remixTargets[0]?.id ?? "");
+  const [remixing, setRemixing] = useState(false);
+  const [remixedResult, setRemixedResult] = useState<{
+    universityName: string;
+    courseUrl: string;
+  } | null>(null);
+  const [noticeDismissedLocal, setNoticeDismissedLocal] = useState(false);
   const availableLanguages = Object.keys(c.translations ?? {});
   const [selectedLang, setSelectedLang] = useState<string>(
     preferredLanguage && availableLanguages.includes(preferredLanguage)
@@ -542,30 +683,37 @@ export function CourseCard({
     })),
   ];
 
-  async function handleCopyCourse() {
-    const destId = targetId || copyTargets[0]?.id;
+  async function handleRemixCourse() {
+    const destId = targetId || remixTargets[0]?.id;
     if (!destId) return;
-    setCopying(true);
+    setRemixing(true);
     try {
-      const res = await fetch(`/api/universities/${uni.id}/copy-course`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ courseId, targetUniversityId: destId }),
-      });
+      const res = await fetch(
+        `/api/universities/${encodeURIComponent(uni.id)}/courses/${encodeURIComponent(courseId)}/remix`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetUniversityId: destId }),
+        },
+      );
       const data = (await res.json()) as {
         targetUniversityName?: string;
+        courseUrl?: string;
         error?: string;
       };
       if (!res.ok) {
-        onNotice?.(data.error || "Could not copy course.");
+        onNotice?.(data.error || "Could not remix course.");
         return;
       }
-      setCopiedTo(data.targetUniversityName || "your university");
+      const universityName = data.targetUniversityName || "your university";
+      const courseUrl =
+        data.courseUrl || `/university?id=${encodeURIComponent(destId)}`;
+      setRemixedResult({ universityName, courseUrl });
       onNotice?.(
-        `Copied “${c.title}” to ${data.targetUniversityName || "your university"}.`,
+        `Remixed “${c.title}” as an editable draft in ${universityName}.`,
       );
     } finally {
-      setCopying(false);
+      setRemixing(false);
     }
   }
   const position = uni.courses.indexOf(c);
@@ -619,6 +767,12 @@ export function CourseCard({
               : c.study
                 ? `${c.items.filter((i) => !i.locked && i.completed).length} of ${c.count} complete${c.previewCount ? ` · ${c.previewCount} upcoming` : ""}`
                 : `${c.count} ${c.count === 1 ? "item" : "items"}`}
+            {c.listingType === "paid"
+              ? ` · ${formatCourseListingLabel(c.listingType, c.priceCents, c.priceCurrency)}`
+              : ""}
+            {c.isRemixable
+              ? ` · ${formatRemixTermsLabel(c.remixSettings)}`
+              : ""}
           </small>
           {(c.startsAt || c.endsAt || uni.startsAt || uni.endsAt) && (
             <span className="mt-1.5 block">
@@ -633,6 +787,128 @@ export function CourseCard({
         </span>
       </summary>
       <div className="course-body">
+        {c.remixAttribution && (
+          <div
+            className="mb-3 rounded-lg border border-[#d9ded6] bg-[#faf9f4] px-3 py-2.5 text-xs space-y-1.5"
+            aria-label="Course attribution"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 font-medium text-[#172f31]">
+              <GitFork size={14} aria-hidden="true" className="text-[#164a43]" />
+              <span>
+                Remixed from{" "}
+                <Link
+                  className="text-link font-semibold"
+                  href={`/university?id=${encodeURIComponent(c.remixAttribution.sourceUniversityId)}&course=${encodeURIComponent(c.remixAttribution.sourceCourseId)}#${encodeURIComponent(c.remixAttribution.sourceCourseId)}`}
+                >
+                  {c.remixAttribution.sourceCourseTitle}
+                </Link>{" "}
+                by <strong>{c.remixAttribution.sourceAuthorName}</strong> at{" "}
+                <Link
+                  className="text-link"
+                  href={`/university?id=${encodeURIComponent(c.remixAttribution.sourceUniversityId)}`}
+                >
+                  {c.remixAttribution.sourceUniversityName}
+                </Link>
+              </span>
+            </div>
+            {c.remixAttribution.chain.length > 1 && (
+              <div className="text-[#506763] leading-relaxed">
+                <span className="font-semibold">Remix chain:</span>{" "}
+                {c.remixAttribution.chain.map((step, idx) => (
+                  <span key={`${step.universityId}-${step.courseId}-${idx}`}>
+                    {idx > 0 && " → "}
+                    <Link
+                      className="text-link"
+                      href={`/university?id=${encodeURIComponent(step.universityId)}&course=${encodeURIComponent(step.courseId)}#${encodeURIComponent(step.courseId)}`}
+                    >
+                      {step.courseTitle}
+                    </Link>{" "}
+                    ({step.authorName} ·{" "}
+                    <Link
+                      className="text-link"
+                      href={`/university?id=${encodeURIComponent(step.universityId)}`}
+                    >
+                      {step.universityName}
+                    </Link>
+                    )
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="text-[#506763]">
+              Terms from original:{" "}
+              <strong>
+                {formatRemixTermsLabel({ terms: c.remixAttribution.termsAtRemix })}
+              </strong>
+              {c.remixAttribution.notForSale
+                ? " · Must stay free (not for sale)"
+                : ""}
+            </div>
+          </div>
+        )}
+        {uni.editor && c.originalChangeNotice && !noticeDismissedLocal && (
+          <div
+            role="status"
+            className="mb-3 rounded-lg border border-[#d9c8b4] bg-[#fdfaf5] px-3 py-2.5 text-xs space-y-2"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-[#172f31]">
+                <Info size={14} aria-hidden="true" className="text-[#b6421e]" />
+                <span>The original course has changed</span>
+              </div>
+              <button
+                type="button"
+                className="text-link text-xs"
+                onClick={() => {
+                  setNoticeDismissedLocal(true);
+                  void save({
+                    action: "dismissRemixNotice",
+                    courseId: c.id,
+                    sourceHash: c.originalChangeNotice!.sourceHash,
+                  });
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+            <p className="text-[#506763] !my-0">
+              Your remix is an independent copy and was not changed
+              automatically. What changed in{" "}
+              <Link
+                className="text-link"
+                href={`/university?id=${encodeURIComponent(c.originalChangeNotice.sourceUniversityId)}&course=${encodeURIComponent(c.originalChangeNotice.sourceCourseId)}#${encodeURIComponent(c.originalChangeNotice.sourceCourseId)}`}
+              >
+                {c.originalChangeNotice.sourceCourseTitle}
+              </Link>
+              :
+            </p>
+            <ul className="list-disc pl-5 space-y-0.5 text-[#172f31]">
+              {c.originalChangeNotice.summary.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#506763]">
+          <span>
+            Remix terms:{" "}
+            <strong className="text-[#172f31]">
+              {formatRemixTermsDetail(c.remixSettings)}
+            </strong>
+          </span>
+          {c.listingType === "paid" && (
+            <span>
+              ·{" "}
+              <strong className="text-[#172f31]">
+                {formatCourseListingLabel(
+                  c.listingType,
+                  c.priceCents,
+                  c.priceCurrency,
+                )}
+              </strong>
+            </span>
+          )}
+        </div>
         {displayDescription && (
           <div className="mb-3">
             <ReadAloudBlock
@@ -780,15 +1056,15 @@ export function CourseCard({
             )}
           </>
         )}
-        {!guest && !c.locked && copyTargets.length > 0 && (
+        {!guest && !c.locked && c.isRemixable && remixTargets.length > 0 && (
           <div className="row flow">
-            {copyTargets.length > 1 && (
+            {remixTargets.length > 1 && (
               <select
-                aria-label="Destination university"
+                aria-label="Destination university for remix"
                 value={targetId}
                 onChange={(e) => setTargetId(e.target.value)}
               >
-                {copyTargets.map((t) => (
+                {remixTargets.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
@@ -798,16 +1074,21 @@ export function CourseCard({
             <button
               type="button"
               className="btn compact pale"
-              disabled={copying}
-              onClick={handleCopyCourse}
+              disabled={remixing}
+              onClick={handleRemixCourse}
             >
               <CopyPlus size={15} />
-              {copying
-                ? "Copying..."
-                : copiedTo
-                  ? `Copied to ${copiedTo}`
-                  : "Copy to my university"}
+              {remixing
+                ? "Remixing..."
+                : remixedResult
+                  ? `Remixed to ${remixedResult.universityName}`
+                  : "Remix into my university"}
             </button>
+            {remixedResult && (
+              <Link className="text-link text-xs" href={remixedResult.courseUrl}>
+                Open draft in {remixedResult.universityName} →
+              </Link>
+            )}
           </div>
         )}
         {c.direct && (

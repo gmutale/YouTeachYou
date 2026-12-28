@@ -7,6 +7,10 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import {
+  formatCourseListingLabel,
+  formatRemixTermsLabel,
+} from "@/lib/remixShared";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
@@ -117,6 +121,12 @@ export default async function DiscoverPage({
                       : c.separate
                         ? "Available separately"
                         : "University only"}
+                    {c.listingType === "paid"
+                      ? ` · ${formatCourseListingLabel(c.listingType, c.priceCents, c.priceCurrency)}`
+                      : ""}
+                    {c.isRemixable
+                      ? ` · ${formatRemixTermsLabel(c.remixSettings)}`
+                      : ""}
                   </small>
                   {(c.startsAt || c.endsAt) && (
                     <span className="mt-1 block">

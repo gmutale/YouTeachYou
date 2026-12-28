@@ -452,7 +452,30 @@ export function TranslationEditor({
             </div>
           );
         })}
-        <button className="btn compact">Save {lang} translation</button>
+        <div className="row flow">
+          <button className="btn compact">Save {lang} translation</button>
+          {existingLangs.includes(lang) && (
+            <button
+              type="button"
+              className="text-link text-xs"
+              onClick={() => {
+                if (
+                  confirm(
+                    `Remove the ${lang} translation from this course?`,
+                  )
+                ) {
+                  void save({
+                    action: "removeTranslation",
+                    courseId: course.id,
+                    language: lang,
+                  });
+                }
+              }}
+            >
+              Remove {lang} translation
+            </button>
+          )}
+        </div>
       </form>
     </details>
   );
