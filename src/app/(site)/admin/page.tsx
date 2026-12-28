@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminVettingPanel } from "@/components/AdminVettingPanel";
+import { ReviewFlagQueuePanel } from "@/components/ReviewFlagQueuePanel";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import type { CreatorStatus } from "@/lib/types";
@@ -45,9 +46,12 @@ export default async function AdminPage() {
     });
 
   return (
-    <AdminVettingPanel
-      initialAccounts={accounts}
-      currentAdminEmail={user.email}
-    />
+    <div className="space-y-8">
+      <AdminVettingPanel
+        initialAccounts={accounts}
+        currentAdminEmail={user.email}
+      />
+      <ReviewFlagQueuePanel languageTag={user.preferredLanguage} />
+    </div>
   );
 }

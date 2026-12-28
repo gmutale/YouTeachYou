@@ -46,6 +46,7 @@ import type {
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { CourseCirclesPanel } from "./CourseCirclesPanel";
+import { CourseReviewsPanel } from "./CourseReviewsPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { MediaItemPlayer } from "./MediaItemPlayer";
 import { QuizPanel } from "./QuizPanel";
@@ -1412,6 +1413,15 @@ export function CourseCard({
             universityId={uni.id}
             courseId={c.id}
             languageTag={activeLanguageTag}
+            onNotice={onNotice}
+          />
+        )}
+        {!c.locked && (
+          <CourseReviewsPanel
+            universityId={uni.id}
+            courseId={c.id}
+            languageTag={activeLanguageTag}
+            completedCountSignal={c.items.filter((i) => i.completed).length}
             onNotice={onNotice}
           />
         )}

@@ -27,6 +27,7 @@ import { CourseCard, CourseForm } from "./CourseCard";
 import { DataModeControl } from "./DataModeControl";
 import { EmailUpgradePanel } from "./EmailUpgradePanel";
 import { ReadAloudSettings } from "./ReadAloud";
+import { ReviewFlagQueuePanel } from "./ReviewFlagQueuePanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
 import { UniversityCirclesOversight } from "./UniversityCirclesOversight";
@@ -194,6 +195,21 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
               defaultValue={uni.studyCircleMaxMembers ?? 8}
             />
           </label>
+          <label>
+            Minimum course completion to review (1–100%, default 50%)
+            <input
+              type="number"
+              min={1}
+              max={100}
+              name="reviewCompletionThresholdPercent"
+              defaultValue={uni.reviewCompletionThresholdPercent ?? 50}
+            />
+          </label>
+          <small>
+            Learners must complete at least this share of a course&apos;s items
+            before posting a review. Reviews from university-made student
+            accounts always stay inside your university.
+          </small>
           <label>
             Public portfolios for university-made student accounts
             <select
@@ -911,6 +927,12 @@ export function UniversityBuilder({
               )}
               {uni.owner && (
                 <>
+                  <ReviewFlagQueuePanel
+                    universityId={uni.id}
+                    languageTag={preferredLanguage}
+                    collapsible
+                    onNotice={setNotice}
+                  />
                   <details className="panel">
                     <summary>Settings</summary>
                     <Settings uni={uni} save={save} />

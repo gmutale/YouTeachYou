@@ -11,6 +11,8 @@ import {
   formatCourseListingLabel,
   formatRemixTermsLabel,
 } from "@/lib/remixShared";
+import { createReviewTranslator } from "@/lib/reviewI18n";
+import { getPublicCourseReviewSummaryForDiscover } from "@/lib/reviews";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
@@ -39,6 +41,8 @@ export default async function DiscoverPage({
   const results = catalogue(db.universities, user.email, (owner) =>
     canPublishUniversity(db, owner),
   ).filter((u) => u.listed || u.previewOnly);
+  const { t: tReview } = createReviewTranslator(user.preferredLanguage);
+  const rawUniMap = new Map(db.universities.map((u) => [u.id, u]));
   return (
     <>
       <h1>Discover</h1>
@@ -104,7 +108,13 @@ export default async function DiscoverPage({
                   />
                 </div>
               )}
-              {courses.map((c) => (
+              {courses.map((c) => {
+                const rawUni = rawUniMap.get(u.id);
+                const publicReviews = rawUni
+                  ? getPublicCourseReviewSummaryForDiscover(db, rawUni, c)
+                  : null;
+                const publicReviewCount = publicReviews?.totalPublicReviews ?? 0;
+                return (
                 <Link
                   key={c.id}
                   href={`/university?id=${u.id}&course=${c.id}#${c.id}`}
@@ -127,6 +137,17 @@ export default async function DiscoverPage({
                     {c.isRemixable
                       ? ` · ${formatRemixTermsLabel(c.remixSettings)}`
                       : ""}
+                    {publicReviewCount > 0
+                      ? ` · ${
+                          publicReviewCount === 1
+                            ? tReview("discoverReviewCountSingle", {
+                                count: publicReviewCount,
+                              })
+                            : tReview("discoverReviewCountPlural", {
+                                count: publicReviewCount,
+                              })
+                        }`
+                      : ""}
                   </small>
                   {(c.startsAt || c.endsAt) && (
                     <span className="mt-1 block">
@@ -139,7 +160,8 @@ export default async function DiscoverPage({
                     </span>
                   )}
                 </Link>
-              ))}
+                );
+              })}
               <Link className="text-link" href={`/university?id=${u.id}`}>
                 View university <ArrowRight size={16} />
               </Link>
