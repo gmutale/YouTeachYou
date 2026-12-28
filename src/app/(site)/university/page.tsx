@@ -1,4 +1,6 @@
 import { UniversityBuilder } from "@/components/UniversityBuilder";
+import { getCreatorBuildQuota, listBuildsForUser } from "@/lib/ai/buildManager";
+import { getAiBuildLimits, isAiProviderConfigured } from "@/lib/ai/config";
 import {
   getAvailableCoursesForLearner,
   getVisibleSuggestedPaths,
@@ -13,7 +15,12 @@ import { canPublishUniversity } from "@/lib/vetting";
 export default async function UniversityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; course?: string; new?: string }>;
+  searchParams: Promise<{
+    id?: string;
+    course?: string;
+    new?: string;
+    preview?: string;
+  }>;
 }) {
   const user = await getSessionUser();
   const params = await searchParams;
@@ -47,10 +54,20 @@ export default async function UniversityPage({
     active && active.editor
       ? getAvailableCoursesForLearner(db, user.email, user.preferredLanguage)
       : [];
+  const aiConfigured = isAiProviderConfigured();
+  const aiQuota = user.isGuest
+    ? undefined
+    : getCreatorBuildQuota(db, user.email, getAiBuildLimits());
+  const aiBuilds = user.isGuest
+    ? []
+    : listBuildsForUser(db, user.email, active?.id);
+  const learnerPreview = Boolean(
+    params.preview === "learner" && active?.editor && !user.isGuest,
+  );
 
   return (
     <UniversityBuilder
-      key={JSON.stringify([active?.id, params.new, params.course])}
+      key={JSON.stringify([active?.id, params.new, params.course, learnerPreview])}
       requestedId={typeof params.id === "string" ? params.id : undefined}
       university={active}
       options={mine.map(({ name, id }) => ({ name, id }))}
@@ -59,6 +76,10 @@ export default async function UniversityPage({
       availableCourses={availableCourses}
       create={params.new === "1"}
       courseId={params.course}
+      learnerPreview={learnerPreview}
+      aiConfigured={aiConfigured}
+      aiQuota={aiQuota}
+      aiBuilds={aiBuilds}
       guest={user.isGuest}
       ownerEmail={user.email}
       preferredLanguage={user.preferredLanguage}

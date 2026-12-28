@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { AdminVettingPanel } from "@/components/AdminVettingPanel";
+import { AiUsagePanel } from "@/components/AiUsagePanel";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ReviewFlagQueuePanel } from "@/components/ReviewFlagQueuePanel";
+import { listAiUsageLogs } from "@/lib/ai/buildManager";
 import { listApiAuditLogs } from "@/lib/apiAudit";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
@@ -54,6 +56,7 @@ export default async function AdminPage() {
     limit: 50,
     offset: 0,
   });
+  const aiUsage = listAiUsageLogs(db, { limit: 50, offset: 0 });
 
   return (
     <div className="space-y-8">
@@ -62,6 +65,10 @@ export default async function AdminPage() {
         currentAdminEmail={user.email}
       />
       <ReviewFlagQueuePanel languageTag={user.preferredLanguage} />
+      <AiUsagePanel
+        initialEntries={aiUsage.entries}
+        initialSummary={aiUsage.summary}
+      />
       <ApiAuditPanel
         initialEntries={audit.entries}
         isAdmin={true}

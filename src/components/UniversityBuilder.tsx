@@ -12,6 +12,8 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import type { CreatorBuildQuota } from "@/lib/ai/buildManager";
+import { getBuilderStrings } from "@/lib/ai/builderI18n";
 import {
   hasUniversityBranding,
   universityBrandStyle,
@@ -21,12 +23,13 @@ import type {
   LearningPathView as LearningPathViewData,
 } from "@/lib/learningPathsShared";
 import type { PublishUniversityResult } from "@/lib/publish";
-import type { DataModePreference } from "@/lib/types";
+import type { AiBuildRecord, DataModePreference } from "@/lib/types";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
 import { DataModeControl } from "./DataModeControl";
 import { EmailUpgradePanel } from "./EmailUpgradePanel";
+import { PromptToBuildPanel } from "./PromptToBuildPanel";
 import { ReadAloudSettings } from "./ReadAloud";
 import { ReviewFlagQueuePanel } from "./ReviewFlagQueuePanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
@@ -50,6 +53,10 @@ type Props = {
   readAloudVoices?: Record<string, string>;
   courseId?: string;
   requestedId?: string;
+  learnerPreview?: boolean;
+  aiConfigured?: boolean;
+  aiQuota?: CreatorBuildQuota;
+  aiBuilds?: AiBuildRecord[];
 };
 export type Save = (
   data: Record<string, unknown>,
@@ -611,7 +618,7 @@ function People({ uni, save }: { uni: UniversityView; save: Save }) {
 }
 
 export function UniversityBuilder({
-  university: uni,
+  university: rawUni,
   options,
   editableUniversities = [],
   suggestedPaths = [],
@@ -625,7 +632,23 @@ export function UniversityBuilder({
   readAloudVoices,
   courseId,
   requestedId,
+  learnerPreview = false,
+  aiConfigured = true,
+  aiQuota,
+  aiBuilds = [],
 }: Props) {
+  const isLearnerPreview = Boolean(learnerPreview && rawUni?.editor);
+  const uni: UniversityView | undefined =
+    isLearnerPreview && rawUni
+      ? {
+          ...rawUni,
+          editor: false,
+          owner: false,
+          enrolled: true,
+          courses: rawUni.courses.map((c) => ({ ...c, study: true })),
+        }
+      : rawUni;
+  const builderStrings = getBuilderStrings(preferredLanguage);
   const router = useRouter();
   useEffect(() => {
     if (courseId && !location.hash)
@@ -732,39 +755,75 @@ export function UniversityBuilder({
         )}
       </div>
       {create && !guest ? (
-        <section className="panel max-w-xl mx-auto">
-          <h2>Build your university</h2>
-          <p>Start in private. You decide when to open enrolment.</p>
-          <Settings save={save} />
-        </section>
+        <div className="space-y-6">
+          <PromptToBuildPanel
+            languageTag={preferredLanguage}
+            initialConfigured={aiConfigured}
+            initialQuota={aiQuota}
+            initialBuilds={aiBuilds}
+            onNotice={setNotice}
+          />
+          <section className="panel max-w-xl mx-auto">
+            <h2>Build your university</h2>
+            <p>Start in private. You decide when to open enrolment.</p>
+            <Settings save={save} />
+          </section>
+        </div>
       ) : !uni ? (
-        <section className="landscape">
-          <h1>
-            {requestedId ? "University unavailable" : "Where will you study?"}
-          </h1>
-          <p>
-            {requestedId
-              ? guest
-                ? "Sign in with your invited account to check access."
-                : "Check the link or ask the owner for access."
-              : "Choose a university to join or build your own curriculum."}
-          </p>
-          <div className="row flow">
-            <Link className="btn" href="/discover">
-              Explore universities
-            </Link>
-            {guest && (
-              <Link className="btn pale" href={signIn}>
-                Sign in
+        <div className="space-y-6">
+          {!guest && (
+            <PromptToBuildPanel
+              languageTag={preferredLanguage}
+              initialConfigured={aiConfigured}
+              initialQuota={aiQuota}
+              initialBuilds={aiBuilds}
+              onNotice={setNotice}
+            />
+          )}
+          <section className="landscape">
+            <h1>
+              {requestedId ? "University unavailable" : "Where will you study?"}
+            </h1>
+            <p>
+              {requestedId
+                ? guest
+                  ? "Sign in with your invited account to check access."
+                  : "Check the link or ask the owner for access."
+                : "Choose a university to join or build your own curriculum."}
+            </p>
+            <div className="row flow">
+              <Link className="btn" href="/discover">
+                Explore universities
               </Link>
-            )}
-          </div>
-        </section>
+              {guest && (
+                <Link className="btn pale" href={signIn}>
+                  Sign in
+                </Link>
+              )}
+            </div>
+          </section>
+        </div>
       ) : (
         <div
           className={hasUniversityBranding(uni) ? "uni-branded" : undefined}
           style={universityBrandStyle(uni)}
         >
+          {isLearnerPreview && rawUni && (
+            <div
+              role="status"
+              className="panel mb-5 flex flex-wrap items-center justify-between gap-3 border-[#b9d4c6] bg-[#edf6f1]"
+            >
+              <span className="text-sm font-medium text-[#164a43]">
+                {builderStrings.learnerPreviewBanner}
+              </span>
+              <Link
+                href={`/university?id=${encodeURIComponent(rawUni.id)}${courseId ? `&course=${encodeURIComponent(courseId)}` : ""}`}
+                className="btn compact pale"
+              >
+                {builderStrings.learnerPreviewExit}
+              </Link>
+            </div>
+          )}
           <section className="landscape">
             <div className="kicker">
               {uni.logoUrl ? (
@@ -908,6 +967,19 @@ export function UniversityBuilder({
               </details>
             )}
           </section>
+          {!guest && uni.editor && !isLearnerPreview && (
+            <PromptToBuildPanel
+              universityId={uni.id}
+              universityName={uni.name}
+              courses={uni.courses.map((c) => ({ id: c.id, title: c.title }))}
+              selectedCourseId={courseId}
+              languageTag={preferredLanguage}
+              initialConfigured={aiConfigured}
+              initialQuota={aiQuota}
+              initialBuilds={aiBuilds}
+              onNotice={setNotice}
+            />
+          )}
           <div className="columns">
             <section>
               <div className="section-head">

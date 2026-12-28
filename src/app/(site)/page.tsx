@@ -8,6 +8,8 @@ import {
   SlidersHorizontal,
   BookOpen,
 } from "lucide-react";
+import { getCreatorBuildQuota, listBuildsForUser } from "@/lib/ai/buildManager";
+import { getAiBuildLimits, isAiProviderConfigured } from "@/lib/ai/config";
 import {
   hasUniversityBranding,
   universityBrandStyle,
@@ -22,6 +24,7 @@ import { canPublishUniversity, canViewStream } from "@/lib/vetting";
 import { CertificatesPanel } from "@/components/CertificatesPanel";
 import { CourseCover } from "@/components/CourseCover";
 import { MeetupReminderBanner } from "@/components/MeetupReminderBanner";
+import { PromptToBuildPanel } from "@/components/PromptToBuildPanel";
 import { ScheduleBadge } from "@/components/ScheduleControls";
 
 export default async function HomePage() {
@@ -61,6 +64,11 @@ export default async function HomePage() {
   const meetupReminders = isGuest
     ? []
     : getUpcomingMeetupRemindersForUser(db, { viewerEmail: email });
+  const aiConfigured = isAiProviderConfigured();
+  const aiQuota = isGuest
+    ? undefined
+    : getCreatorBuildQuota(db, email, getAiBuildLimits());
+  const aiBuilds = isGuest ? [] : listBuildsForUser(db, email);
   return (
     <>
       {meetupReminders.length > 0 && (
@@ -154,6 +162,14 @@ export default async function HomePage() {
             {next ? "Open course" : "View university"} <ArrowRight size={17} />
           </Link>
         </section>
+      )}
+      {!isGuest && (
+        <PromptToBuildPanel
+          languageTag={preferredLanguage}
+          initialConfigured={aiConfigured}
+          initialQuota={aiQuota}
+          initialBuilds={aiBuilds}
+        />
       )}
       <div className="columns">
         <section>
