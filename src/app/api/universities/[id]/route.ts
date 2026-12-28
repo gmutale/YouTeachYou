@@ -14,6 +14,7 @@ import {
 } from "@/lib/universities";
 import {
   extractUploadFilename,
+  validateCourseAudioUrl,
   validateUniversityLogoUrl,
 } from "@/lib/uploads";
 import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
@@ -41,6 +42,48 @@ export async function PATCH(
       const logoCheck = validateUniversityLogoUrl(db, uni.id, body.logoUrl);
       if (!logoCheck.ok) {
         throw new CourseError(logoCheck.error, logoCheck.status);
+      }
+    }
+    if (
+      (body.action === "addItem" || body.action === "updateItem") &&
+      typeof body.courseId === "string" &&
+      body.item &&
+      typeof body.item === "object"
+    ) {
+      const ta = (body.item as Record<string, unknown>).teacherAudio;
+      if (ta && typeof ta === "object" && !Array.isArray(ta)) {
+        const audioUrl = (ta as Record<string, unknown>).fileUrl;
+        if (typeof audioUrl === "string" && audioUrl.trim()) {
+          const check = validateCourseAudioUrl(db, uni.id, body.courseId, audioUrl);
+          if (!check.ok) {
+            throw new CourseError(check.error, check.status);
+          }
+        }
+      }
+    }
+    if (
+      body.action === "setTranslation" &&
+      typeof body.courseId === "string" &&
+      body.items &&
+      typeof body.items === "object"
+    ) {
+      for (const entry of Object.values(body.items as Record<string, unknown>)) {
+        if (!entry || typeof entry !== "object") continue;
+        const ta = (entry as Record<string, unknown>).teacherAudio;
+        if (ta && typeof ta === "object" && !Array.isArray(ta)) {
+          const audioUrl = (ta as Record<string, unknown>).fileUrl;
+          if (typeof audioUrl === "string" && audioUrl.trim()) {
+            const check = validateCourseAudioUrl(
+              db,
+              uni.id,
+              body.courseId,
+              audioUrl,
+            );
+            if (!check.ok) {
+              throw new CourseError(check.error, check.status);
+            }
+          }
+        }
       }
     }
     changeUniversity(uni, user.email, body, { ownerApproved, actorApproved });

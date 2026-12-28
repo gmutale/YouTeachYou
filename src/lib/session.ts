@@ -23,6 +23,8 @@ export interface SessionUser {
   donationPromptDismissedAt?: string;
   preferredLanguage?: string;
   dataMode: DataModePreference;
+  readAloudSpeed?: number;
+  readAloudVoices?: Record<string, string>;
   canPublish: boolean;
 }
 
@@ -51,6 +53,14 @@ export async function getSessionUser(): Promise<SessionUser> {
         account.dataMode ||
         db.preferences?.[email]?.dataMode,
     );
+    const readAloudSpeed =
+      student?.readAloudSpeed ??
+      account.readAloudSpeed ??
+      db.preferences?.[email]?.readAloudSpeed;
+    const readAloudVoices =
+      student?.readAloudVoices ??
+      account.readAloudVoices ??
+      db.preferences?.[email]?.readAloudVoices;
     return {
       email,
       name,
@@ -64,6 +74,8 @@ export async function getSessionUser(): Promise<SessionUser> {
       donationPromptDismissedAt: account.donationPromptDismissedAt,
       preferredLanguage: prefLang,
       dataMode,
+      readAloudSpeed,
+      readAloudVoices,
       canPublish: account.status === "approved" && publishingPaid,
     };
   }

@@ -378,6 +378,45 @@ export function validateAssignmentAttachmentUrl(
   return { ok: true };
 }
 
+export function validateCourseAudioUrl(
+  db: Database,
+  universityId: string,
+  courseId: string,
+  audioUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  if (!audioUrl) return { ok: true };
+  const filename = extractUploadFilename(audioUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Teacher audio must be an uploaded recording from this course rather than an outside link.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "course" ||
+    record.universityId !== universityId ||
+    record.courseId !== courseId
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Teacher audio must be an audio file uploaded for this course.",
+    };
+  }
+  if (!isAudioMime(record.mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Teacher recording must be an audio file (MP3, M4A, WAV, OGG, or WebM).",
+    };
+  }
+  return { ok: true };
+}
+
 export function validateUniversityLogoUrl(
   db: Database,
   universityId: string,
@@ -466,7 +505,20 @@ export function canAccessUpload(
       if (record.originalFilename) targetNames.add(record.originalFilename);
       const referencingItems = rawCourse.items.filter((item) => {
         const itemFile = extractUploadFilename(item.fileUrl);
-        return Boolean(itemFile && targetNames.has(itemFile));
+        if (itemFile && targetNames.has(itemFile)) return true;
+        const teacherAudioFile = extractUploadFilename(
+          item.teacherAudio?.fileUrl,
+        );
+        if (teacherAudioFile && targetNames.has(teacherAudioFile)) return true;
+        if (rawCourse.translations) {
+          for (const tr of Object.values(rawCourse.translations)) {
+            const trAudioFile = extractUploadFilename(
+              tr.items?.[item.id]?.teacherAudio?.fileUrl,
+            );
+            if (trAudioFile && targetNames.has(trAudioFile)) return true;
+          }
+        }
+        return false;
       });
       if (referencingItems.length > 0) {
         return referencingItems.some((item) =>

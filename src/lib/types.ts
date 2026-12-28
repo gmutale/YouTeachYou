@@ -50,6 +50,13 @@ export interface EmailUpgradeToken {
   attempts: number;
 }
 
+export interface TeacherAudioRecording {
+  fileUrl: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
+}
+
 export interface UserAccount {
   email: string;
   name: string;
@@ -57,6 +64,8 @@ export interface UserAccount {
   role: "admin" | "member";
   preferredLanguage?: string;
   dataMode?: DataModePreference;
+  readAloudSpeed?: number;
+  readAloudVoices?: Record<string, string>;
   publishingPaid?: boolean;
   publisherPlan?: PublisherPlan;
   paidAt?: string;
@@ -84,6 +93,8 @@ export interface StudentAccount {
   isChildAccount?: boolean; // University-made student accounts default to children's accounts unless explicitly set false
   preferredLanguage?: string;
   dataMode?: DataModePreference;
+  readAloudSpeed?: number;
+  readAloudVoices?: Record<string, string>;
   consentConfirmed: boolean;
   consentAt: string;
   createdBy: string;
@@ -105,13 +116,17 @@ export interface QuizTranslation {
   questions?: Record<string, QuizQuestionTranslation>;
 }
 
+export interface CourseTranslationItem {
+  title?: string;
+  notes?: string;
+  transcript?: string;
+  teacherAudio?: TeacherAudioRecording;
+}
+
 export interface CourseTranslation {
   title?: string;
   description?: string;
-  items?: Record<
-    string,
-    { title?: string; notes?: string; transcript?: string }
-  >;
+  items?: Record<string, CourseTranslationItem>;
   quizzes?: Record<string, QuizTranslation>;
   certificateSummary?: string;
 }
@@ -210,6 +225,7 @@ export interface CuratedItem {
   fileSize?: number;
   mimeType?: string;
   transcript?: string;
+  teacherAudio?: TeacherAudioRecording;
   startsAt?: string;
   endsAt?: string;
   allowPreview?: boolean;
@@ -269,6 +285,7 @@ export interface CourseModule {
   id: string;
   title: string;
   department: string;
+  language?: string;
   visibilityOverride: Offer;
   description?: string;
   startsAt?: string;
@@ -395,6 +412,8 @@ export interface UserPreferences {
   activeUniversityId?: string;
   preferredLanguage?: string;
   dataMode?: DataModePreference;
+  readAloudSpeed?: number;
+  readAloudVoices?: Record<string, string>;
 }
 
 export interface CertificatePublicFields {

@@ -115,6 +115,28 @@ export function migrateLegacyUploads(
           size: item.fileSize,
           createdAt: item.addedAt || uni.createdAt,
         });
+        addRecord(item.teacherAudio?.fileUrl, {
+          ownerEmail: uni.ownerEmail,
+          scope: "course",
+          universityId: uni.id,
+          courseId: course.id,
+          mimeType: item.teacherAudio?.mimeType,
+          size: item.teacherAudio?.fileSize,
+          createdAt: item.addedAt || uni.createdAt,
+        });
+      }
+      for (const tr of Object.values(course.translations ?? {})) {
+        for (const trItem of Object.values(tr.items ?? {})) {
+          addRecord(trItem.teacherAudio?.fileUrl, {
+            ownerEmail: uni.ownerEmail,
+            scope: "course",
+            universityId: uni.id,
+            courseId: course.id,
+            mimeType: trItem.teacherAudio?.mimeType,
+            size: trItem.teacherAudio?.fileSize,
+            createdAt: uni.createdAt,
+          });
+        }
       }
     }
 

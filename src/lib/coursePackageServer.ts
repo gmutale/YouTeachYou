@@ -12,8 +12,17 @@ import {
   readTranscriptVariantText,
 } from "./mediaProcessing.ts";
 import { formatVersionSummary } from "./mediaVariants.ts";
-import type { OfflineCourseItem, OfflineCoursePackage } from "./offline.ts";
-import type { CourseModule, Database, University } from "./types.ts";
+import type {
+  OfflineCourseItem,
+  OfflineCoursePackage,
+  OfflineTeacherAudio,
+} from "./offline.ts";
+import type {
+  CourseModule,
+  Database,
+  TeacherAudioRecording,
+  University,
+} from "./types.ts";
 import type { CourseView } from "./universities.ts";
 import { canAccessUpload, extractUploadFilename } from "./uploads.ts";
 
@@ -60,6 +69,68 @@ export function buildOfflineCoursePackage(params: {
   const omittedFiles: Array<{ fileName: string; reason: string }> = [];
   const includedVariants: Record<string, ItemVariantChoice> = {};
   let totalMediaBytes = 0;
+
+  const embedTeacherAudio = (
+    recording: TeacherAudioRecording | undefined,
+  ): OfflineTeacherAudio | undefined => {
+    if (!recording?.fileUrl) return undefined;
+    const origName = extractUploadFilename(recording.fileUrl);
+    if (!origName) return undefined;
+    const origRecord = db.uploads?.[origName];
+    // Pick light-audio variant in light mode when available
+    let targetName = origName;
+    let targetRecord = origRecord;
+    if (mode === "light" && origRecord?.variants?.["light-audio"]) {
+      const lightName = origRecord.variants["light-audio"];
+      const lightRec = db.uploads?.[lightName];
+      if (lightRec && fs.existsSync(path.join(uploadDir, lightName))) {
+        targetName = lightName;
+        targetRecord = lightRec;
+      }
+    }
+    const allowed =
+      !targetRecord ||
+      canAccessUpload(
+        db,
+        targetRecord,
+        viewerEmail,
+        Boolean(params.viewerIsAdmin),
+        now,
+      );
+    if (!allowed) {
+      omittedFiles.push({
+        fileName: recording.fileName || targetName,
+        reason: "Not authorised to access teacher recording",
+      });
+      return undefined;
+    }
+    const fullPath = path.join(uploadDir, targetName);
+    if (!fs.existsSync(fullPath)) {
+      omittedFiles.push({
+        fileName: recording.fileName || targetName,
+        reason: "Teacher recording missing on server",
+      });
+      return undefined;
+    }
+    const stat = fs.statSync(fullPath);
+    if (stat.size > maxInlineBytes) {
+      const maxMb = Math.round(maxInlineBytes / (1024 * 1024));
+      omittedFiles.push({
+        fileName: recording.fileName || targetName,
+        reason: `Teacher recording is ${(stat.size / (1024 * 1024)).toFixed(1)} MB (over ${maxMb} MB inline limit)`,
+      });
+      return undefined;
+    }
+    const mime = targetRecord?.mimeType || recording.mimeType || "audio/mpeg";
+    const b64 = fs.readFileSync(fullPath).toString("base64");
+    totalMediaBytes += stat.size;
+    return {
+      dataUrl: `data:${mime};base64,${b64}`,
+      fileName: recording.fileName || targetName,
+      mimeType: mime,
+      size: stat.size,
+    };
+  };
 
   // Export only unlocked, active items so upcoming preview stubs are never packaged offline.
   const items: OfflineCourseItem[] = viewCourse.items
@@ -149,6 +220,18 @@ export function buildOfflineCoursePackage(params: {
         }
       }
 
+      const embeddedTeacherAudio = embedTeacherAudio(item.teacherAudio);
+      const teacherAudioByLang: Record<string, OfflineTeacherAudio> = {};
+      if (rawCourse.translations) {
+        for (const [langKey, tr] of Object.entries(rawCourse.translations)) {
+          const trAudio = tr.items?.[item.id]?.teacherAudio;
+          const embedded = embedTeacherAudio(trAudio);
+          if (embedded) {
+            teacherAudioByLang[langKey] = embedded;
+          }
+        }
+      }
+
       return {
         id: item.id,
         type: item.type,
@@ -172,6 +255,10 @@ export function buildOfflineCoursePackage(params: {
                 size: v.size,
               })),
             }
+          : {}),
+        ...(embeddedTeacherAudio ? { teacherAudio: embeddedTeacherAudio } : {}),
+        ...(Object.keys(teacherAudioByLang).length > 0
+          ? { teacherAudioByLang }
           : {}),
       };
     });
@@ -216,6 +303,7 @@ export function buildOfflineCoursePackage(params: {
     courseId: rawCourse.id,
     title: rawCourse.title,
     department: rawCourse.department,
+    ...(rawCourse.language ? { language: rawCourse.language } : {}),
     description: rawCourse.description,
     startsAt: rawCourse.startsAt,
     endsAt: rawCourse.endsAt,

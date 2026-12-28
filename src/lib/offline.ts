@@ -17,6 +17,13 @@ import type {
 export type OfflinePackageMode = "light" | "full" | "custom";
 export type OfflineItemVariantChoice = MediaVariantKind | "none";
 
+export interface OfflineTeacherAudio {
+  dataUrl: string;
+  fileName?: string;
+  mimeType?: string;
+  size?: number;
+}
+
 export interface OfflineCourseItem {
   id: string;
   type: "lecture" | "reading" | "note" | "project";
@@ -37,6 +44,8 @@ export interface OfflineCourseItem {
     label: string;
     size: number;
   }>;
+  teacherAudio?: OfflineTeacherAudio;
+  teacherAudioByLang?: Record<string, OfflineTeacherAudio>;
 }
 
 export interface OfflineCoursePackage {
@@ -58,6 +67,7 @@ export interface OfflineCoursePackage {
   courseId: string;
   title: string;
   department: string;
+  language?: string;
   description?: string;
   startsAt?: string;
   endsAt?: string;

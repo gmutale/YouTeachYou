@@ -14,8 +14,10 @@ import type {
   CollabMode,
   CourseModule,
   CourseTranslation,
+  CourseTranslationItem,
   CuratedItem,
   Offer,
+  TeacherAudioRecording,
   University,
   Visibility,
 } from "./types";
@@ -134,10 +136,7 @@ function sanitizeTranslationsForItems(
   if (!translations) return {};
   const result: Record<string, CourseTranslation> = {};
   for (const [lang, tr] of Object.entries(translations)) {
-    const items: Record<
-      string,
-      { title?: string; notes?: string; transcript?: string }
-    > = {};
+    const items: Record<string, CourseTranslationItem> = {};
     if (tr.items) {
       for (const [id, entry] of Object.entries(tr.items)) {
         if (activeItemIds.has(id)) {
@@ -240,6 +239,7 @@ export function universityView(
         id: course.id,
         title: course.title,
         department: course.department,
+        language: course.language,
         description: rights.locked ? "" : course.description,
         visibilityOverride: course.visibilityOverride,
         startsAt: course.startsAt,
@@ -492,6 +492,38 @@ export function createUniversity(
   };
 }
 
+function parseTeacherAudio(
+  value: unknown,
+): TeacherAudioRecording | undefined | null {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new CourseError("Invalid teacher audio attachment.");
+  }
+  const obj = value as Record<string, unknown>;
+  const fileUrl = text(obj.fileUrl, 500);
+  if (!fileUrl) return null;
+  if (
+    !fileUrl.startsWith("/api/uploads/") ||
+    fileUrl.includes("..") ||
+    fileUrl.includes("?") ||
+    fileUrl.includes("#")
+  ) {
+    throw new CourseError(
+      "Upload teacher audio directly instead of using an outside link.",
+    );
+  }
+  return {
+    fileUrl,
+    fileName: text(obj.fileName, 200) || undefined,
+    fileSize:
+      typeof obj.fileSize === "number"
+        ? obj.fileSize
+        : Number(obj.fileSize) || undefined,
+    mimeType: text(obj.mimeType, 120) || undefined,
+  };
+}
+
 function material(value: unknown, current?: ScheduleWindow) {
   const item = input(value);
   const type = option<CuratedItem["type"]>(item.type, [
@@ -515,6 +547,7 @@ function material(value: unknown, current?: ScheduleWindow) {
   const parsedPreview = parseAllowPreview(item.allowPreview);
   const allowPreview =
     parsedPreview !== undefined ? parsedPreview : current?.allowPreview;
+  const parsedTeacherAudio = parseTeacherAudio(item.teacherAudio);
   return {
     type,
     title: title(item.title),
@@ -529,6 +562,9 @@ function material(value: unknown, current?: ScheduleWindow) {
     mimeType: text(item.mimeType, 120) || undefined,
     ...(item.transcript !== undefined
       ? { transcript: text(item.transcript, 50000) || undefined }
+      : {}),
+    ...(parsedTeacherAudio !== undefined
+      ? { teacherAudio: parsedTeacherAudio ?? undefined }
       : {}),
     startsAt: schedule.startsAt,
     endsAt: schedule.endsAt,
@@ -709,6 +745,7 @@ export function changeUniversity(
         id: crypto.randomUUID(),
         title: title(body.courseTitle),
         department: text(body.department) || "General studies",
+        ...(text(body.language, 40) ? { language: text(body.language, 40) } : {}),
         description: text(body.description, 2000),
         visibilityOverride: nextOffer,
         startsAt: schedule.startsAt,
@@ -749,6 +786,9 @@ export function changeUniversity(
       }
       course.title = title(body.courseTitle);
       course.department = text(body.department) || "General studies";
+      if (body.language !== undefined) {
+        course.language = text(body.language, 40) || undefined;
+      }
       course.description = text(body.description, 2000);
       if (body.startsAt !== undefined || body.endsAt !== undefined) {
         const schedule = parseScheduleOrCourseError(() =>
@@ -768,10 +808,7 @@ export function changeUniversity(
       const lang = text(body.language, 40);
       if (!lang) throw new CourseError("Enter a language name or code.");
       course.translations ??= {};
-      const translatedItems: Record<
-        string,
-        { title?: string; notes?: string; transcript?: string }
-      > = {};
+      const translatedItems: Record<string, CourseTranslationItem> = {};
       if (body.items && typeof body.items === "object") {
         for (const [itemId, val] of Object.entries(
           body.items as Record<string, unknown>,
@@ -781,11 +818,13 @@ export function changeUniversity(
             const t = text(v.title, 200);
             const n = text(v.notes, 10000);
             const trText = text(v.transcript, 50000);
-            if (t || n || trText) {
+            const trAudio = parseTeacherAudio(v.teacherAudio);
+            if (t || n || trText || trAudio) {
               translatedItems[itemId] = {
                 ...(t ? { title: t } : {}),
                 ...(n ? { notes: n } : {}),
                 ...(trText ? { transcript: trText } : {}),
+                ...(trAudio ? { teacherAudio: trAudio } : {}),
               };
             }
           }
@@ -959,6 +998,7 @@ function cloneCourseModule(
     id: crypto.randomUUID(),
     title: source.title,
     department: source.department,
+    ...(source.language ? { language: source.language } : {}),
     description: source.description,
     visibilityOverride: "private",
     startsAt: source.startsAt,
