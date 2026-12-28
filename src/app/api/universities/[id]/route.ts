@@ -1,3 +1,9 @@
+import {
+  attachMediaVariantsToUniversityView,
+  getUploadDir,
+  readTranscriptVariantText,
+  saveTranscriptVariant,
+} from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
@@ -6,7 +12,10 @@ import {
   input,
   universityView,
 } from "@/lib/universities";
-import { validateUniversityLogoUrl } from "@/lib/uploads";
+import {
+  extractUploadFilename,
+  validateUniversityLogoUrl,
+} from "@/lib/uploads";
 import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
 
 export async function PATCH(
@@ -35,9 +44,53 @@ export async function PATCH(
       }
     }
     changeUniversity(uni, user.email, body, { ownerApproved, actorApproved });
+
+    // Keep linked transcript upload records synchronized when teachers add or edit transcripts
+    if (
+      (body.action === "setItemTranscript" ||
+        body.action === "addItem" ||
+        body.action === "updateItem") &&
+      typeof body.courseId === "string"
+    ) {
+      const course = uni.courses.find((c) => c.id === body.courseId);
+      const targetItem =
+        body.action === "addItem"
+          ? course?.items[course.items.length - 1]
+          : course?.items.find((i) => i.id === body.itemId);
+      const originalName = extractUploadFilename(targetItem?.fileUrl);
+      if (targetItem && originalName && db.uploads?.[originalName]) {
+        const uploadDir = getUploadDir();
+        if (
+          body.action === "setItemTranscript" ||
+          (body.item &&
+            typeof body.item === "object" &&
+            "transcript" in (body.item as Record<string, unknown>))
+        ) {
+          saveTranscriptVariant(
+            db,
+            uploadDir,
+            originalName,
+            targetItem.transcript ?? "",
+          );
+        } else if (!targetItem.transcript) {
+          const existingStt = readTranscriptVariantText(
+            db,
+            uploadDir,
+            originalName,
+          );
+          if (existingStt) {
+            targetItem.transcript = existingStt;
+          }
+        }
+      }
+    }
+
     writeDb(db);
     return Response.json({
-      university: universityView(uni, user.email, ownerApproved),
+      university: attachMediaVariantsToUniversityView(
+        universityView(uni, user.email, ownerApproved),
+        db,
+      ),
     });
   } catch (error) {
     if (!(error instanceof CourseError)) throw error;

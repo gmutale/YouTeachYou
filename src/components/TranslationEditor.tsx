@@ -24,7 +24,7 @@ export function TranslationEditor({
     current?.certificateSummary ?? "",
   );
   const [itemEdits, setItemEdits] = useState<
-    Record<string, { title: string; notes: string }>
+    Record<string, { title: string; notes: string; transcript: string }>
   >({});
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [quizEdits, setQuizEdits] = useState<
@@ -73,14 +73,24 @@ export function TranslationEditor({
         className="fields"
         onSubmit={(e) => {
           e.preventDefault();
-          const items: Record<string, { title?: string; notes?: string }> = {};
+          const items: Record<
+            string,
+            { title?: string; notes?: string; transcript?: string }
+          > = {};
           for (const item of course.items) {
             const existingItem = course.translations?.[lang]?.items?.[item.id];
             const edited = itemEdits[item.id];
             const t = edited ? edited.title : (existingItem?.title ?? "");
             const n = edited ? edited.notes : (existingItem?.notes ?? "");
-            if (t.trim() || n.trim()) {
-              items[item.id] = { title: t, notes: n };
+            const trText = edited
+              ? edited.transcript
+              : (existingItem?.transcript ?? "");
+            if (t.trim() || n.trim() || trText.trim()) {
+              items[item.id] = {
+                ...(t.trim() ? { title: t } : {}),
+                ...(n.trim() ? { notes: n } : {}),
+                ...(trText.trim() ? { transcript: trText } : {}),
+              };
             }
           }
           const translatedQuizzes: NonNullable<CourseTranslation["quizzes"]> = {};
@@ -190,7 +200,13 @@ export function TranslationEditor({
           const val = itemEdits[item.id] ?? {
             title: existing?.title ?? "",
             notes: existing?.notes ?? "",
+            transcript: existing?.transcript ?? "",
           };
+          const hasTranscript =
+            Boolean(item.transcript) ||
+            Boolean(item.media?.transcriptText) ||
+            item.media?.mediaCategory === "video" ||
+            item.media?.mediaCategory === "audio";
           return (
             <div key={item.id} className="panel space-y-2 text-xs">
               <div className="kicker">Original: {item.title}</div>
@@ -215,6 +231,19 @@ export function TranslationEditor({
                     }))
                   }
                   placeholder={`Translated notes for "${item.title}"`}
+                />
+              )}
+              {hasTranscript && (
+                <textarea
+                  rows={3}
+                  value={val.transcript}
+                  onChange={(e) =>
+                    setItemEdits((prev) => ({
+                      ...prev,
+                      [item.id]: { ...val, transcript: e.target.value },
+                    }))
+                  }
+                  placeholder={`Translated transcript for "${item.title}"`}
                 />
               )}
             </div>

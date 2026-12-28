@@ -1,3 +1,4 @@
+import type { MediaItemVariantsInfo } from "./mediaVariants.ts";
 import {
   effectiveScheduleWindow,
   evaluateSchedule,
@@ -133,7 +134,10 @@ function sanitizeTranslationsForItems(
   if (!translations) return {};
   const result: Record<string, CourseTranslation> = {};
   for (const [lang, tr] of Object.entries(translations)) {
-    const items: Record<string, { title?: string; notes?: string }> = {};
+    const items: Record<
+      string,
+      { title?: string; notes?: string; transcript?: string }
+    > = {};
     if (tr.items) {
       for (const [id, entry] of Object.entries(tr.items)) {
         if (activeItemIds.has(id)) {
@@ -169,7 +173,10 @@ export function universityView(
     const rights = access(uni, course, email, ownerApproved, now);
     if (!rights.visible) return [];
 
-    type ViewItem = CuratedItem & { locked: boolean };
+    type ViewItem = CuratedItem & {
+      locked: boolean;
+      media?: MediaItemVariantsInfo;
+    };
     let visibleItems: ViewItem[];
     if (viewer.editor) {
       visibleItems = course.items.map((item) => ({
@@ -285,6 +292,7 @@ export function universityView(
     canClone: canCloneUniversity(uni, email, ownerApproved, now),
     clonedFrom: uni.clonedFrom,
     minPinLength: uni.minPinLength ?? 6,
+    defaultLowDataMode: Boolean(uni.defaultLowDataMode),
     logoUrl: uni.logoUrl,
     brandPrimary: uni.brandPrimary,
     brandAccent: uni.brandAccent,
@@ -519,6 +527,9 @@ function material(value: unknown, current?: ScheduleWindow) {
         ? item.fileSize
         : Number(item.fileSize) || undefined,
     mimeType: text(item.mimeType, 120) || undefined,
+    ...(item.transcript !== undefined
+      ? { transcript: text(item.transcript, 50000) || undefined }
+      : {}),
     startsAt: schedule.startsAt,
     endsAt: schedule.endsAt,
     allowPreview: allowPreview ? true : undefined,
@@ -589,6 +600,12 @@ export function changeUniversity(
           throw new CourseError("Minimum PIN length must be between 4 and 32.");
         }
         uni.minPinLength = n;
+      }
+      if (body.defaultLowDataMode !== undefined) {
+        const v = body.defaultLowDataMode;
+        const enabled =
+          v === true || v === "true" || v === "light" || v === "on" || v === "1";
+        uni.defaultLowDataMode = enabled ? true : undefined;
       }
       if (body.logoUrl !== undefined) {
         const logo = text(body.logoUrl, 500);
@@ -751,8 +768,10 @@ export function changeUniversity(
       const lang = text(body.language, 40);
       if (!lang) throw new CourseError("Enter a language name or code.");
       course.translations ??= {};
-      const translatedItems: Record<string, { title?: string; notes?: string }> =
-        {};
+      const translatedItems: Record<
+        string,
+        { title?: string; notes?: string; transcript?: string }
+      > = {};
       if (body.items && typeof body.items === "object") {
         for (const [itemId, val] of Object.entries(
           body.items as Record<string, unknown>,
@@ -761,7 +780,14 @@ export function changeUniversity(
             const v = val as Record<string, unknown>;
             const t = text(v.title, 200);
             const n = text(v.notes, 10000);
-            if (t || n) translatedItems[itemId] = { title: t, notes: n };
+            const trText = text(v.transcript, 50000);
+            if (t || n || trText) {
+              translatedItems[itemId] = {
+                ...(t ? { title: t } : {}),
+                ...(n ? { notes: n } : {}),
+                ...(trText ? { transcript: trText } : {}),
+              };
+            }
           }
         }
       }
@@ -890,6 +916,9 @@ export function changeUniversity(
         delete item.authorName;
       }
       return;
+    case "setItemTranscript":
+      item.transcript = text(body.transcript, 50000) || undefined;
+      return;
     case "removeItem":
       course.items.splice(index, 1);
       return;
@@ -943,6 +972,7 @@ function cloneCourseModule(
       authorName: item.authorName,
       sourceStreamId: item.sourceStreamId,
       notes: item.notes,
+      transcript: item.transcript,
       url: item.url,
       startsAt: item.startsAt,
       endsAt: item.endsAt,

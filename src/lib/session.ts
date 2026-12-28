@@ -1,6 +1,12 @@
 import { auth } from "@/auth";
+import { normalizeDataMode } from "./mediaVariants";
 import { readDb, writeDb } from "./store";
-import type { CreatorStatus, NgoStatus, PublisherPlan } from "./types";
+import type {
+  CreatorStatus,
+  DataModePreference,
+  NgoStatus,
+  PublisherPlan,
+} from "./types";
 import { studentIdentifier, touchStudentActivity } from "./students";
 import { ensureAccount, isAdminEmail, isPaidPublisher } from "./vetting";
 
@@ -16,6 +22,7 @@ export interface SessionUser {
   ngoRejectionReason?: string;
   donationPromptDismissedAt?: string;
   preferredLanguage?: string;
+  dataMode: DataModePreference;
   canPublish: boolean;
 }
 
@@ -39,6 +46,11 @@ export async function getSessionUser(): Promise<SessionUser> {
       student?.preferredLanguage ||
       account.preferredLanguage ||
       db.preferences?.[email]?.preferredLanguage;
+    const dataMode = normalizeDataMode(
+      student?.dataMode ||
+        account.dataMode ||
+        db.preferences?.[email]?.dataMode,
+    );
     return {
       email,
       name,
@@ -51,6 +63,7 @@ export async function getSessionUser(): Promise<SessionUser> {
       ngoRejectionReason: account.ngoRejectionReason,
       donationPromptDismissedAt: account.donationPromptDismissedAt,
       preferredLanguage: prefLang,
+      dataMode,
       canPublish: account.status === "approved" && publishingPaid,
     };
   }
@@ -61,6 +74,7 @@ export async function getSessionUser(): Promise<SessionUser> {
     isAdmin: false,
     creatorStatus: "pending",
     publishingPaid: false,
+    dataMode: "auto",
     canPublish: false,
   };
 }

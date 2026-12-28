@@ -13,6 +13,7 @@ import type {
   UploadRecord,
   VariantProcessingStatus,
 } from "./types.ts";
+import type { UniversityView } from "./universities.ts";
 import {
   extractUploadFilename,
   getMediaCategory,
@@ -693,4 +694,38 @@ export function buildMediaInfoForFile(
     fallbackMimeType: options.fallbackMimeType,
     fallbackSize: options.fallbackSize,
   });
+}
+
+/**
+ * Attaches server-resolved media variants info onto every unlocked item in a
+ * UniversityView (never exposing variants or transcripts on locked preview items).
+ */
+export function attachMediaVariantsToUniversityView(
+  view: UniversityView | null,
+  db: Database,
+  uploadDir?: string,
+): UniversityView | null {
+  if (!view) return null;
+  const dir = uploadDir ?? getUploadDir();
+  return {
+    ...view,
+    courses: view.courses.map((course) => ({
+      ...course,
+      items: course.items.map((item) => {
+        if (item.locked || !item.fileUrl) return item;
+        const media = buildMediaInfoForFile(db, item.fileUrl, {
+          uploadDir: dir,
+          itemTranscript: item.transcript,
+          fallbackMimeType: item.mimeType,
+          fallbackSize: item.fileSize,
+        });
+        const transcript = item.transcript || media?.transcriptText;
+        return {
+          ...item,
+          ...(transcript ? { transcript } : {}),
+          ...(media ? { media } : {}),
+        };
+      }),
+    })),
+  };
 }
