@@ -1,3 +1,4 @@
+import { remixCourse } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import { copyCourseToUniversity, CourseError, input } from "@/lib/universities";
@@ -30,6 +31,25 @@ export async function POST(
     const targetUni = db.universities.find((u) => u.id === targetUniversityId);
     if (!sourceUni || !targetUni) {
       throw new CourseError("University unavailable.", 404);
+    }
+
+    // Cross-university course copies must follow course remixing rules and attribution.
+    if (sourceUni.id !== targetUni.id) {
+      const result = remixCourse(db, {
+        sourceUniversityId: sourceUni.id,
+        sourceCourseId: courseId,
+        targetUniversityId: targetUni.id,
+        actorEmail: user.email,
+      });
+      writeDb(db);
+      return Response.json(
+        {
+          course: result.course,
+          targetUniversityId: result.targetUniversityId,
+          targetUniversityName: result.targetUniversityName,
+        },
+        { status: 201 },
+      );
     }
 
     const sourceApproved = canPublishUniversity(db, sourceUni.ownerEmail);

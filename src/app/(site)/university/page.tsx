@@ -4,6 +4,7 @@ import {
   getVisibleSuggestedPaths,
 } from "@/lib/learningPaths";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
+import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
@@ -27,7 +28,11 @@ export default async function UniversityPage({
         (u) => u.id === db.preferences[user.email]?.activeUniversityId,
       ) ?? mine[0]);
   const active = activeBase
-    ? (attachMediaVariantsToUniversityView(activeBase, db) ?? undefined)
+    ? (attachRemixNoticesToUniversityView(
+        attachMediaVariantsToUniversityView(activeBase, db),
+        db,
+        user.email,
+      ) ?? undefined)
     : undefined;
   const editable = list
     .filter((u) => u.editor)

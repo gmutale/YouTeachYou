@@ -4,6 +4,7 @@ import {
   readTranscriptVariantText,
   saveTranscriptVariant,
 } from "@/lib/mediaProcessing";
+import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
@@ -130,9 +131,13 @@ export async function PATCH(
 
     writeDb(db);
     return Response.json({
-      university: attachMediaVariantsToUniversityView(
-        universityView(uni, user.email, ownerApproved),
+      university: attachRemixNoticesToUniversityView(
+        attachMediaVariantsToUniversityView(
+          universityView(uni, user.email, ownerApproved),
+          db,
+        ),
         db,
+        user.email,
       ),
     });
   } catch (error) {
