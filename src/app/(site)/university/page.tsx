@@ -1,4 +1,5 @@
 import { UniversityBuilder } from "@/components/UniversityBuilder";
+import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
@@ -16,11 +17,14 @@ export default async function UniversityPage({
     canPublishUniversity(db, owner),
   );
   const mine = list.filter((u) => u.mine || u.invited);
-  const active = params.id
+  const activeBase = params.id
     ? list.find((u) => u.id === params.id)
     : (mine.find(
         (u) => u.id === db.preferences[user.email]?.activeUniversityId,
       ) ?? mine[0]);
+  const active = activeBase
+    ? (attachMediaVariantsToUniversityView(activeBase, db) ?? undefined)
+    : undefined;
   const editable = list
     .filter((u) => u.editor)
     .map(({ name, id }) => ({ name, id }));
@@ -36,6 +40,7 @@ export default async function UniversityPage({
       guest={user.isGuest}
       ownerEmail={user.email}
       preferredLanguage={user.preferredLanguage}
+      dataMode={user.dataMode}
     />
   );
 }

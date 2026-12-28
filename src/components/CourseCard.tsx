@@ -11,7 +11,6 @@ import {
   ExternalLink,
   Lock,
   Plus,
-  Share2,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -19,24 +18,14 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
-import {
-  type OfflineCoursePackage,
-  saveOfflineCourse,
-  shareOrDownloadCoursePackage,
-} from "@/lib/offline";
-import {
-  getUnlockedOfflineKey,
-  hasOfflineAccount,
-  OFFLINE_MIN_PIN_LENGTH,
-  OFFLINE_RECOMMENDED_PIN_LENGTH,
-  registerOfflineAccount,
-  unlockOfflineAccount,
-} from "@/lib/offlineAuth";
+import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
+import { formatMediaSize } from "@/lib/mediaVariants";
 import { effectiveScheduleWindow, type ScheduleWindow } from "@/lib/schedule";
-import type { CuratedItem } from "@/lib/types";
+import type { CuratedItem, DataModePreference } from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
+import { MediaItemPlayer } from "./MediaItemPlayer";
 import { QuizPanel } from "./QuizPanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { ShareLink } from "./ShareLink";
@@ -160,11 +149,15 @@ function MaterialForm({
     mimeType: item?.mimeType,
   });
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadProcessing, setUploadProcessing] = useState(false);
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
+    setUploadError(null);
+    setUploadProcessing(false);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -172,22 +165,32 @@ function MaterialForm({
       fd.append("universityId", universityId);
       fd.append("courseId", courseId);
       const res = await fetch("/api/uploads", { method: "POST", body: fd });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          url: string;
-          fileName: string;
-          fileSize: number;
-          mimeType: string;
-        };
-        setUploaded({
-          fileUrl: data.url,
-          fileName: data.fileName,
-          fileSize: data.fileSize,
-          mimeType: data.mimeType,
-        });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        fileName?: string;
+        fileSize?: number;
+        mimeType?: string;
+        processingStatus?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) {
+        setUploadError(data.error || "Could not upload file.");
+        return;
       }
+      setUploaded({
+        fileUrl: data.url,
+        fileName: data.fileName,
+        fileSize: data.fileSize,
+        mimeType: data.mimeType,
+      });
+      if (data.processingStatus === "pending") {
+        setUploadProcessing(true);
+      }
+    } catch {
+      setUploadError("Could not upload file. Check your connection.");
     } finally {
       setUploading(false);
+      e.target.value = "";
     }
   }
 
@@ -239,21 +242,48 @@ function MaterialForm({
           defaultValue={item?.url}
         />
       </label>
-      <div className="row flow">
-        <label className="btn compact pale cursor-pointer">
-          <Upload size={15} />
-          {uploading
-            ? "Uploading..."
-            : uploaded.fileName
-              ? `Attached: ${uploaded.fileName}`
-              : "Upload file (PDF, audio, image)"}
-          <input
-            type="file"
-            onChange={handleFileUpload}
-            className="hidden"
+      <div className="w-full space-y-1.5">
+        <div className="row flow">
+          <label className="btn compact pale cursor-pointer">
+            <Upload size={15} />
+            {uploading
+              ? "Uploading..."
+              : uploaded.fileName
+                ? `Attached: ${uploaded.fileName}`
+                : "Upload file (video, audio, image, PDF, doc)"}
+            <input
+              type="file"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+          </label>
+        </div>
+        {uploadProcessing && (
+          <small className="block text-[#164a43]" role="status">
+            Lighter versions are being prepared on the server — you can save and
+            publish right away.
+          </small>
+        )}
+        {uploadError && (
+          <div className="text-xs text-[#8A1F11]" role="alert">
+            {uploadError}
+          </div>
+        )}
+      </div>
+      {(uploaded.mimeType?.startsWith("video/") ||
+        uploaded.mimeType?.startsWith("audio/") ||
+        item?.transcript) && (
+        <label>
+          Transcript (optional — also editable anytime later)
+          <textarea
+            name="transcript"
+            rows={3}
+            maxLength={50000}
+            defaultValue={item?.transcript}
+            placeholder="Paste or type a transcript for screen readers and low-data study..."
           />
         </label>
-      </div>
+      )}
       <label>
         Notes or instructions
         <textarea
@@ -292,6 +322,7 @@ export function CourseCard({
   guest,
   ownerEmail = "",
   preferredLanguage,
+  dataMode = "auto",
   expanded,
   editableUniversities = [],
   onNotice,
@@ -302,6 +333,7 @@ export function CourseCard({
   guest: boolean;
   ownerEmail?: string;
   preferredLanguage?: string;
+  dataMode?: DataModePreference;
   expanded: boolean;
   editableUniversities?: { id: string; name: string }[];
   onNotice?: (msg: string) => void;
@@ -311,15 +343,6 @@ export function CourseCard({
   const [targetId, setTargetId] = useState(copyTargets[0]?.id ?? "");
   const [copying, setCopying] = useState(false);
   const [copiedTo, setCopiedTo] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadedPkg, setDownloadedPkg] =
-    useState<OfflineCoursePackage | null>(null);
-  const [pinPromptMode, setPinPromptMode] = useState<"setup" | "unlock" | null>(
-    null,
-  );
-  const [offlinePin, setOfflinePin] = useState("");
-  const [offlinePinConfirm, setOfflinePinConfirm] = useState("");
-  const [offlinePinError, setOfflinePinError] = useState<string | null>(null);
   const availableLanguages = Object.keys(c.translations ?? {});
   const [selectedLang, setSelectedLang] = useState<string>(
     preferredLanguage && availableLanguages.includes(preferredLanguage)
@@ -331,94 +354,7 @@ export function CourseCard({
     selectedLang !== "default" ? c.translations?.[selectedLang] : undefined;
   const displayTitle = activeTranslation?.title || c.title;
   const displayDescription = activeTranslation?.description || c.description;
-
-  async function downloadAndEncrypt(key: CryptoKey) {
-    setDownloading(true);
-    try {
-      const res = await fetch(
-        `/api/universities/${uni.id}/courses/${c.id}/package`,
-      );
-      if (!res.ok) {
-        onNotice?.("Could not download course package.");
-        return;
-      }
-      const pkg = (await res.json()) as OfflineCoursePackage;
-      await saveOfflineCourse(pkg, ownerEmail, key);
-      setDownloadedPkg(pkg);
-      setPinPromptMode(null);
-      setOfflinePin("");
-      setOfflinePinConfirm("");
-      setOfflinePinError(null);
-      const omittedMsg = pkg.omittedFiles?.length
-        ? ` Note: ${pkg.omittedFiles.length} large file(s) were left out (${pkg.omittedFiles.map((f) => f.fileName).join(", ")}).`
-        : "";
-      onNotice?.(
-        `Saved and encrypted “${pkg.title}” for offline study. Open it anytime at /offline.${omittedMsg}`,
-      );
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  async function handleDownloadCourse() {
-    if (!ownerEmail) {
-      onNotice?.("Sign in to download courses for offline study.");
-      return;
-    }
-    const cachedKey = getUnlockedOfflineKey(ownerEmail);
-    if (cachedKey) {
-      await downloadAndEncrypt(cachedKey);
-      return;
-    }
-    const exists = await hasOfflineAccount(ownerEmail);
-    setOfflinePinError(null);
-    setOfflinePin("");
-    setOfflinePinConfirm("");
-    setPinPromptMode(exists ? "unlock" : "setup");
-  }
-
-  async function handleOfflinePinSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ownerEmail || !pinPromptMode) return;
-    setOfflinePinError(null);
-    if (pinPromptMode === "setup") {
-      if (offlinePin.trim() !== offlinePinConfirm.trim()) {
-        setOfflinePinError("The two offline PIN entries do not match.");
-        return;
-      }
-      try {
-        const profileRes = await fetch("/api/account/offline-profile", {
-          cache: "no-store",
-        });
-        const profile = profileRes.ok
-          ? ((await profileRes.json()) as {
-              displayName?: string;
-              studentId?: string;
-            })
-          : {};
-        const { key } = await registerOfflineAccount({
-          email: ownerEmail,
-          displayName: profile.displayName || ownerEmail,
-          studentId: profile.studentId,
-          offlinePin,
-        });
-        await downloadAndEncrypt(key);
-      } catch (err) {
-        setOfflinePinError(
-          err instanceof Error ? err.message : "Could not save offline PIN.",
-        );
-      }
-      return;
-    }
-
-    const res = await unlockOfflineAccount(ownerEmail, offlinePin);
-    if (!res.ok) {
-      setOfflinePinError(res.error);
-      setOfflinePin("");
-      return;
-    }
-    await downloadAndEncrypt(res.key);
-  }
+  const packageSummary = c.study ? calculateCoursePackageSizes(c.items) : null;
 
   async function handleCopyCourse() {
     const destId = targetId || copyTargets[0]?.id;
@@ -552,106 +488,22 @@ export function CourseCard({
         )}
         {c.study && (
           <div className="row flow">
-            <button
-              type="button"
+            <Link
               className="btn compact pale"
-              disabled={downloading}
-              onClick={handleDownloadCourse}
+              href={`/university/${encodeURIComponent(uni.id)}/courses/${encodeURIComponent(c.id)}/download`}
             >
               <Download size={15} />
-              {downloading
-                ? "Downloading..."
-                : downloadedPkg
-                  ? "Saved offline"
-                  : "Download course"}
-            </button>
-            {downloadedPkg && (
-              <>
-                <button
-                  type="button"
-                  className="btn compact pale"
-                  onClick={() => shareOrDownloadCoursePackage(downloadedPkg)}
-                >
-                  <Share2 size={15} />
-                  Share phone-to-phone
-                </button>
-                <Link className="text-link" href="/offline">
-                  Open offline library
-                </Link>
-              </>
-            )}
+              Download course
+              {packageSummary
+                ? packageSummary.hasLightSavings
+                  ? ` (${formatMediaSize(packageSummary.lightTotalBytes)} light / ${formatMediaSize(packageSummary.fullTotalBytes)} full)`
+                  : ` (${formatMediaSize(packageSummary.fullTotalBytes)})`
+                : ""}
+            </Link>
+            <Link className="text-link text-xs" href="/offline">
+              Offline library
+            </Link>
           </div>
-        )}
-        {c.study && pinPromptMode && (
-          <form
-            onSubmit={handleOfflinePinSubmit}
-            className="panel fields text-xs my-2"
-          >
-            <div className="kicker">
-              {pinPromptMode === "setup"
-                ? "Set a separate offline PIN for this device"
-                : "Enter your device offline PIN"}
-            </div>
-            <p>
-              {pinPromptMode === "setup"
-                ? `Choose a separate offline PIN or passphrase (at least ${OFFLINE_MIN_PIN_LENGTH} characters; ${OFFLINE_RECOMMENDED_PIN_LENGTH}+ recommended) to encrypt this course on this device. Do not reuse your online sign-in PIN.`
-                : "Enter your separate device offline PIN to encrypt and save this course to your offline library."}
-            </p>
-            <label>
-              Device offline PIN
-              <input
-                type="password"
-                required
-                autoComplete="new-password"
-                minLength={
-                  pinPromptMode === "setup" ? OFFLINE_MIN_PIN_LENGTH : 1
-                }
-                value={offlinePin}
-                onChange={(e) => setOfflinePin(e.target.value)}
-                placeholder={
-                  pinPromptMode === "setup"
-                    ? "Different from your online sign-in PIN"
-                    : "Your device offline PIN"
-                }
-              />
-            </label>
-            {pinPromptMode === "setup" && (
-              <label>
-                Confirm device offline PIN
-                <input
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  minLength={OFFLINE_MIN_PIN_LENGTH}
-                  value={offlinePinConfirm}
-                  onChange={(e) => setOfflinePinConfirm(e.target.value)}
-                  placeholder="Re-enter your device offline PIN"
-                />
-              </label>
-            )}
-            {offlinePinError && (
-              <div className="text-xs text-[#8A1F11]" role="alert">
-                {offlinePinError}
-              </div>
-            )}
-            <div className="row flow">
-              <button type="submit" disabled={downloading} className="btn compact">
-                {downloading ? "Encrypting..." : "Encrypt & download"}
-              </button>
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => setPinPromptMode(null)}
-              >
-                Cancel
-              </button>
-              {pinPromptMode === "unlock" && (
-                <Link className="text-link" href="/offline">
-                  Forgot offline PIN?
-                </Link>
-              )}
-            </div>
-          </form>
         )}
         {uni.editor && uni.visibility === "private" && (
           <p>When enrolment opens · {audience}</p>
@@ -843,15 +695,25 @@ export function CourseCard({
                   {itemNotes && (
                     <p className="whitespace-pre-wrap">{itemNotes}</p>
                   )}
-                  {item.fileUrl && (
-                    <a
-                      className="text-link"
-                      href={item.fileUrl}
-                      download={item.fileName}
-                    >
-                      <Download size={14} />
-                      {item.fileName || "Download attached file"}
-                    </a>
+                  {!item.locked && (item.fileUrl || item.transcript) && (
+                    <MediaItemPlayer
+                      courseId={c.id}
+                      itemId={item.id}
+                      itemTitle={itemTitle}
+                      fileUrl={item.fileUrl}
+                      fileName={item.fileName}
+                      mimeType={item.mimeType}
+                      fileSize={item.fileSize}
+                      initialMedia={item.media}
+                      transcript={item.transcript}
+                      translatedTranscript={trItem?.transcript}
+                      selectedLanguage={selectedLang}
+                      learnerDataMode={dataMode}
+                      universityLowDataDefault={Boolean(uni.defaultLowDataMode)}
+                      isEditor={uni.editor}
+                      isGuest={guest}
+                      save={save}
+                    />
                   )}
                   {item.sourceStreamId && (
                     <Link

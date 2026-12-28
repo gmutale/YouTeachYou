@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Share2, WifiOff } from "lucide-react";
 import {
@@ -62,15 +62,8 @@ export function CourseDownloadClient({
     [dataMode, universityLowDataDefault, connection],
   );
 
-  const [mode, setMode] = useState<PackageMode>(recommendation.mode);
-  const [userPickedMode, setUserPickedMode] = useState(false);
-
-  // Sync recommended mode until the learner explicitly clicks a choice
-  useEffect(() => {
-    if (!userPickedMode) {
-      setMode(recommendation.mode);
-    }
-  }, [recommendation.mode, userPickedMode]);
+  const [pickedMode, setPickedMode] = useState<PackageMode | null>(null);
+  const mode: PackageMode = pickedMode ?? recommendation.mode;
 
   const [customChoices, setCustomChoices] = useState<
     Record<string, ItemVariantChoice>
@@ -302,10 +295,7 @@ export function CourseDownloadClient({
                 name="packageMode"
                 value="light"
                 checked={mode === "light"}
-                onChange={() => {
-                  setUserPickedMode(true);
-                  setMode("light");
-                }}
+                onChange={() => setPickedMode("light")}
               />
               Light mode
             </div>
@@ -331,10 +321,7 @@ export function CourseDownloadClient({
                 name="packageMode"
                 value="full"
                 checked={mode === "full"}
-                onChange={() => {
-                  setUserPickedMode(true);
-                  setMode("full");
-                }}
+                onChange={() => setPickedMode("full")}
               />
               Full quality
             </div>
@@ -360,10 +347,7 @@ export function CourseDownloadClient({
                 name="packageMode"
                 value="custom"
                 checked={mode === "custom"}
-                onChange={() => {
-                  setUserPickedMode(true);
-                  setMode("custom");
-                }}
+                onChange={() => setPickedMode("custom")}
               />
               Choose per item
             </div>

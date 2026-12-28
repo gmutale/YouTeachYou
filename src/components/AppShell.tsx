@@ -8,6 +8,7 @@ import { Menu, X, LogOut } from "lucide-react";
 import { useState } from "react";
 import { lockAllOfflineKeys } from "@/lib/offlineAuth";
 import type { SessionUser } from "@/lib/session";
+import { DataModeControl } from "./DataModeControl";
 
 const destinations = [
   ["/", "Home"],
@@ -135,8 +136,15 @@ export function AppShell({
         )}
         {children}
       </main>
-      <footer className="wrap row between">
-        <span>You Teach You</span>
+      <footer className="wrap row between flow">
+        <div className="row flow">
+          <span>You Teach You</span>
+          <DataModeControl
+            initialMode={user.dataMode}
+            isGuest={user.isGuest}
+            compact
+          />
+        </div>
         <div className="row flow">
           <Link href="/about">About</Link>
           <Link href="/offline">Offline</Link>

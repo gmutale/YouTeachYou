@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   AlertTriangle,
   Download,
+  FileText,
   KeyRound,
   Lock,
   LogOut,
@@ -968,7 +970,13 @@ export function OfflineLibrary() {
                 <div className="row between flow">
                   <div>
                     <div className="kicker">
-                      {pkg.universityName} · {pkg.department} · {sizeLabel}
+                      {pkg.universityName} · {pkg.department} ·{" "}
+                      {pkg.packageMode === "light"
+                        ? "Light package"
+                        : pkg.packageMode === "custom"
+                          ? "Custom package"
+                          : "Full package"}{" "}
+                      · {sizeLabel}
                     </div>
                     <h2>{tr?.title || pkg.title}</h2>
                     {(pkg.startsAt ||
@@ -1089,15 +1097,103 @@ export function OfflineLibrary() {
                                     {trItem?.notes || item.notes}
                                   </p>
                                 )}
-                                {item.embeddedDataUrl && (
-                                  <a
-                                    href={item.embeddedDataUrl}
-                                    download={item.fileName || "attachment"}
-                                    className="inline-flex items-center gap-1 text-xs underline mt-1"
-                                  >
-                                    <Download className="h-3 w-3" />
-                                    {item.fileName || "Open offline attachment"}
-                                  </a>
+                                {(item.embeddedDataUrl ||
+                                  item.variantLabel ||
+                                  trItem?.transcript ||
+                                  item.transcript) && (
+                                  <div className="mt-2 space-y-2 rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-2.5">
+                                    {item.variantLabel && (
+                                      <div className="row between flow text-xs">
+                                        <span className="inline-flex items-center rounded-full bg-[#e2e9df] px-2 py-0.5 font-semibold text-[#164a43]">
+                                          {item.variantLabel}
+                                        </span>
+                                        {item.embeddedDataUrl && (
+                                          <a
+                                            href={item.embeddedDataUrl}
+                                            download={
+                                              item.fileName || "attachment"
+                                            }
+                                            className="inline-flex items-center gap-1 text-xs underline"
+                                          >
+                                            <Download className="h-3 w-3" />
+                                            {item.fileName ||
+                                              "Save offline copy"}
+                                          </a>
+                                        )}
+                                      </div>
+                                    )}
+                                    {item.embeddedDataUrl &&
+                                      item.selectedVariant !== "transcript" && (
+                                        <div>
+                                          {item.mimeType?.startsWith(
+                                            "video/",
+                                          ) ? (
+                                            <video
+                                              controls
+                                              src={item.embeddedDataUrl}
+                                              className="w-full max-h-[380px] rounded bg-black"
+                                              aria-label={`${trItem?.title || item.title} (${item.variantLabel || "offline video"})`}
+                                            />
+                                          ) : item.mimeType?.startsWith(
+                                              "audio/",
+                                            ) ? (
+                                            <audio
+                                              controls
+                                              src={item.embeddedDataUrl}
+                                              className="w-full"
+                                              aria-label={`${trItem?.title || item.title} (${item.variantLabel || "offline audio"})`}
+                                            />
+                                          ) : item.mimeType?.startsWith(
+                                              "image/",
+                                            ) ? (
+                                            <Image
+                                              src={item.embeddedDataUrl}
+                                              alt={trItem?.title || item.title}
+                                              width={800}
+                                              height={600}
+                                              unoptimized
+                                              className="h-auto w-auto max-w-full max-h-[380px] rounded border border-[#d9ded6]"
+                                            />
+                                          ) : !item.variantLabel ? (
+                                            <a
+                                              href={item.embeddedDataUrl}
+                                              download={
+                                                item.fileName || "attachment"
+                                              }
+                                              className="inline-flex items-center gap-1 text-xs underline"
+                                            >
+                                              <Download className="h-3 w-3" />
+                                              {item.fileName ||
+                                                "Open offline attachment"}
+                                            </a>
+                                          ) : null}
+                                        </div>
+                                      )}
+                                    {(trItem?.transcript || item.transcript) && (
+                                      <section
+                                        aria-label={`Transcript for ${trItem?.title || item.title}`}
+                                        className="rounded border border-[#d9ded6] bg-white p-2.5 space-y-1"
+                                      >
+                                        <div className="row gap-1 text-xs font-semibold text-[#164a43]">
+                                          <FileText
+                                            className="h-3.5 w-3.5"
+                                            aria-hidden="true"
+                                          />
+                                          Transcript
+                                          {trItem?.transcript &&
+                                            activeLang !== "default" && (
+                                              <span className="rounded bg-[#e2e9df] px-1.5 py-0.5 text-[11px]">
+                                                {activeLang}
+                                              </span>
+                                            )}
+                                        </div>
+                                        <div className="whitespace-pre-wrap text-xs leading-relaxed text-[#172f31]">
+                                          {trItem?.transcript ||
+                                            item.transcript}
+                                        </div>
+                                      </section>
+                                    )}
+                                  </div>
                                 )}
                                 {item.type === "project" && (
                                   <AssignmentPanel

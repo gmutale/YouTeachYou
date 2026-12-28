@@ -16,9 +16,11 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import type { DataModePreference } from "@/lib/types";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
+import { DataModeControl } from "./DataModeControl";
 import { EmailUpgradePanel } from "./EmailUpgradePanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
@@ -31,6 +33,7 @@ type Props = {
   guest: boolean;
   ownerEmail?: string;
   preferredLanguage?: string;
+  dataMode?: DataModePreference;
   courseId?: string;
   requestedId?: string;
 };
@@ -169,6 +172,25 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
               defaultValue={uni.minPinLength ?? 6}
             />
           </label>
+          <label>
+            Default media quality for courses
+            <select
+              name="defaultLowDataMode"
+              defaultValue={uni.defaultLowDataMode ? "true" : "false"}
+            >
+              <option value="false">
+                Standard (follow learner connection or setting)
+              </option>
+              <option value="true">
+                Light mode by default (save learner data)
+              </option>
+            </select>
+          </label>
+          <small>
+            When light mode is the default, learners receive smaller videos,
+            compressed images, and lower-bitrate audio first, and can still
+            switch any item to full quality with one tap.
+          </small>
           <div className="w-full space-y-2">
             <div className="text-sm font-semibold">University logo</div>
             <input type="hidden" name="logoUrl" value={logoUrl} />
@@ -352,6 +374,7 @@ export function UniversityBuilder({
   guest,
   ownerEmail = "",
   preferredLanguage,
+  dataMode = "auto",
   courseId,
   requestedId,
 }: Props) {
@@ -686,6 +709,7 @@ export function UniversityBuilder({
                   guest={guest}
                   ownerEmail={ownerEmail}
                   preferredLanguage={preferredLanguage}
+                  dataMode={dataMode}
                   expanded={c.id === courseId}
                   editableUniversities={editableUniversities}
                   onNotice={setNotice}
@@ -788,6 +812,7 @@ export function UniversityBuilder({
                   </button>
                 </div>
               )}
+              <DataModeControl initialMode={dataMode} isGuest={guest} />
               {!guest && <EmailUpgradePanel onNotice={setNotice} />}
               {(uni.owner || uni.editor) && (
                 <StudentManager
