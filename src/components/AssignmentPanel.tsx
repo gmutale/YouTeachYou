@@ -54,6 +54,7 @@ export function AssignmentPanel({
       setQueued(
         report.submissions.filter(
           (item) =>
+            (item.kind ?? "assignment") === "assignment" &&
             item.universityId === universityId &&
             item.courseId === courseId &&
             item.itemId === itemId,

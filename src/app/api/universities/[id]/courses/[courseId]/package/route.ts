@@ -79,11 +79,22 @@ export async function GET(
     };
   });
 
+  const activeItemIds = new Set(items.map((i) => i.id));
+  const quizzes = (db.quizzes ?? []).filter(
+    (q) =>
+      q.universityId === uni.id &&
+      q.courseId === rawCourse.id &&
+      (!q.itemId || activeItemIds.has(q.itemId)),
+  );
+
   const pkg = {
     format: "youteachyou-course-v1",
     exportedAt: new Date().toISOString(),
     universityId: uni.id,
     universityName: uni.name,
+    universityLogoUrl: uni.logoUrl,
+    universityBrandPrimary: uni.brandPrimary,
+    universityBrandAccent: uni.brandAccent,
     universityStartsAt: uni.startsAt,
     universityEndsAt: uni.endsAt,
     ownerName: uni.ownerName,
@@ -95,6 +106,7 @@ export async function GET(
     endsAt: rawCourse.endsAt,
     preferredLanguage: user.preferredLanguage,
     translations: rawCourse.translations ?? {},
+    quizzes,
     omittedFiles,
     items,
   };

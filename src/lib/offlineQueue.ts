@@ -9,21 +9,54 @@ import {
   isEncryptedEnvelope,
 } from "./offlineAuth.ts";
 
+export type QueuedEntryKind = "assignment" | "quiz" | "discussion";
+
+export interface QueuedQuizResponseInput {
+  questionId: string;
+  selectedOptionIndex?: number;
+  shortAnswer?: string;
+  openText?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  attachmentFile?: Blob;
+}
+
 export interface QueuedSubmission {
   localId: string;
+  kind?: QueuedEntryKind; // defaults to "assignment" for backwards compatibility
   ownerEmail: string;
   universityId: string;
   courseId: string;
   itemId: string;
+  // Assignment fields:
   answerText?: string;
   attachmentName?: string;
   attachmentUrl?: string;
   attachmentFile?: Blob;
+  // Quiz fields (when kind === "quiz"):
+  quizId?: string;
+  quizTitle?: string;
+  quizResponses?: QueuedQuizResponseInput[];
+  // Discussion fields (when kind === "discussion"):
+  postBody?: string;
+  parentPostId?: string;
   queuedAt: string;
+}
+
+interface SerializedQueuedQuizResponse {
+  questionId: string;
+  selectedOptionIndex?: number;
+  shortAnswer?: string;
+  openText?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  attachmentDataBase64?: string;
+  attachmentMimeType?: string;
 }
 
 interface SerializedQueuedSubmission {
   localId: string;
+  kind?: QueuedEntryKind;
   ownerEmail: string;
   universityId: string;
   courseId: string;
@@ -33,6 +66,11 @@ interface SerializedQueuedSubmission {
   attachmentUrl?: string;
   attachmentDataBase64?: string;
   attachmentMimeType?: string;
+  quizId?: string;
+  quizTitle?: string;
+  quizResponses?: SerializedQueuedQuizResponse[];
+  postBody?: string;
+  parentPostId?: string;
   queuedAt: string;
 }
 
@@ -66,8 +104,32 @@ async function serializeSubmission(
     attachmentDataBase64 = bytesToBase64(new Uint8Array(ab));
     attachmentMimeType = record.attachmentFile.type || "application/octet-stream";
   }
+  let quizResponses: SerializedQueuedQuizResponse[] | undefined;
+  if (record.quizResponses) {
+    quizResponses = [];
+    for (const r of record.quizResponses) {
+      let rBase64: string | undefined;
+      let rMime: string | undefined;
+      if (r.attachmentFile) {
+        const ab = await r.attachmentFile.arrayBuffer();
+        rBase64 = bytesToBase64(new Uint8Array(ab));
+        rMime = r.attachmentFile.type || "application/octet-stream";
+      }
+      quizResponses.push({
+        questionId: r.questionId,
+        selectedOptionIndex: r.selectedOptionIndex,
+        shortAnswer: r.shortAnswer,
+        openText: r.openText,
+        attachmentName: r.attachmentName,
+        attachmentUrl: r.attachmentUrl,
+        attachmentDataBase64: rBase64,
+        attachmentMimeType: rMime,
+      });
+    }
+  }
   return {
     localId: record.localId,
+    kind: record.kind,
     ownerEmail: record.ownerEmail,
     universityId: record.universityId,
     courseId: record.courseId,
@@ -77,6 +139,11 @@ async function serializeSubmission(
     attachmentUrl: record.attachmentUrl,
     attachmentDataBase64,
     attachmentMimeType,
+    quizId: record.quizId,
+    quizTitle: record.quizTitle,
+    quizResponses,
+    postBody: record.postBody,
+    parentPostId: record.parentPostId,
     queuedAt: record.queuedAt,
   };
 }
@@ -93,8 +160,27 @@ function deserializeSubmission(
       type: payload.attachmentMimeType || "application/octet-stream",
     });
   }
+  const quizResponses = payload.quizResponses?.map((r) => {
+    let file: Blob | undefined;
+    if (r.attachmentDataBase64) {
+      const bytes = base64ToBytes(r.attachmentDataBase64);
+      file = new Blob([bytes], {
+        type: r.attachmentMimeType || "application/octet-stream",
+      });
+    }
+    return {
+      questionId: r.questionId,
+      selectedOptionIndex: r.selectedOptionIndex,
+      shortAnswer: r.shortAnswer,
+      openText: r.openText,
+      attachmentName: r.attachmentName,
+      attachmentUrl: r.attachmentUrl,
+      attachmentFile: file,
+    };
+  });
   return {
     localId,
+    kind: payload.kind,
     ownerEmail,
     universityId: payload.universityId,
     courseId: payload.courseId,
@@ -103,6 +189,11 @@ function deserializeSubmission(
     attachmentName: payload.attachmentName,
     attachmentUrl: payload.attachmentUrl,
     attachmentFile,
+    quizId: payload.quizId,
+    quizTitle: payload.quizTitle,
+    quizResponses,
+    postBody: payload.postBody,
+    parentPostId: payload.parentPostId,
     queuedAt: payload.queuedAt,
   };
 }
@@ -247,6 +338,140 @@ export async function flushSubmissionQueue(
 
   for (const item of mine) {
     try {
+      const kind = item.kind ?? "assignment";
+
+      if (kind === "quiz") {
+        const uploadedResponses: Array<{
+          questionId: string;
+          selectedOptionIndex?: number;
+          shortAnswer?: string;
+          openText?: string;
+          attachmentName?: string;
+          attachmentUrl?: string;
+        }> = [];
+        let abortQuizItem = false;
+        let updatedQuizResponses = item.quizResponses
+          ? [...item.quizResponses]
+          : [];
+
+        for (let idx = 0; idx < updatedQuizResponses.length; idx++) {
+          const qr = updatedQuizResponses[idx];
+          let attachmentUrl = qr.attachmentUrl;
+          if (!attachmentUrl && qr.attachmentFile) {
+            const fd = new FormData();
+            fd.append(
+              "file",
+              qr.attachmentFile,
+              qr.attachmentName || "quiz-photo",
+            );
+            fd.append("scope", "submission");
+            fd.append("universityId", item.universityId);
+            fd.append("courseId", item.courseId);
+            if (item.itemId) fd.append("itemId", item.itemId);
+            fd.append("expectedOwnerEmail", norm);
+
+            const upRes = await fetcher("/api/uploads", {
+              method: "POST",
+              body: fd,
+            });
+            if (upRes.status === 401 || upRes.status >= 500) {
+              abortQuizItem = true;
+              break;
+            }
+            if (!upRes.ok) {
+              const err = (await upRes.json().catch(() => ({}))) as {
+                error?: string;
+              };
+              droppedErrors.push(
+                err.error ||
+                  `Quiz attachment "${qr.attachmentName}" was rejected.`,
+              );
+              await idbDelete("queue", item.localId);
+              abortQuizItem = true;
+              break;
+            }
+            const upData = (await upRes.json()) as { url: string };
+            attachmentUrl = upData.url;
+            updatedQuizResponses = updatedQuizResponses.map((entry, j) =>
+              j === idx
+                ? { ...entry, attachmentUrl, attachmentFile: undefined }
+                : entry,
+            );
+            await putEncryptedSubmission(
+              { ...item, quizResponses: updatedQuizResponses },
+              activeKey,
+            );
+          }
+          uploadedResponses.push({
+            questionId: qr.questionId,
+            selectedOptionIndex: qr.selectedOptionIndex,
+            shortAnswer: qr.shortAnswer,
+            openText: qr.openText,
+            attachmentName: qr.attachmentName,
+            attachmentUrl,
+          });
+        }
+
+        if (abortQuizItem) continue;
+
+        const res = await fetcher("/api/quizzes/attempts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            quizId: item.quizId,
+            responses: uploadedResponses,
+            expectedOwnerEmail: norm,
+          }),
+        });
+        if (res.ok) {
+          sent += 1;
+          await idbDelete("queue", item.localId);
+        } else if (res.status === 401 || res.status >= 500) {
+          continue;
+        } else {
+          const err = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          droppedErrors.push(
+            err.error ||
+              "A queued quiz answer was refused and removed from your queue.",
+          );
+          await idbDelete("queue", item.localId);
+        }
+        continue;
+      }
+
+      if (kind === "discussion") {
+        const res = await fetcher("/api/discussions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            universityId: item.universityId,
+            courseId: item.courseId,
+            itemId: item.itemId,
+            body: item.postBody,
+            parentPostId: item.parentPostId,
+            expectedOwnerEmail: norm,
+          }),
+        });
+        if (res.ok) {
+          sent += 1;
+          await idbDelete("queue", item.localId);
+        } else if (res.status === 401 || res.status >= 500) {
+          continue;
+        } else {
+          const err = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          droppedErrors.push(
+            err.error ||
+              "A queued discussion post was refused and removed from your queue.",
+          );
+          await idbDelete("queue", item.localId);
+        }
+        continue;
+      }
+
       let attachmentUrl = item.attachmentUrl;
       const attachmentName = item.attachmentName;
 

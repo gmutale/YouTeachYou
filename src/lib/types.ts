@@ -58,6 +58,7 @@ export interface StudentAccount {
   email?: string;
   pinHash: string;
   pinLoginEnabled?: boolean;
+  isChildAccount?: boolean; // University-made student accounts default to children's accounts unless explicitly set false
   preferredLanguage?: string;
   consentConfirmed: boolean;
   consentAt: string;
@@ -68,10 +69,85 @@ export interface StudentAccount {
   lockedUntil?: string;
 }
 
+export interface QuizQuestionTranslation {
+  prompt?: string;
+  options?: string[];
+  explanation?: string;
+}
+
+export interface QuizTranslation {
+  title?: string;
+  instructions?: string;
+  questions?: Record<string, QuizQuestionTranslation>;
+}
+
 export interface CourseTranslation {
   title?: string;
   description?: string;
   items?: Record<string, { title?: string; notes?: string }>;
+  quizzes?: Record<string, QuizTranslation>;
+  certificateSummary?: string;
+}
+
+export type QuizQuestionType = "open" | "mcq" | "short";
+export type ThinkingPromptStyle =
+  | "explain-why"
+  | "predict"
+  | "spot-mistake"
+  | "compare"
+  | "apply-real-case";
+
+export interface QuizQuestion {
+  id: string;
+  type: QuizQuestionType;
+  prompt: string;
+  options?: string[];
+  correctOptionIndex?: number;
+  acceptedAnswers?: string[];
+  allowPhoto?: boolean;
+  explanation?: string;
+  thinkingStyle?: ThinkingPromptStyle;
+}
+
+export interface Quiz {
+  id: string;
+  universityId: string;
+  courseId: string;
+  itemId?: string;
+  title: string;
+  instructions?: string;
+  showScoreToTeacher?: boolean;
+  questions: QuizQuestion[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuizQuestionResponse {
+  questionId: string;
+  selectedOptionIndex?: number;
+  shortAnswer?: string;
+  openText?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  outcome?: "clicked" | "revisit" | "pending-review";
+  reviewStatus?: "submitted" | "returned" | "reviewed";
+  teacherComment?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface QuizAttempt {
+  id: string;
+  quizId: string;
+  universityId: string;
+  courseId: string;
+  itemId?: string;
+  learnerEmail: string;
+  learnerName: string;
+  responses: QuizQuestionResponse[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AssignmentSubmission {
@@ -140,6 +216,7 @@ export interface University {
   allowedCloners?: string[];
   clonedFrom?: { id: string; name: string; ownerName: string };
   minPinLength?: number;
+  defaultStudentsAreChildren?: boolean; // Defaults to true for university-made student accounts
   logoUrl?: string;
   brandPrimary?: string;
   brandAccent?: string;
@@ -242,6 +319,8 @@ export interface Database {
   accounts: Record<string, UserAccount>;
   students: Record<string, StudentAccount>;
   submissions: AssignmentSubmission[];
+  quizzes: Quiz[];
+  quizAttempts: QuizAttempt[];
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
 }

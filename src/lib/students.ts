@@ -25,8 +25,70 @@ export class StudentError extends Error {
   }
 }
 
-export function studentIdentifier(student: Pick<StudentAccount, "id" | "email">) {
-  return student.email?.trim().toLowerCase() || `student:${student.id.toLowerCase()}`;
+export function studentIdentifier(
+  student: Pick<StudentAccount, "id" | "email">,
+) {
+  return (
+    student.email?.trim().toLowerCase() || `student:${student.id.toLowerCase()}`
+  );
+}
+
+export function hasMutualProgressConsent(
+  uni: Pick<Database["universities"][number], "progressSharing">,
+  learnerIdent: string,
+): boolean {
+  const norm = learnerIdent.trim().toLowerCase();
+  const sharing = uni.progressSharing?.[norm];
+  return Boolean(sharing?.teacherRequested && sharing?.learnerApproved);
+}
+
+/**
+ * University-made student accounts default to children's accounts unless the
+ * university explicitly marks them otherwise (per student or university-wide).
+ */
+export function isChildStudentAccount(
+  db: Database,
+  learnerIdent: string,
+  universityId?: string,
+): boolean {
+  const norm = learnerIdent.trim().toLowerCase();
+  if (!norm) return false;
+  const student = Object.values(db.students ?? {}).find(
+    (s) =>
+      studentIdentifier(s) === norm &&
+      (!universityId || s.universityId === universityId),
+  );
+  if (!student) return false;
+  if (typeof student.isChildAccount === "boolean") {
+    return student.isChildAccount;
+  }
+  const uni = db.universities.find((u) => u.id === student.universityId);
+  if (uni && uni.defaultStudentsAreChildren === false) {
+    return false;
+  }
+  return true;
+}
+
+export function courseHasChildStudentAccounts(
+  db: Database,
+  uni: Database["universities"][number],
+  course: Database["universities"][number]["courses"][number],
+): boolean {
+  const candidates = new Set<string>([
+    ...(uni.learners ?? []),
+    ...(course.learners ?? []),
+  ]);
+  for (const stu of Object.values(db.students ?? {})) {
+    if (stu.universityId === uni.id) {
+      candidates.add(studentIdentifier(stu));
+    }
+  }
+  for (const ident of candidates) {
+    if (isChildStudentAccount(db, ident, uni.id)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function hashPin(pin: string): string {
@@ -72,6 +134,7 @@ export function createStudentAccount(
     consentConfirmed: boolean;
     createdBy: string;
     email?: string;
+    isChildAccount?: boolean;
   },
 ): StudentAccount {
   if (!params.consentConfirmed) {
@@ -111,6 +174,11 @@ export function createStudentAccount(
   }
 
   const now = new Date().toISOString();
+  const uniForDefault = db.universities.find((u) => u.id === params.universityId);
+  const isChildAccount =
+    typeof params.isChildAccount === "boolean"
+      ? params.isChildAccount
+      : uniForDefault?.defaultStudentsAreChildren !== false;
   const student: StudentAccount = {
     id,
     universityId: params.universityId,
@@ -118,6 +186,7 @@ export function createStudentAccount(
     email,
     pinHash: hashPin(pin),
     pinLoginEnabled: true,
+    isChildAccount,
     consentConfirmed: true,
     consentAt: now,
     createdBy: params.createdBy,
@@ -287,6 +356,12 @@ function migrateIdentityRecords(
   for (const sub of db.submissions ?? []) {
     if (sub.learnerEmail === oldIdent) {
       sub.learnerEmail = newIdent;
+    }
+  }
+
+  for (const attempt of db.quizAttempts ?? []) {
+    if (attempt.learnerEmail === oldIdent) {
+      attempt.learnerEmail = newIdent;
     }
   }
 

@@ -6,7 +6,7 @@ import {
   getUnlockedOfflineKey,
   isEncryptedEnvelope,
 } from "./offlineAuth.ts";
-import type { CourseTranslation } from "./types";
+import type { CourseTranslation, Quiz } from "./types";
 
 export interface OfflineCourseItem {
   id: string;
@@ -29,6 +29,9 @@ export interface OfflineCoursePackage {
   exportedAt: string;
   universityId: string;
   universityName: string;
+  universityLogoUrl?: string;
+  universityBrandPrimary?: string;
+  universityBrandAccent?: string;
   universityStartsAt?: string;
   universityEndsAt?: string;
   ownerName: string;
@@ -40,6 +43,7 @@ export interface OfflineCoursePackage {
   endsAt?: string;
   preferredLanguage?: string;
   translations?: Record<string, CourseTranslation>;
+  quizzes?: Quiz[];
   omittedFiles?: Array<{ fileName: string; reason: string }>;
   items: OfflineCourseItem[];
 }

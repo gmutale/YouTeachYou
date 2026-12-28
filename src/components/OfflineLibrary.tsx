@@ -40,8 +40,13 @@ import {
   type ForgottenPinResetPlanOk,
   prepareForgottenOfflinePinReset,
 } from "@/lib/offlineRecovery";
+import {
+  hasUniversityBranding,
+  universityBrandStyle,
+} from "@/lib/branding";
 import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { QuizPanel } from "./QuizPanel";
 import { ScheduleBadge } from "./ScheduleControls";
 
 interface OnlineProfile {
@@ -944,8 +949,20 @@ export function OfflineLibrary() {
             });
             const courseStatus = evaluateSchedule(courseEffective);
 
+            const brandInput = {
+              brandPrimary: pkg.universityBrandPrimary,
+              brandAccent: pkg.universityBrandAccent,
+              logoUrl: pkg.universityLogoUrl,
+            };
+            const branded = hasUniversityBranding(brandInput);
+            const brandStyle = universityBrandStyle(brandInput);
+
             return (
-              <section key={pkg.courseId} className="panel space-y-4">
+              <section
+                key={pkg.courseId}
+                className={branded ? "panel uni-branded space-y-4" : "panel space-y-4"}
+                style={brandStyle}
+              >
                 <div className="row between flow">
                   <div>
                     <div className="kicker">
@@ -1091,12 +1108,33 @@ export function OfflineLibrary() {
                                     onNotice={setNotice}
                                   />
                                 )}
+                                <QuizPanel
+                                  universityId={pkg.universityId}
+                                  courseId={pkg.courseId}
+                                  itemId={item.id}
+                                  ownerEmail={unlocked.email}
+                                  offlineKey={unlockedKey}
+                                  offlineQuizzes={pkg.quizzes ?? []}
+                                  isEditor={false}
+                                  translation={tr}
+                                  onNotice={setNotice}
+                                />
                               </>
                             )}
                           </article>
                         );
                       })}
                     </div>
+                    <QuizPanel
+                      universityId={pkg.universityId}
+                      courseId={pkg.courseId}
+                      ownerEmail={unlocked.email}
+                      offlineKey={unlockedKey}
+                      offlineQuizzes={pkg.quizzes ?? []}
+                      isEditor={false}
+                      translation={tr}
+                      onNotice={setNotice}
+                    />
                   </>
                 )}
               </section>

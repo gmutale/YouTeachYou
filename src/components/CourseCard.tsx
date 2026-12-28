@@ -36,6 +36,7 @@ import { effectiveScheduleWindow, type ScheduleWindow } from "@/lib/schedule";
 import type { CuratedItem } from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { QuizPanel } from "./QuizPanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { ShareLink } from "./ShareLink";
 import { CourseCover } from "./CourseCover";
@@ -920,9 +921,30 @@ export function CourseCard({
                   onNotice={onNotice}
                 />
               )}
+              {(c.study || uni.editor) && !item.locked && (
+                <QuizPanel
+                  universityId={uni.id}
+                  courseId={c.id}
+                  itemId={item.id}
+                  ownerEmail={ownerEmail}
+                  isEditor={uni.editor}
+                  translation={activeTranslation}
+                  onNotice={onNotice}
+                />
+              )}
             </article>
           );
         })}
+        {(c.study || uni.editor) && !c.locked && (
+          <QuizPanel
+            universityId={uni.id}
+            courseId={c.id}
+            ownerEmail={ownerEmail}
+            isEditor={uni.editor}
+            translation={activeTranslation}
+            onNotice={onNotice}
+          />
+        )}
         {c.contribute && (
           <details className="editor">
             <summary>
@@ -937,7 +959,9 @@ export function CourseCard({
             />
           </details>
         )}
-        {uni.editor && <TranslationEditor course={c} save={save} />}
+        {uni.editor && (
+          <TranslationEditor universityId={uni.id} course={c} save={save} />
+        )}
       </div>
     </details>
   );

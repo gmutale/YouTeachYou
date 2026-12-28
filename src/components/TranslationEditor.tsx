@@ -1,14 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Languages } from "lucide-react";
+import type { CourseTranslation, Quiz } from "@/lib/types";
 import type { CourseView } from "@/lib/universities";
 import type { Save } from "./UniversityBuilder";
 
 export function TranslationEditor({
+  universityId,
   course,
   save,
 }: {
+  universityId: string;
   course: CourseView;
   save: Save;
 }) {
@@ -17,16 +20,47 @@ export function TranslationEditor({
   const current = course.translations?.[lang];
   const [title, setTitle] = useState(current?.title ?? "");
   const [description, setDescription] = useState(current?.description ?? "");
+  const [certificateSummary, setCertificateSummary] = useState(
+    current?.certificateSummary ?? "",
+  );
   const [itemEdits, setItemEdits] = useState<
     Record<string, { title: string; notes: string }>
   >({});
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [quizEdits, setQuizEdits] = useState<
+    Record<
+      string,
+      {
+        title?: string;
+        instructions?: string;
+        questions?: Record<string, { prompt?: string; explanation?: string }>;
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    let active = true;
+    fetch(
+      `/api/quizzes?universityId=${encodeURIComponent(universityId)}&courseId=${encodeURIComponent(course.id)}`,
+    )
+      .then((r) => (r.ok ? (r.json() as Promise<{ quizzes: Quiz[] }>) : null))
+      .then((data) => {
+        if (active && data?.quizzes) setQuizzes(data.quizzes);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [universityId, course.id]);
 
   function selectLang(nextLang: string) {
     setLang(nextLang);
     const tr = course.translations?.[nextLang];
     setTitle(tr?.title ?? "");
     setDescription(tr?.description ?? "");
+    setCertificateSummary(tr?.certificateSummary ?? "");
     setItemEdits({});
+    setQuizEdits({});
   }
 
   return (
@@ -49,6 +83,44 @@ export function TranslationEditor({
               items[item.id] = { title: t, notes: n };
             }
           }
+          const translatedQuizzes: NonNullable<CourseTranslation["quizzes"]> = {};
+          for (const quiz of quizzes) {
+            const existingQuiz = course.translations?.[lang]?.quizzes?.[quiz.id];
+            const editedQuiz = quizEdits[quiz.id];
+            const qt =
+              editedQuiz?.title !== undefined
+                ? editedQuiz.title
+                : (existingQuiz?.title ?? "");
+            const qi =
+              editedQuiz?.instructions !== undefined
+                ? editedQuiz.instructions
+                : (existingQuiz?.instructions ?? "");
+            const qMap: Record<string, { prompt?: string; explanation?: string }> =
+              {};
+            for (const q of quiz.questions) {
+              const exQ = existingQuiz?.questions?.[q.id];
+              const edQ = editedQuiz?.questions?.[q.id];
+              const p =
+                edQ?.prompt !== undefined ? edQ.prompt : (exQ?.prompt ?? "");
+              const ex =
+                edQ?.explanation !== undefined
+                  ? edQ.explanation
+                  : (exQ?.explanation ?? "");
+              if (p.trim() || ex.trim()) {
+                qMap[q.id] = {
+                  ...(p.trim() ? { prompt: p } : {}),
+                  ...(ex.trim() ? { explanation: ex } : {}),
+                };
+              }
+            }
+            if (qt.trim() || qi.trim() || Object.keys(qMap).length > 0) {
+              translatedQuizzes[quiz.id] = {
+                ...(qt.trim() ? { title: qt } : {}),
+                ...(qi.trim() ? { instructions: qi } : {}),
+                ...(Object.keys(qMap).length > 0 ? { questions: qMap } : {}),
+              };
+            }
+          }
           void save(
             {
               action: "setTranslation",
@@ -56,7 +128,9 @@ export function TranslationEditor({
               language: lang,
               courseTitle: title,
               description,
+              certificateSummary,
               items,
+              quizzes: translatedQuizzes,
             },
             e.currentTarget,
           );
@@ -102,6 +176,15 @@ export function TranslationEditor({
             placeholder={course.description || ""}
           />
         </label>
+        <label>
+          Translated certificate summary template (optional)
+          <textarea
+            rows={2}
+            value={certificateSummary}
+            onChange={(e) => setCertificateSummary(e.target.value)}
+            placeholder="Short summary of what a learner built or did in this course..."
+          />
+        </label>
         {course.items.map((item) => {
           const existing = course.translations?.[lang]?.items?.[item.id];
           const val = itemEdits[item.id] ?? {
@@ -134,6 +217,75 @@ export function TranslationEditor({
                   placeholder={`Translated notes for "${item.title}"`}
                 />
               )}
+            </div>
+          );
+        })}
+        {quizzes.map((quiz) => {
+          const exQuiz = course.translations?.[lang]?.quizzes?.[quiz.id];
+          const edQuiz = quizEdits[quiz.id] ?? {};
+          return (
+            <div key={quiz.id} className="panel space-y-2 text-xs">
+              <div className="kicker">Quiz: {quiz.title}</div>
+              <input
+                value={edQuiz.title ?? exQuiz?.title ?? ""}
+                onChange={(e) =>
+                  setQuizEdits((prev) => ({
+                    ...prev,
+                    [quiz.id]: { ...prev[quiz.id], title: e.target.value },
+                  }))
+                }
+                placeholder={`Translated quiz title for "${quiz.title}"`}
+              />
+              {quiz.questions.map((q) => {
+                const exQ = exQuiz?.questions?.[q.id];
+                const edQ = edQuiz.questions?.[q.id];
+                return (
+                  <div key={q.id} className="space-y-1 border-t pt-1.5">
+                    <div className="opacity-75">Question: {q.prompt}</div>
+                    <input
+                      value={edQ?.prompt ?? exQ?.prompt ?? ""}
+                      onChange={(e) =>
+                        setQuizEdits((prev) => ({
+                          ...prev,
+                          [quiz.id]: {
+                            ...prev[quiz.id],
+                            questions: {
+                              ...(prev[quiz.id]?.questions ?? {}),
+                              [q.id]: {
+                                ...(prev[quiz.id]?.questions?.[q.id] ?? {}),
+                                prompt: e.target.value,
+                              },
+                            },
+                          },
+                        }))
+                      }
+                      placeholder="Translated question prompt"
+                    />
+                    {q.explanation && (
+                      <textarea
+                        rows={2}
+                        value={edQ?.explanation ?? exQ?.explanation ?? ""}
+                        onChange={(e) =>
+                          setQuizEdits((prev) => ({
+                            ...prev,
+                            [quiz.id]: {
+                              ...prev[quiz.id],
+                              questions: {
+                                ...(prev[quiz.id]?.questions ?? {}),
+                                [q.id]: {
+                                  ...(prev[quiz.id]?.questions?.[q.id] ?? {}),
+                                  explanation: e.target.value,
+                                },
+                              },
+                            },
+                          }))
+                        }
+                        placeholder="Translated worked explanation"
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           );
         })}

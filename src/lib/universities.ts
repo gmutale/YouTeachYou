@@ -147,6 +147,10 @@ function sanitizeTranslationsForItems(
       title: tr.title,
       description: tr.description,
       items,
+      ...(tr.quizzes ? { quizzes: tr.quizzes } : {}),
+      ...(tr.certificateSummary
+        ? { certificateSummary: tr.certificateSummary }
+        : {}),
     };
   }
   return result;
@@ -761,10 +765,65 @@ export function changeUniversity(
           }
         }
       }
+      const translatedQuizzes: NonNullable<CourseTranslation["quizzes"]> = {};
+      if (body.quizzes && typeof body.quizzes === "object") {
+        for (const [quizId, qVal] of Object.entries(
+          body.quizzes as Record<string, unknown>,
+        )) {
+          if (!qVal || typeof qVal !== "object") continue;
+          const qObj = qVal as Record<string, unknown>;
+          const qTitle = text(qObj.title, 200) || undefined;
+          const qInstructions = text(qObj.instructions, 2000) || undefined;
+          const qQuestions: Record<
+            string,
+            { prompt?: string; options?: string[]; explanation?: string }
+          > = {};
+          if (qObj.questions && typeof qObj.questions === "object") {
+            for (const [questionId, qqVal] of Object.entries(
+              qObj.questions as Record<string, unknown>,
+            )) {
+              if (!qqVal || typeof qqVal !== "object") continue;
+              const qqObj = qqVal as Record<string, unknown>;
+              const qPrompt = text(qqObj.prompt, 2000) || undefined;
+              const qExpl = text(qqObj.explanation, 4000) || undefined;
+              const qOpts = Array.isArray(qqObj.options)
+                ? qqObj.options
+                    .map((o) => text(o, 400))
+                    .filter((o) => o.length > 0)
+                : undefined;
+              if (qPrompt || qExpl || (qOpts && qOpts.length > 0)) {
+                qQuestions[questionId] = {
+                  ...(qPrompt ? { prompt: qPrompt } : {}),
+                  ...(qOpts && qOpts.length > 0 ? { options: qOpts } : {}),
+                  ...(qExpl ? { explanation: qExpl } : {}),
+                };
+              }
+            }
+          }
+          if (qTitle || qInstructions || Object.keys(qQuestions).length > 0) {
+            translatedQuizzes[quizId] = {
+              ...(qTitle ? { title: qTitle } : {}),
+              ...(qInstructions ? { instructions: qInstructions } : {}),
+              ...(Object.keys(qQuestions).length > 0
+                ? { questions: qQuestions }
+                : {}),
+            };
+          }
+        }
+      }
+      const existingLang = course.translations[lang];
       course.translations[lang] = {
         title: text(body.courseTitle, 200) || undefined,
         description: text(body.description, 2000) || undefined,
         items: translatedItems,
+        quizzes:
+          body.quizzes !== undefined
+            ? translatedQuizzes
+            : existingLang?.quizzes,
+        certificateSummary:
+          body.certificateSummary !== undefined
+            ? text(body.certificateSummary, 1000) || undefined
+            : existingLang?.certificateSummary,
       };
       return;
     }
