@@ -11,7 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { createCircleTranslator } from "@/lib/circleI18n";
-import type { UniversityCircleOversightItem } from "@/lib/studyCircles";
+import type { UniversityCircleOversightItem } from "@/lib/studyCirclesShared";
 
 export function UniversityCirclesOversight({
   universityId,

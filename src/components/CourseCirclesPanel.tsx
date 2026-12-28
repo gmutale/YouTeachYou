@@ -20,7 +20,7 @@ import { createCircleTranslator } from "@/lib/circleI18n";
 import {
   formatMeetupInTimeZone,
   type StudyCircleSummaryView,
-} from "@/lib/studyCircles";
+} from "@/lib/studyCirclesShared";
 import type { StudyCircleJoinPolicy } from "@/lib/types";
 
 interface CourseCirclesPanelProps {

@@ -49,7 +49,7 @@ import {
   formatMeetupInTimeZone,
   getMeetupReminderStatus,
   type StudyCircleDetailView,
-} from "@/lib/studyCircles";
+} from "@/lib/studyCirclesShared";
 import type {
   OfflineStudyCircle,
   StudyCircleMeetupMode,

@@ -36,7 +36,7 @@ import {
   formatMeetupInTimeZone,
   getMeetupReminderStatus,
   type UpcomingMeetupReminder,
-} from "@/lib/studyCircles";
+} from "@/lib/studyCirclesShared";
 import type { OfflineStudyCircle } from "@/lib/types";
 import {
   changeOfflinePin,

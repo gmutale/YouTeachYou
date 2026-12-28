@@ -42,8 +42,9 @@ export async function loadOfflineCirclesWithReport(
   const unreadableKeys: string[] = [];
 
   for (const record of mine) {
+    const storageKey = record.storageKey;
     if (!isEncryptedEnvelope(record)) {
-      unreadableKeys.push(record.storageKey);
+      unreadableKeys.push(storageKey);
       continue;
     }
     try {
@@ -53,7 +54,7 @@ export async function loadOfflineCirclesWithReport(
       );
       decrypted.push(circle);
     } catch {
-      unreadableKeys.push(record.storageKey);
+      unreadableKeys.push(storageKey);
     }
   }
 

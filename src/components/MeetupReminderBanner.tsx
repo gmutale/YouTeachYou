@@ -7,7 +7,7 @@ import { createCircleTranslator } from "@/lib/circleI18n";
 import {
   formatMeetupInTimeZone,
   type UpcomingMeetupReminder,
-} from "@/lib/studyCircles";
+} from "@/lib/studyCirclesShared";
 
 export function MeetupReminderBanner({
   reminders,
