@@ -503,6 +503,12 @@ function migrateIdentityRecords(
     db.accounts[newIdent] = { ...oldAcc, email: newIdent };
     delete db.accounts[oldIdent];
   }
+
+  if (db.portfolios?.[oldIdent]) {
+    const oldPortfolio = db.portfolios[oldIdent];
+    db.portfolios[newIdent] = { ...oldPortfolio, ownerEmail: newIdent };
+    delete db.portfolios[oldIdent];
+  }
 }
 
 export function requestEmailUpgrade(

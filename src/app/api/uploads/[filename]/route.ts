@@ -42,11 +42,18 @@ export async function GET(
 ) {
   const { filename } = await context.params;
   const safe = path.basename(decodeURIComponent(filename));
+  const portfolioToken =
+    new URL(req.url).searchParams.get("portfolio")?.trim() || undefined;
   const user = await getSessionUser();
   const db = readDb();
   const record = db.uploads?.[safe];
 
-  if (!record || !canAccessUpload(db, record, user.email, user.isAdmin)) {
+  if (
+    !record ||
+    !canAccessUpload(db, record, user.email, user.isAdmin, Date.now(), {
+      portfolioToken,
+    })
+  ) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -64,7 +71,10 @@ export async function GET(
     "Content-Disposition": `${disposition}; filename="${safe}"`,
     "X-Content-Type-Options": "nosniff",
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, max-age=300",
+    "Cache-Control":
+      portfolioToken || record.scope === "portfolio"
+        ? "private, no-store"
+        : "private, max-age=300",
   };
 
   const range = parseRangeHeader(req.headers.get("range"), totalSize);

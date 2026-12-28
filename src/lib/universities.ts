@@ -17,6 +17,7 @@ import type {
   CourseTranslationItem,
   CuratedItem,
   Offer,
+  StudentDisplayNameRule,
   TeachBackTaskConfig,
   TeacherAudioRecording,
   University,
@@ -298,6 +299,8 @@ export function universityView(
     clonedFrom: uni.clonedFrom,
     minPinLength: uni.minPinLength ?? 6,
     studyCircleMaxMembers: uni.studyCircleMaxMembers ?? 8,
+    allowStudentPublicPortfolios: Boolean(uni.allowStudentPublicPortfolios),
+    studentDisplayNameRule: uni.studentDisplayNameRule ?? "learner-choice",
     defaultLowDataMode: Boolean(uni.defaultLowDataMode),
     logoUrl: uni.logoUrl,
     brandPrimary: uni.brandPrimary,
@@ -365,6 +368,8 @@ const collaboration = (v: unknown) =>
   option<CollabMode>(v, ["solo", "invite", "open"]);
 const clonePolicyOption = (v: unknown) =>
   option<ClonePolicy>(v, ["none", "selected", "everyone"]);
+const studentDisplayNameRuleOption = (v: unknown) =>
+  option<StudentDisplayNameRule>(v, ["learner-choice", "university-managed"]);
 
 function hexColor(value: unknown): string | undefined {
   const s = text(value, 20);
@@ -700,6 +705,17 @@ export function changeUniversity(
         const enabled =
           v === true || v === "true" || v === "light" || v === "on" || v === "1";
         uni.defaultLowDataMode = enabled ? true : undefined;
+      }
+      if (body.allowStudentPublicPortfolios !== undefined) {
+        const v = body.allowStudentPublicPortfolios;
+        const enabled =
+          v === true || v === "true" || v === "on" || v === "1";
+        uni.allowStudentPublicPortfolios = enabled ? true : undefined;
+      }
+      if (body.studentDisplayNameRule !== undefined) {
+        uni.studentDisplayNameRule = studentDisplayNameRuleOption(
+          body.studentDisplayNameRule,
+        );
       }
       if (body.logoUrl !== undefined) {
         const logo = text(body.logoUrl, 500);

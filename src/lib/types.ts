@@ -6,7 +6,14 @@ export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PublisherPlan = "monthly" | "annual" | "ngo-free";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
-export type UploadScope = "course" | "submission" | "ngo" | "logo" | "teachback";
+export type UploadScope =
+  | "course"
+  | "submission"
+  | "ngo"
+  | "logo"
+  | "teachback"
+  | "portfolio";
+export type StudentDisplayNameRule = "learner-choice" | "university-managed";
 export type DataModePreference = "auto" | "light" | "full";
 export type MediaVariantKind =
   | "original"
@@ -422,6 +429,8 @@ export interface University {
   minPinLength?: number;
   studyCircleMaxMembers?: number; // Default 8, configurable per university (2–100)
   defaultStudentsAreChildren?: boolean; // Defaults to true for university-made student accounts
+  allowStudentPublicPortfolios?: boolean; // Defaults to false; turning off hides every student public portfolio at once
+  studentDisplayNameRule?: StudentDisplayNameRule; // Defaults to "learner-choice"
   defaultLowDataMode?: boolean;
   logoUrl?: string;
   brandPrimary?: string;
@@ -742,6 +751,86 @@ export interface Certificate {
   withdrawnBy?: string;
 }
 
+export type PortfolioItemKind =
+  | "submission"
+  | "project"
+  | "teachback"
+  | "certificate";
+
+export interface PortfolioItem {
+  id: string;
+  kind: PortfolioItemKind;
+  sourceId?: string;
+  universityId?: string;
+  courseId?: string;
+  itemId?: string;
+  title: string;
+  note?: string;
+  projectSummary?: string;
+  externalUrl?: string;
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
+  isPublic: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Portfolio {
+  ownerEmail: string;
+  displayName?: string;
+  bio?: string;
+  isPublic: boolean;
+  shareInUniversity: boolean;
+  shareToken?: string;
+  allowSearchIndexing: boolean;
+  items: PortfolioItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfflinePortfolioItem {
+  id: string;
+  kind: PortfolioItemKind;
+  title: string;
+  note?: string;
+  isPublic: boolean;
+  order: number;
+  createdAt: string;
+  courseTitle?: string;
+  universityName?: string;
+  itemTitle?: string;
+  projectSummary?: string;
+  externalUrl?: string;
+  answerText?: string;
+  teachBackTitle?: string;
+  teachBackBody?: string;
+  teachBackTranscript?: string;
+  photoCount?: number;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  certificateId?: string;
+  completionDate?: string;
+  certificateSummary?: string;
+  certificateWithdrawn?: boolean;
+  verifyPath?: string;
+}
+
+export interface OfflinePortfolioSnapshot {
+  displayName: string;
+  bio?: string;
+  language?: string;
+  isPublic: boolean;
+  effectivelyPublic: boolean;
+  shareInUniversity: boolean;
+  sharePath?: string;
+  items: OfflinePortfolioItem[];
+  savedAt: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -759,6 +848,7 @@ export interface Database {
   studyCirclePosts: StudyCirclePost[];
   teachBacks: TeachBack[];
   teachBackComments: TeachBackComment[];
+  portfolios: Record<string, Portfolio>;
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
 }

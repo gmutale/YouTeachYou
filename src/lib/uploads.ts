@@ -1,3 +1,4 @@
+import { canAccessUploadViaPortfolio } from "./portfolioAccess.ts";
 import {
   effectiveScheduleWindow,
   evaluateSchedule,
@@ -194,6 +195,10 @@ export function validateUploadRequest(
 
   if (rawScope === "ngo") {
     return { ok: true, scope: "ngo" };
+  }
+
+  if (rawScope === "portfolio") {
+    return { ok: true, scope: "portfolio" };
   }
 
   if (rawScope === "logo") {
@@ -578,6 +583,34 @@ export function validateTeachBackAudioUrl(
   return { ok: true, record };
 }
 
+export function validatePortfolioFileUrl(
+  db: Database,
+  ownerEmail: string,
+  fileUrl: string | undefined,
+): { ok: true; record: UploadRecord } | { ok: false; status: number; error: string } {
+  const filename = extractUploadFilename(fileUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Portfolio files must be uploaded directly to You Teach You.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "portfolio" ||
+    record.ownerEmail.toLowerCase() !== ownerEmail.toLowerCase()
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      error: "File must be a portfolio upload belonging to your account.",
+    };
+  }
+  return { ok: true, record };
+}
+
 export function validateUniversityLogoUrl(
   db: Database,
   universityId: string,
@@ -613,11 +646,16 @@ export function canAccessUpload(
   viewerEmail: string,
   viewerIsAdmin = false,
   now: Date | number = Date.now(),
+  options?: { portfolioToken?: string },
 ): boolean {
   if (!record) return false;
   const email = viewerEmail.trim().toLowerCase();
   if (viewerIsAdmin) return true;
   if (email && record.ownerEmail.toLowerCase() === email) return true;
+
+  if (record.scope === "portfolio") {
+    return canAccessUploadViaPortfolio(db, record, email, options);
+  }
 
   if (record.scope === "logo") {
     if (!record.universityId) return false;
@@ -657,9 +695,20 @@ export function canAccessUpload(
       const audioFn = extractUploadFilename(tb.audio?.fileUrl);
       return Boolean(audioFn && targetNames.has(audioFn));
     });
-    return matchingTeachBacks.some((tb) =>
-      canViewTeachBack(db, tb, email, viewerIsAdmin, now),
-    );
+    if (
+      matchingTeachBacks.some((tb) =>
+        canViewTeachBack(db, tb, email, viewerIsAdmin, now),
+      )
+    ) {
+      return true;
+    }
+    return canAccessUploadViaPortfolio(db, record, email, options);
+  }
+
+  if (record.scope === "submission") {
+    if (canAccessUploadViaPortfolio(db, record, email, options)) {
+      return true;
+    }
   }
 
   if (!email) return false;

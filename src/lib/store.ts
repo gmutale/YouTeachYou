@@ -26,6 +26,7 @@ function cloneInitial(): Database {
       studyCirclePosts: [],
       teachBacks: [],
       teachBackComments: [],
+      portfolios: {},
       uploads: {},
       emailUpgrades: {},
     };
@@ -53,6 +54,7 @@ export function readDb(): Database {
   parsed.studyCirclePosts ??= [];
   parsed.teachBacks ??= [];
   parsed.teachBackComments ??= [];
+  parsed.portfolios ??= {};
   parsed.uploads ??= {};
   parsed.emailUpgrades ??= {};
   return parsed;
