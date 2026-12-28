@@ -329,6 +329,9 @@ export async function registerOfflineAccount(params: {
   const orphanTeachBacks = (
     await idbGetAll<StoredEncryptedCourse>("teachbacks")
   ).filter((t) => t.ownerEmail?.toLowerCase() === email);
+  const orphanPortfolios = (
+    await idbGetAll<StoredEncryptedCourse>("portfolios")
+  ).filter((p) => p.ownerEmail?.toLowerCase() === email);
   const orphanQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
@@ -343,6 +346,9 @@ export async function registerOfflineAccount(params: {
   }
   for (const t of orphanTeachBacks) {
     await idbDelete("teachbacks", t.storageKey);
+  }
+  for (const p of orphanPortfolios) {
+    await idbDelete("portfolios", p.storageKey);
   }
   for (const q of orphanQueue) {
     await idbDelete("queue", q.localId);
@@ -579,6 +585,31 @@ export async function changeOfflinePin(params: {
     }
   }
 
+  const allPortfolios = await idbGetAll<StoredEncryptedCourse>("portfolios");
+  const myPortfolios = allPortfolios.filter(
+    (p) => p.ownerEmail?.toLowerCase() === email,
+  );
+  const nextPortfolios: StoredEncryptedCourse[] = [];
+  const unreadablePortfolioKeys: string[] = [];
+
+  for (const record of myPortfolios) {
+    if (!isEncryptedEnvelope(record)) {
+      unreadablePortfolioKeys.push(record.storageKey);
+      continue;
+    }
+    try {
+      const payload = await decryptJsonPayload<unknown>(oldKey, record);
+      const envelope = await encryptJsonPayload(newKey, payload);
+      nextPortfolios.push({
+        storageKey: record.storageKey,
+        ownerEmail: email,
+        ...envelope,
+      });
+    } catch {
+      unreadablePortfolioKeys.push(record.storageKey);
+    }
+  }
+
   for (const c of nextCourses) {
     await idbPut("courses", c);
   }
@@ -602,6 +633,12 @@ export async function changeOfflinePin(params: {
   }
   for (const badKey of unreadableTeachBackKeys) {
     await idbDelete("teachbacks", badKey);
+  }
+  for (const p of nextPortfolios) {
+    await idbPut("portfolios", p);
+  }
+  for (const badKey of unreadablePortfolioKeys) {
+    await idbDelete("portfolios", badKey);
   }
   for (const q of nextQueue) {
     await idbPut("queue", q);
@@ -685,6 +722,9 @@ export async function resetOfflineAccountPin(params: {
   const myTeachBacks = (
     await idbGetAll<StoredEncryptedCourse>("teachbacks")
   ).filter((t) => t.ownerEmail?.toLowerCase() === email);
+  const myPortfolios = (
+    await idbGetAll<StoredEncryptedCourse>("portfolios")
+  ).filter((p) => p.ownerEmail?.toLowerCase() === email);
   const myQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
@@ -700,6 +740,9 @@ export async function resetOfflineAccountPin(params: {
   }
   for (const t of myTeachBacks) {
     await idbDelete("teachbacks", t.storageKey);
+  }
+  for (const p of myPortfolios) {
+    await idbDelete("portfolios", p.storageKey);
   }
   for (const q of myQueue) {
     await idbDelete("queue", q.localId);
@@ -820,6 +863,24 @@ export async function removeUnreadableOfflineRecords(
     }
     if (!ok) {
       await idbDelete("teachbacks", record.storageKey);
+    }
+  }
+
+  const portfolios = (
+    await idbGetAll<StoredEncryptedCourse>("portfolios")
+  ).filter((p) => p.ownerEmail?.toLowerCase() === email);
+  for (const record of portfolios) {
+    let ok = false;
+    if (isEncryptedEnvelope(record)) {
+      try {
+        await decryptJsonPayload<unknown>(activeKey, record);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      await idbDelete("portfolios", record.storageKey);
     }
   }
 
@@ -1040,6 +1101,29 @@ export async function migrateOfflineIdentity(
       });
       if (oldKey !== nextKey) {
         await idbDelete("teachbacks", oldKey);
+      }
+    }
+  }
+
+  const portfolios = await idbGetAll<{
+    storageKey: string;
+    ownerEmail?: string;
+    [k: string]: unknown;
+  }>("portfolios");
+  for (const p of portfolios) {
+    if (p.ownerEmail?.toLowerCase() === oldEmail) {
+      const oldKey = p.storageKey;
+      const suffix = oldKey.startsWith(`${oldEmail}::`)
+        ? oldKey.slice(oldEmail.length + 2)
+        : oldKey;
+      const nextKey = `${newEmail}::${suffix}`;
+      await idbPut("portfolios", {
+        ...p,
+        ownerEmail: newEmail,
+        storageKey: nextKey,
+      });
+      if (oldKey !== nextKey) {
+        await idbDelete("portfolios", oldKey);
       }
     }
   }

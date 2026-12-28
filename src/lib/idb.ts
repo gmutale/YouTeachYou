@@ -1,11 +1,12 @@
 const DB_NAME = "yty_offline_db";
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 export type OfflineStoreName =
   | "courses"
   | "circles"
   | "paths"
   | "teachbacks"
+  | "portfolios"
   | "queue"
   | "prefs"
   | "accounts";
@@ -18,6 +19,7 @@ const KEY_PATHS: Record<OfflineStoreName, string> = {
   circles: "storageKey",
   paths: "storageKey",
   teachbacks: "storageKey",
+  portfolios: "storageKey",
   queue: "localId",
   prefs: "key",
   accounts: "email",
@@ -33,6 +35,7 @@ export function useMemoryIdbForTest(enable = true): void {
     circles: new Map(),
     paths: new Map(),
     teachbacks: new Map(),
+    portfolios: new Map(),
     queue: new Map(),
     prefs: new Map(),
     accounts: new Map(),
@@ -55,6 +58,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains("teachbacks")) {
         db.createObjectStore("teachbacks", { keyPath: "storageKey" });
+      }
+      if (!db.objectStoreNames.contains("portfolios")) {
+        db.createObjectStore("portfolios", { keyPath: "storageKey" });
       }
       if (!db.objectStoreNames.contains("queue")) {
         db.createObjectStore("queue", { keyPath: "localId" });
