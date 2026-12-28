@@ -49,12 +49,32 @@ export interface EncryptedCourseRecord extends EncryptedEnvelope {
   ownerEmail: string;
 }
 
+export interface OfflineCoursesLoadResult {
+  courses: OfflineCoursePackage[];
+  unreadableCount: number;
+  unreadableKeys: string[];
+}
+
 export function courseStorageKey(
   ownerEmail: string,
   universityId: string,
   courseId: string,
 ) {
   return `${ownerEmail.toLowerCase()}::${universityId}::${courseId}`;
+}
+
+export function parseCourseStorageKey(storageKey: string): {
+  ownerEmail?: string;
+  universityId?: string;
+  courseId?: string;
+} {
+  const parts = storageKey.split("::");
+  if (parts.length < 3) return {};
+  return {
+    ownerEmail: parts[0] || undefined,
+    universityId: parts[1] || undefined,
+    courseId: parts.slice(2).join("::") || undefined,
+  };
 }
 
 export function estimatePackageBytes(pkg: OfflineCoursePackage): number {
@@ -71,21 +91,30 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export async function loadOfflineCourses(
+export async function loadOfflineCoursesWithReport(
   ownerEmail: string,
   key?: CryptoKey,
-): Promise<OfflineCoursePackage[]> {
-  if (!ownerEmail) return [];
+): Promise<OfflineCoursesLoadResult> {
+  if (!ownerEmail) {
+    return { courses: [], unreadableCount: 0, unreadableKeys: [] };
+  }
   const norm = ownerEmail.toLowerCase();
   const activeKey = key ?? getUnlockedOfflineKey(norm);
-  if (!activeKey) return [];
+  if (!activeKey) {
+    return { courses: [], unreadableCount: 0, unreadableKeys: [] };
+  }
 
   const all = await idbGetAll<EncryptedCourseRecord>("courses");
   const mine = all.filter((c) => c.ownerEmail?.toLowerCase() === norm);
   const decrypted: OfflineCoursePackage[] = [];
+  const unreadableKeys: string[] = [];
 
   for (const record of mine) {
-    if (!isEncryptedEnvelope(record)) continue;
+    const storageKey = record.storageKey;
+    if (!isEncryptedEnvelope(record)) {
+      unreadableKeys.push(storageKey);
+      continue;
+    }
     try {
       const pkg = await decryptJsonPayload<OfflineCoursePackage>(
         activeKey,
@@ -94,14 +123,27 @@ export async function loadOfflineCourses(
       decrypted.push({
         ...pkg,
         ownerEmail: norm,
-        storageKey: record.storageKey,
+        storageKey,
       });
     } catch {
-      // Wrong key or tampered ciphertext — never expose unreadable data
+      // Wrong key or tampered ciphertext — count and report instead of skipping silently
+      unreadableKeys.push(storageKey);
     }
   }
 
-  return decrypted.sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
+  return {
+    courses: decrypted.sort((a, b) => b.exportedAt.localeCompare(a.exportedAt)),
+    unreadableCount: unreadableKeys.length,
+    unreadableKeys,
+  };
+}
+
+export async function loadOfflineCourses(
+  ownerEmail: string,
+  key?: CryptoKey,
+): Promise<OfflineCoursePackage[]> {
+  const result = await loadOfflineCoursesWithReport(ownerEmail, key);
+  return result.courses;
 }
 
 export async function saveOfflineCourse(

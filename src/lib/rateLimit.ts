@@ -2,12 +2,36 @@ import net from "node:net";
 
 const attempts = new Map<string, number[]>();
 
-type HeaderSource =
+export type HeaderSource =
   | Headers
   | { get?: (name: string) => string | null | undefined }
   | Record<string, string | string[] | undefined>
   | null
   | undefined;
+
+export const DEFAULT_SIGNIN_RATE_LIMIT_MAX = 60;
+export const DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
+
+export function getSignInRateLimitConfig(
+  env: Record<string, string | undefined> = process.env,
+): { maxAttempts: number; windowMs: number } {
+  const parsedMax = Number.parseInt(env.YTY_SIGNIN_RATE_LIMIT_MAX ?? "", 10);
+  const maxAttempts =
+    Number.isFinite(parsedMax) && parsedMax > 0
+      ? parsedMax
+      : DEFAULT_SIGNIN_RATE_LIMIT_MAX;
+
+  const parsedWindowSec = Number.parseInt(
+    env.YTY_SIGNIN_RATE_LIMIT_WINDOW_SECONDS ?? "",
+    10,
+  );
+  const windowMs =
+    Number.isFinite(parsedWindowSec) && parsedWindowSec > 0
+      ? parsedWindowSec * 1000
+      : DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS;
+
+  return { maxAttempts, windowMs };
+}
 
 function readHeader(headers: HeaderSource, name: string): string | null {
   if (!headers) return null;
@@ -82,20 +106,57 @@ export function getTrustedClientIp(
   return rightmostForwardedIp(headers) || "local";
 }
 
-export function checkRateLimit(
+/**
+ * Checks whether `key` is within its failed-attempt limit WITHOUT recording an
+ * attempt. Pair with `recordRateLimitFailure` on failed sign-ins so successful
+ * sign-ins from a shared connection never consume the per-address budget.
+ */
+export function isRateLimited(
   key: string,
-  maxAttempts = 15,
-  windowMs = 5 * 60 * 1000,
+  maxAttempts = getSignInRateLimitConfig().maxAttempts,
+  windowMs = getSignInRateLimitConfig().windowMs,
   nowMs = Date.now(),
-): { allowed: boolean } {
+): { allowed: boolean; remaining: number } {
   const cutoff = nowMs - windowMs;
   const recent = (attempts.get(key) ?? []).filter((t) => t > cutoff);
-  if (recent.length >= maxAttempts) {
+  if (recent.length > 0) {
     attempts.set(key, recent);
-    return { allowed: false };
+  } else {
+    attempts.delete(key);
   }
+  return {
+    allowed: recent.length < maxAttempts,
+    remaining: Math.max(0, maxAttempts - recent.length),
+  };
+}
+
+export function recordRateLimitFailure(
+  key: string,
+  maxAttempts = getSignInRateLimitConfig().maxAttempts,
+  windowMs = getSignInRateLimitConfig().windowMs,
+  nowMs = Date.now(),
+): { allowed: boolean; remaining: number } {
+  const cutoff = nowMs - windowMs;
+  const recent = (attempts.get(key) ?? []).filter((t) => t > cutoff);
   recent.push(nowMs);
   attempts.set(key, recent);
+  return {
+    allowed: recent.length < maxAttempts,
+    remaining: Math.max(0, maxAttempts - recent.length),
+  };
+}
+
+export function checkRateLimit(
+  key: string,
+  maxAttempts = getSignInRateLimitConfig().maxAttempts,
+  windowMs = getSignInRateLimitConfig().windowMs,
+  nowMs = Date.now(),
+): { allowed: boolean } {
+  const status = isRateLimited(key, maxAttempts, windowMs, nowMs);
+  if (!status.allowed) {
+    return { allowed: false };
+  }
+  recordRateLimitFailure(key, maxAttempts, windowMs, nowMs);
   return { allowed: true };
 }
 

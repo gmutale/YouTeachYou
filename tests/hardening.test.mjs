@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import {
   checkRateLimit,
   clearRateLimitsForTest,
+  DEFAULT_SIGNIN_RATE_LIMIT_MAX,
+  DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS,
+  getSignInRateLimitConfig,
   getTrustedClientIp,
 } from "../src/lib/rateLimit.ts";
 import { INITIAL_DB } from "../src/lib/seed.ts";
 import {
   authenticateStudent,
+  authorizeStudentSignIn,
   confirmEmailUpgrade,
   createStudentAccount,
   GENERIC_STUDENT_AUTH_ERROR,
@@ -307,4 +313,132 @@ test("university brand colour contrast check rejects low-contrast colours and ou
   assert.equal(uni.logoUrl, "/api/uploads/abc-logo.png");
   assert.equal(uni.brandPrimary, "#174B41");
   assert.equal(uni.brandAccent, "#8F2D19");
+});
+
+test("30 students signing in correctly from one address within 5 minutes all succeed while repeated wrong PINs are rate-limited", () => {
+  clearRateLimitsForTest();
+  const db = freshDb();
+  const uni = createUniversity("teacher@example.org", "Teacher", {
+    name: "Shared Class Uni",
+    visibility: "private",
+    collabMode: "solo",
+  });
+  db.universities.push(uni);
+
+  for (let i = 1; i <= 30; i++) {
+    createStudentAccount(db, {
+      universityId: uni.id,
+      displayName: `Student ${i}`,
+      pin: `pin-${String(i).padStart(4, "0")}`,
+      studentId: `STU-${1000 + i}`,
+      consentConfirmed: true,
+      createdBy: "teacher@example.org",
+    });
+  }
+
+  // Defaults are suited to shared connections and configurable via env vars
+  assert.equal(DEFAULT_SIGNIN_RATE_LIMIT_MAX >= 30, true);
+  assert.deepEqual(getSignInRateLimitConfig({}), {
+    maxAttempts: DEFAULT_SIGNIN_RATE_LIMIT_MAX,
+    windowMs: DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS,
+  });
+  assert.deepEqual(
+    getSignInRateLimitConfig({
+      YTY_SIGNIN_RATE_LIMIT_MAX: "10",
+      YTY_SIGNIN_RATE_LIMIT_WINDOW_SECONDS: "120",
+    }),
+    { maxAttempts: 10, windowMs: 120_000 },
+  );
+  // Invalid config falls back cleanly to defaults
+  assert.deepEqual(
+    getSignInRateLimitConfig({
+      YTY_SIGNIN_RATE_LIMIT_MAX: "0",
+      YTY_SIGNIN_RATE_LIMIT_WINDOW_SECONDS: "-5",
+    }),
+    {
+      maxAttempts: DEFAULT_SIGNIN_RATE_LIMIT_MAX,
+      windowMs: DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS,
+    },
+  );
+
+  const sharedHeaders = new Headers({
+    "x-forwarded-for": "198.51.100.50",
+  });
+  const now = 1_700_000_000_000;
+
+  // All 30 students signing in correctly from one shared IP within 5 minutes succeed
+  // (even when configured max failed attempts is lower than 30!)
+  for (let i = 1; i <= 30; i++) {
+    const res = authorizeStudentSignIn(db, {
+      studentId: `STU-${1000 + i}`,
+      pin: `pin-${String(i).padStart(4, "0")}`,
+      headers: sharedHeaders,
+      env: { YTY_SIGNIN_RATE_LIMIT_MAX: "10" },
+      nowMs: now + i * 1000,
+    });
+    assert.equal(res.ok, true);
+  }
+
+  // Repeated wrong PINs from that address consume the failure budget and slow down the address
+  const tightEnv = {
+    YTY_SIGNIN_RATE_LIMIT_MAX: "8",
+    YTY_SIGNIN_RATE_LIMIT_WINDOW_SECONDS: "300",
+  };
+  for (let i = 1; i <= 8; i++) {
+    const bad = authorizeStudentSignIn(db, {
+      studentId: `STU-${1000 + i}`,
+      pin: "wrong-pin-999",
+      headers: sharedHeaders,
+      env: tightEnv,
+      nowMs: now + 40_000 + i * 100,
+    });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) {
+      assert.equal(bad.error, GENERIC_STUDENT_AUTH_ERROR);
+      assert.notEqual(bad.rateLimited, true);
+    }
+  }
+
+  // Next attempt from that same IP is blocked by the per-address failure limit
+  const throttled = authorizeStudentSignIn(db, {
+    studentId: "STU-1020",
+    pin: "pin-0020",
+    headers: sharedHeaders,
+    env: tightEnv,
+    nowMs: now + 50_000,
+  });
+  assert.equal(throttled.ok, false);
+  if (!throttled.ok) {
+    assert.equal(throttled.rateLimited, true);
+    assert.equal(throttled.error, GENERIC_STUDENT_AUTH_ERROR);
+  }
+
+  // A different IP is unaffected
+  const otherIp = authorizeStudentSignIn(db, {
+    studentId: "STU-1020",
+    pin: "pin-0020",
+    headers: new Headers({ "x-forwarded-for": "203.0.113.99" }),
+    env: tightEnv,
+    nowMs: now + 50_000,
+  });
+  assert.equal(otherIp.ok, true);
+
+  // Once the rate-limit window expires, the original IP recovers cleanly
+  const afterWindow = authorizeStudentSignIn(db, {
+    studentId: "STU-1020",
+    pin: "pin-0020",
+    headers: sharedHeaders,
+    env: tightEnv,
+    nowMs: now + 40_000 + 301_000,
+  });
+  assert.equal(afterWindow.ok, true);
+
+  // README documents Cloudflare proxy requirement and origin lockdown
+  const readme = fs.readFileSync(
+    path.join(process.cwd(), "README.md"),
+    "utf8",
+  );
+  assert.ok(readme.includes("YTY_TRUSTED_PROXY=cloudflare"));
+  assert.match(readme, /behind Cloudflare must set `YTY_TRUSTED_PROXY=cloudflare`/i);
+  assert.ok(readme.includes("YTY_SIGNIN_RATE_LIMIT_MAX"));
 });

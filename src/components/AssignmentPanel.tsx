@@ -12,7 +12,7 @@ import {
 import {
   enqueueSubmission,
   flushSubmissionQueue,
-  loadSubmissionQueue,
+  loadSubmissionQueueWithReport,
   MAX_OFFLINE_ATTACHMENT_BYTES,
   type QueuedSubmission,
 } from "@/lib/offlineQueue";
@@ -49,15 +49,24 @@ export function AssignmentPanel({
 
   const refresh = useCallback(async () => {
     const activeKey = offlineKey ?? getUnlockedOfflineKey(ownerEmail);
-    const q = activeKey
-      ? (await loadSubmissionQueue(ownerEmail, activeKey)).filter(
+    if (activeKey) {
+      const report = await loadSubmissionQueueWithReport(ownerEmail, activeKey);
+      setQueued(
+        report.submissions.filter(
           (item) =>
             item.universityId === universityId &&
             item.courseId === courseId &&
             item.itemId === itemId,
-        )
-      : [];
-    setQueued(q);
+        ),
+      );
+      if (report.unreadableCount > 0) {
+        setSyncError(
+          `${report.unreadableCount} queued offline hand-in${report.unreadableCount === 1 ? "" : "s"} on this device could not be decrypted with your current offline PIN. Review or clean them up in /offline.`,
+        );
+      }
+    } else {
+      setQueued([]);
+    }
     try {
       const res = await fetch(
         `/api/assignments?universityId=${encodeURIComponent(universityId)}&courseId=${encodeURIComponent(courseId)}`,
@@ -85,8 +94,14 @@ export function AssignmentPanel({
           `Uploaded ${result.sent} queued assignment hand-in${result.sent === 1 ? "" : "s"}.`,
         );
       }
-      if (result.droppedErrors.length > 0) {
-        const msg = result.droppedErrors.join(" ");
+      const warnings = [...result.droppedErrors];
+      if (result.unreadableCount > 0) {
+        warnings.push(
+          `${result.unreadableCount} queued hand-in${result.unreadableCount === 1 ? "" : "s"} could not be decrypted with your current offline PIN.`,
+        );
+      }
+      if (warnings.length > 0) {
+        const msg = warnings.join(" ");
         setSyncError(msg);
         onNotice?.(msg);
       }
@@ -337,8 +352,14 @@ export function AssignmentPanel({
                     onNotice?.(msg);
                     return;
                   }
-                  if (res.droppedErrors.length) {
-                    const msg = res.droppedErrors.join(" ");
+                  const warnings = [...res.droppedErrors];
+                  if (res.unreadableCount > 0) {
+                    warnings.push(
+                      `${res.unreadableCount} queued hand-in${res.unreadableCount === 1 ? "" : "s"} could not be decrypted with your current offline PIN.`,
+                    );
+                  }
+                  if (warnings.length) {
+                    const msg = warnings.join(" ");
                     setSyncError(msg);
                     onNotice?.(msg);
                   } else if (res.sent > 0) {

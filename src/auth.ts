@@ -2,8 +2,16 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import { readDb, writeDb } from "./lib/store";
-import { checkRateLimit, getTrustedClientIp } from "./lib/rateLimit";
-import { authenticateStudent, studentIdentifier } from "./lib/students";
+import {
+  getSignInRateLimitConfig,
+  getTrustedClientIp,
+  isRateLimited,
+} from "./lib/rateLimit";
+import {
+  authorizeStudentSignIn,
+  GENERIC_STUDENT_AUTH_ERROR,
+  studentIdentifier,
+} from "./lib/students";
 
 const googleClientId =
   process.env.AUTH_GOOGLE_ID || process.env.GOOGLE_CLIENT_ID || "";
@@ -41,10 +49,6 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
         pin: { label: "PIN or password", type: "password" },
       },
       async authorize(credentials, req) {
-        const ip = getTrustedClientIp(req?.headers);
-        if (!checkRateLimit(`student-pin:${ip}`).allowed) {
-          throw new Error("Invalid Student ID or PIN.");
-        }
         const studentId =
           typeof credentials?.studentId === "string"
             ? credentials.studentId
@@ -53,8 +57,18 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
           typeof credentials?.pin === "string" ? credentials.pin : "";
         if (!studentId.trim() || !pin.trim()) return null;
 
+        const ip = getTrustedClientIp(req?.headers);
+        const { maxAttempts, windowMs } = getSignInRateLimitConfig();
+        if (!isRateLimited(`student-pin:${ip}`, maxAttempts, windowMs).allowed) {
+          throw new Error(GENERIC_STUDENT_AUTH_ERROR);
+        }
+
         const db = readDb();
-        const result = authenticateStudent(db, studentId, pin);
+        const result = authorizeStudentSignIn(db, {
+          studentId,
+          pin,
+          headers: req?.headers,
+        });
         writeDb(db);
         if (!result.ok) {
           throw new Error(result.error);

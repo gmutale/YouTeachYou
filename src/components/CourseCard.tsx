@@ -643,6 +643,11 @@ export function CourseCard({
               >
                 Cancel
               </button>
+              {pinPromptMode === "unlock" && (
+                <Link className="text-link" href="/offline">
+                  Forgot offline PIN?
+                </Link>
+              )}
             </div>
           </form>
         )}

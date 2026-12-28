@@ -1,4 +1,11 @@
 import crypto from "node:crypto";
+import {
+  getSignInRateLimitConfig,
+  getTrustedClientIp,
+  type HeaderSource,
+  isRateLimited,
+  recordRateLimitFailure,
+} from "./rateLimit.ts";
 import type { Database, StudentAccount } from "./types";
 
 export const MAX_PIN_ATTEMPTS = 5;
@@ -168,6 +175,43 @@ export function authenticateStudent(
   student.lockedUntil = undefined;
   student.lastActiveAt = new Date(nowMs).toISOString();
   return { ok: true, student };
+}
+
+/**
+ * Authorizes a student ID & PIN sign-in attempt with per-address rate limiting
+ * that counts ONLY failed sign-ins (so a class sharing one NAT address can all
+ * sign in successfully), while keeping per-account lockout in
+ * `authenticateStudent` as the primary guard.
+ */
+export function authorizeStudentSignIn(
+  db: Database,
+  params: {
+    studentId: string;
+    pin: string;
+    headers?: HeaderSource;
+    env?: Record<string, string | undefined>;
+    nowMs?: number;
+  },
+):
+  | { ok: true; student: StudentAccount }
+  | { ok: false; error: string; rateLimited?: boolean } {
+  const env = params.env ?? process.env;
+  const nowMs = params.nowMs ?? Date.now();
+  const ip = getTrustedClientIp(params.headers, env.YTY_TRUSTED_PROXY);
+  const rateKey = `student-pin:${ip}`;
+  const { maxAttempts, windowMs } = getSignInRateLimitConfig(env);
+
+  if (!isRateLimited(rateKey, maxAttempts, windowMs, nowMs).allowed) {
+    return { ok: false, error: GENERIC_STUDENT_AUTH_ERROR, rateLimited: true };
+  }
+
+  const result = authenticateStudent(db, params.studentId, params.pin, nowMs);
+  if (!result.ok) {
+    recordRateLimitFailure(rateKey, maxAttempts, windowMs, nowMs);
+    return { ok: false, error: result.error };
+  }
+
+  return { ok: true, student: result.student };
 }
 
 export function resetStudentPin(

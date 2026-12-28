@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Download,
+  KeyRound,
   Lock,
   LogOut,
   Share2,
@@ -15,21 +17,29 @@ import {
 import {
   estimatePackageBytes,
   formatBytes,
-  loadOfflineCourses,
+  loadOfflineCoursesWithReport,
   type OfflineCoursePackage,
   removeOfflineCourse,
   saveOfflineCourse,
   shareOrDownloadCoursePackage,
 } from "@/lib/offline";
 import {
+  changeOfflinePin,
   listOfflineAccounts,
   lockAllOfflineKeys,
   OFFLINE_MIN_PIN_LENGTH,
   OFFLINE_RECOMMENDED_PIN_LENGTH,
   type OfflineAccountSummary,
   registerOfflineAccount,
+  removeUnreadableOfflineRecords,
   unlockOfflineAccount,
 } from "@/lib/offlineAuth";
+import { loadSubmissionQueueWithReport } from "@/lib/offlineQueue";
+import {
+  confirmForgottenOfflinePinReset,
+  type ForgottenPinResetPlanOk,
+  prepareForgottenOfflinePinReset,
+} from "@/lib/offlineRecovery";
 import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { ScheduleBadge } from "./ScheduleControls";
@@ -51,6 +61,10 @@ export function OfflineLibrary() {
   const [unlocked, setUnlocked] = useState<OfflineAccountSummary | null>(null);
   const [unlockedKey, setUnlockedKey] = useState<CryptoKey | null>(null);
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
+  const [unreadableCounts, setUnreadableCounts] = useState({
+    courses: 0,
+    queue: 0,
+  });
   const [langByCourse, setLangByCourse] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -63,6 +77,27 @@ export function OfflineLibrary() {
   const [setupConfirmPin, setSetupConfirmPin] = useState("");
   const [setupError, setSetupError] = useState<string | null>(null);
 
+  // Change offline PIN (asks for current PIN and re-encrypts all offline data)
+  const [showChangePin, setShowChangePin] = useState(false);
+  const [currentPin, setCurrentPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [confirmNewPin, setConfirmNewPin] = useState("");
+  const [changePinError, setChangePinError] = useState<string | null>(null);
+  const [changingPin, setChangingPin] = useState(false);
+
+  // Forgotten offline PIN reset (verifies online session, tries to send queued
+  // hand-ins first, then warns plainly before removing any offline data)
+  const [resetPlan, setResetPlan] = useState<ForgottenPinResetPlanOk | null>(
+    null,
+  );
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetNeedsSignIn, setResetNeedsSignIn] = useState(false);
+  const [resetConfirmed, setResetConfirmed] = useState(false);
+  const [resetNewPin, setResetNewPin] = useState("");
+  const [resetConfirmNewPin, setResetConfirmNewPin] = useState("");
+  const [resettingPin, setResettingPin] = useState(false);
+
   const refreshAccounts = useCallback(async () => {
     const list = await listOfflineAccounts();
     setAccounts(list);
@@ -70,6 +105,21 @@ export function OfflineLibrary() {
       prev && list.some((a) => a.email === prev) ? prev : (list[0]?.email ?? ""),
     );
   }, []);
+
+  const refreshUnlockedData = useCallback(
+    async (email: string, key: CryptoKey) => {
+      const [courseReport, queueReport] = await Promise.all([
+        loadOfflineCoursesWithReport(email, key),
+        loadSubmissionQueueWithReport(email, key),
+      ]);
+      setCourses(courseReport.courses);
+      setUnreadableCounts({
+        courses: courseReport.unreadableCount,
+        queue: queueReport.unreadableCount,
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     void Promise.resolve().then(() => refreshAccounts());
@@ -86,13 +136,30 @@ export function OfflineLibrary() {
   useEffect(() => {
     if (!unlocked?.email || !unlockedKey) return;
     let active = true;
-    void loadOfflineCourses(unlocked.email, unlockedKey).then((list) => {
-      if (active) setCourses(list);
+    void Promise.all([
+      loadOfflineCoursesWithReport(unlocked.email, unlockedKey),
+      loadSubmissionQueueWithReport(unlocked.email, unlockedKey),
+    ]).then(([courseReport, queueReport]) => {
+      if (!active) return;
+      setCourses(courseReport.courses);
+      setUnreadableCounts({
+        courses: courseReport.unreadableCount,
+        queue: queueReport.unreadableCount,
+      });
     });
     return () => {
       active = false;
     };
   }, [unlocked, unlockedKey]);
+
+  function clearResetFlow() {
+    setResetPlan(null);
+    setResetError(null);
+    setResetNeedsSignIn(false);
+    setResetConfirmed(false);
+    setResetNewPin("");
+    setResetConfirmNewPin("");
+  }
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
@@ -114,6 +181,7 @@ export function OfflineLibrary() {
       setUnlockedKey(result.key);
       setPin("");
       setNotice(null);
+      clearResetFlow();
     } finally {
       setUnlocking(false);
     }
@@ -128,20 +196,25 @@ export function OfflineLibrary() {
       return;
     }
     try {
-      const { account, key } = await registerOfflineAccount({
-        email: onlineProfile.email,
-        displayName: onlineProfile.displayName || onlineProfile.email,
-        studentId: onlineProfile.studentId,
-        offlinePin: setupPin,
-      });
+      const { account, key, unreadableCourses, unreadableQueue } =
+        await registerOfflineAccount({
+          email: onlineProfile.email,
+          displayName: onlineProfile.displayName || onlineProfile.email,
+          studentId: onlineProfile.studentId,
+          offlinePin: setupPin,
+        });
       setSetupPin("");
       setSetupConfirmPin("");
       await refreshAccounts();
       setSelectedEmail(account.email);
       setUnlocked(account);
       setUnlockedKey(key);
+      const cleanedMsg =
+        unreadableCourses > 0 || unreadableQueue > 0
+          ? ` Cleaned up ${unreadableCourses} unreadable offline course(s) and ${unreadableQueue} unreadable queued hand-in(s) left over from before.`
+          : "";
       setNotice(
-        `Device offline PIN saved for ${account.displayName}. Your offline courses and hand-ins on this device are encrypted with this separate PIN.`,
+        `Device offline PIN saved for ${account.displayName}. Your offline courses and hand-ins on this device are encrypted with this separate PIN.${cleanedMsg}`,
       );
     } catch (err) {
       setSetupError(
@@ -150,14 +223,142 @@ export function OfflineLibrary() {
     }
   }
 
+  async function handleChangePin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!unlocked?.email) return;
+    setChangePinError(null);
+    if (newPin.trim() !== confirmNewPin.trim()) {
+      setChangePinError("The two new offline PIN entries do not match.");
+      return;
+    }
+    setChangingPin(true);
+    try {
+      const res = await changeOfflinePin({
+        email: unlocked.email,
+        currentOfflinePin: currentPin,
+        newOfflinePin: newPin,
+        displayName: unlocked.displayName,
+        studentId: unlocked.studentId,
+      });
+      if (!res.ok) {
+        setChangePinError(res.error);
+        setCurrentPin("");
+        return;
+      }
+      setUnlocked(res.account);
+      setUnlockedKey(res.key);
+      setCurrentPin("");
+      setNewPin("");
+      setConfirmNewPin("");
+      setShowChangePin(false);
+      await refreshAccounts();
+      await refreshUnlockedData(res.account.email, res.key);
+      const unreadableMsg =
+        res.unreadableCourses > 0 || res.unreadableQueue > 0
+          ? ` Removed ${res.unreadableCourses} unreadable course(s) and ${res.unreadableQueue} unreadable queued hand-in(s) that could not be decrypted.`
+          : "";
+      setNotice(
+        `Device offline PIN updated. Re-encrypted ${res.reencryptedCourses} offline course${res.reencryptedCourses === 1 ? "" : "s"} and ${res.reencryptedQueue} queued hand-in${res.reencryptedQueue === 1 ? "" : "s"}.${unreadableMsg}`,
+      );
+    } finally {
+      setChangingPin(false);
+    }
+  }
+
+  async function handleStartForgottenReset(targetEmail: string, key?: CryptoKey | null) {
+    if (!targetEmail) return;
+    setResetLoading(true);
+    setResetError(null);
+    setResetNeedsSignIn(false);
+    setResetConfirmed(false);
+    setResetNewPin("");
+    setResetConfirmNewPin("");
+    try {
+      const plan = await prepareForgottenOfflinePinReset({
+        email: targetEmail,
+        key: key ?? undefined,
+      });
+      if (!plan.ok) {
+        setResetPlan(null);
+        setResetError(plan.error);
+        setResetNeedsSignIn(Boolean(plan.requiresOnlineSignIn));
+        return;
+      }
+      setResetPlan(plan);
+    } finally {
+      setResetLoading(false);
+    }
+  }
+
+  async function handleConfirmForgottenReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetPlan) return;
+    setResetError(null);
+    if (resetNewPin.trim() !== resetConfirmNewPin.trim()) {
+      setResetError("The two new offline PIN entries do not match.");
+      return;
+    }
+    const willRemoveData =
+      resetPlan.coursesToRemove.length > 0 ||
+      resetPlan.unsentSubmissionsToRemove.length > 0;
+    if (willRemoveData && !resetConfirmed) {
+      setResetError(
+        "Tick the confirmation box first to confirm you understand the listed offline data will be removed.",
+      );
+      return;
+    }
+    setResettingPin(true);
+    try {
+      const res = await confirmForgottenOfflinePinReset({
+        email: resetPlan.email,
+        newOfflinePin: resetNewPin,
+        confirmed: resetConfirmed || !willRemoveData,
+      });
+      if (!res.ok) {
+        setResetError(res.error);
+        setResetNeedsSignIn(Boolean(res.requiresOnlineSignIn));
+        return;
+      }
+      await refreshAccounts();
+      setSelectedEmail(res.account.email);
+      setUnlocked(res.account);
+      setUnlockedKey(res.key);
+      setShowChangePin(false);
+      clearResetFlow();
+      await refreshUnlockedData(res.account.email, res.key);
+      const sentPart =
+        resetPlan.sentCount > 0
+          ? ` Sent ${resetPlan.sentCount} queued hand-in${resetPlan.sentCount === 1 ? "" : "s"} before resetting.`
+          : "";
+      setNotice(
+        `Device offline PIN reset for ${res.account.displayName}.${sentPart} Removed ${res.removedCourses} offline course${res.removedCourses === 1 ? "" : "s"} and ${res.removedQueue} unsent hand-in${res.removedQueue === 1 ? "" : "s"}.`,
+      );
+    } finally {
+      setResettingPin(false);
+    }
+  }
+
+  async function handleRemoveUnreadable() {
+    if (!unlocked?.email || !unlockedKey) return;
+    const { removedCourses, removedQueue } =
+      await removeUnreadableOfflineRecords(unlocked.email, unlockedKey);
+    await refreshUnlockedData(unlocked.email, unlockedKey);
+    setNotice(
+      `Removed ${removedCourses} unreadable offline course${removedCourses === 1 ? "" : "s"} and ${removedQueue} unreadable queued hand-in${removedQueue === 1 ? "" : "s"}.`,
+    );
+  }
+
   function handleSwitchUser() {
     lockAllOfflineKeys();
     setUnlocked(null);
     setUnlockedKey(null);
     setCourses([]);
+    setUnreadableCounts({ courses: 0, queue: 0 });
     setPin("");
     setUnlockError(null);
     setNotice(null);
+    setShowChangePin(false);
+    clearResetFlow();
     void refreshAccounts();
   }
 
@@ -184,6 +385,164 @@ export function OfflineLibrary() {
   const needsOnlinePinSetup =
     Boolean(onlineProfile?.signedIn && onlineProfile.email) &&
     !accounts.some((a) => a.email === onlineProfile?.email?.toLowerCase());
+
+  const resetPanel = (resetError || resetPlan) && (
+    <section className="panel space-y-3" role="region" aria-label="Reset forgotten offline PIN">
+      <div className="row between flow">
+        <div className="kicker">
+          <AlertTriangle className="inline h-3.5 w-3.5 mr-1 text-[#8A1F11]" />
+          Reset forgotten offline PIN
+        </div>
+        <button type="button" className="text-link text-xs" onClick={clearResetFlow}>
+          Cancel
+        </button>
+      </div>
+
+      {resetError && !resetPlan && (
+        <div className="space-y-2 text-xs text-[#8A1F11]" role="alert">
+          <p>{resetError}</p>
+          {resetNeedsSignIn && (
+            <Link className="btn compact" href="/signin?next=/offline">
+              Sign in online
+            </Link>
+          )}
+        </div>
+      )}
+
+      {resetPlan && (
+        <form onSubmit={handleConfirmForgottenReset} className="fields space-y-3">
+          {resetPlan.sentCount > 0 && (
+            <div className="panel text-xs" role="status">
+              Sent {resetPlan.sentCount} queued hand-in
+              {resetPlan.sentCount === 1 ? "" : "s"} to the server while signed
+              in online.
+            </div>
+          )}
+          {resetPlan.droppedErrors.length > 0 && (
+            <div className="panel text-xs text-[#8A1F11]" role="alert">
+              {resetPlan.droppedErrors.join(" ")}
+            </div>
+          )}
+
+          {resetPlan.coursesToRemove.length === 0 &&
+          resetPlan.unsentSubmissionsToRemove.length === 0 ? (
+            <p className="text-xs opacity-85">
+              No saved offline courses or unsent hand-ins will be lost on this
+              device. Choose a new separate offline PIN below.
+            </p>
+          ) : (
+            <div className="space-y-2 rounded-lg border border-[#d6b2aa] bg-[#fdf6f4] p-3 text-xs">
+              <p className="font-semibold text-[#8A1F11]">
+                Resetting your forgotten offline PIN will permanently remove the
+                following offline data from this device:
+              </p>
+
+              {resetPlan.unsentSubmissionsToRemove.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-semibold">
+                    Unsent hand-ins ({resetPlan.unsentSubmissionsToRemove.length}):
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1">
+                    {resetPlan.unsentSubmissionsToRemove.map((item) => (
+                      <li key={item.localId}>
+                        <strong>
+                          {item.itemTitle || item.itemId || "Queued hand-in"}
+                        </strong>
+                        {item.courseTitle || item.courseId
+                          ? ` in ${item.courseTitle || item.courseId}`
+                          : ""}
+                        {item.queuedAt
+                          ? ` (saved ${new Date(item.queuedAt).toLocaleString()})`
+                          : ""}
+                        {" — "}
+                        {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {resetPlan.coursesToRemove.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-semibold">
+                    Offline courses ({resetPlan.coursesToRemove.length}, can be
+                    downloaded again while online):
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1">
+                    {resetPlan.coursesToRemove.map((c) => (
+                      <li key={c.storageKey}>
+                        <strong>{c.title}</strong>
+                        {c.universityName ? ` (${c.universityName})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <label className="flex items-start gap-2 pt-1 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resetConfirmed}
+                  onChange={(e) => setResetConfirmed(e.target.checked)}
+                />
+                <span>
+                  I understand these offline courses and unsent hand-ins will be
+                  removed from this device when my offline PIN is reset.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <label>
+            New device offline PIN or passphrase (min {OFFLINE_MIN_PIN_LENGTH}{" "}
+            chars, {OFFLINE_RECOMMENDED_PIN_LENGTH}+ recommended)
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              minLength={OFFLINE_MIN_PIN_LENGTH}
+              value={resetNewPin}
+              onChange={(e) => setResetNewPin(e.target.value)}
+              placeholder="Different from your online sign-in PIN"
+            />
+          </label>
+          <label>
+            Confirm new device offline PIN
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              minLength={OFFLINE_MIN_PIN_LENGTH}
+              value={resetConfirmNewPin}
+              onChange={(e) => setResetConfirmNewPin(e.target.value)}
+              placeholder="Re-enter your new device offline PIN"
+            />
+          </label>
+
+          {resetError && (
+            <div className="text-xs text-[#8A1F11]" role="alert">
+              {resetError}
+            </div>
+          )}
+
+          <div className="row flow">
+            <button
+              type="submit"
+              disabled={resettingPin}
+              className="btn compact"
+            >
+              {resettingPin
+                ? "Resetting..."
+                : resetPlan.coursesToRemove.length > 0 ||
+                    resetPlan.unsentSubmissionsToRemove.length > 0
+                  ? "Remove listed data & set new offline PIN"
+                  : "Set new offline PIN"}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
 
   if (!unlocked || !unlockedKey) {
     return (
@@ -222,6 +581,7 @@ export function OfflineLibrary() {
                         onClick={() => {
                           setSelectedEmail(acc.email);
                           setUnlockError(null);
+                          clearResetFlow();
                         }}
                         className={`w-full text-left rounded-lg border px-3 py-2 text-sm transition ${
                           active
@@ -261,14 +621,24 @@ export function OfflineLibrary() {
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={unlocking || !selectedEmail}
-                className="btn compact"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                {unlocking ? "Unlocking..." : "Unlock offline library"}
-              </button>
+              <div className="row flow">
+                <button
+                  type="submit"
+                  disabled={unlocking || !selectedEmail}
+                  className="btn compact"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  {unlocking ? "Unlocking..." : "Unlock offline library"}
+                </button>
+                <button
+                  type="button"
+                  disabled={resetLoading || !selectedEmail}
+                  className="text-link text-xs"
+                  onClick={() => void handleStartForgottenReset(selectedEmail)}
+                >
+                  {resetLoading ? "Checking offline data..." : "Forgot offline PIN?"}
+                </button>
+              </div>
             </form>
           ) : (
             <div className="space-y-3">
@@ -295,6 +665,8 @@ export function OfflineLibrary() {
             </div>
           )}
         </section>
+
+        {resetPanel}
 
         {needsOnlinePinSetup && onlineProfile && (
           <section className="panel space-y-3">
@@ -371,15 +743,141 @@ export function OfflineLibrary() {
             ) : null}
           </span>
         </div>
-        <button
-          type="button"
-          className="btn compact pale"
-          onClick={handleSwitchUser}
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Switch user
-        </button>
+        <div className="row flow">
+          <button
+            type="button"
+            className="btn compact pale"
+            onClick={() => {
+              setShowChangePin((prev) => !prev);
+              setChangePinError(null);
+              clearResetFlow();
+            }}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            Change offline PIN
+          </button>
+          <button
+            type="button"
+            className="btn compact pale"
+            onClick={handleSwitchUser}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Switch user
+          </button>
+        </div>
       </section>
+
+      {showChangePin && (
+        <section className="panel space-y-3">
+          <div className="kicker">Change device offline PIN</div>
+          <p className="text-xs opacity-85">
+            Enter your current device offline PIN so all of your saved offline
+            courses and queued hand-ins can be re-encrypted with your new PIN
+            without losing any offline work.
+          </p>
+          <form onSubmit={handleChangePin} className="fields">
+            <label>
+              Current device offline PIN
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value)}
+                placeholder="Your current device offline PIN"
+              />
+            </label>
+            <label>
+              New device offline PIN or passphrase (min {OFFLINE_MIN_PIN_LENGTH}{" "}
+              chars, {OFFLINE_RECOMMENDED_PIN_LENGTH}+ recommended)
+              <input
+                type="password"
+                required
+                autoComplete="new-password"
+                minLength={OFFLINE_MIN_PIN_LENGTH}
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value)}
+                placeholder="Different from your online sign-in PIN"
+              />
+            </label>
+            <label>
+              Confirm new device offline PIN
+              <input
+                type="password"
+                required
+                autoComplete="new-password"
+                minLength={OFFLINE_MIN_PIN_LENGTH}
+                value={confirmNewPin}
+                onChange={(e) => setConfirmNewPin(e.target.value)}
+                placeholder="Re-enter your new device offline PIN"
+              />
+            </label>
+            {changePinError && (
+              <div className="text-xs text-[#8A1F11]" role="alert">
+                {changePinError}
+              </div>
+            )}
+            <div className="row flow">
+              <button
+                type="submit"
+                disabled={changingPin}
+                className="btn compact"
+              >
+                {changingPin
+                  ? "Re-encrypting offline data..."
+                  : "Update offline PIN"}
+              </button>
+              <button
+                type="button"
+                className="text-link text-xs"
+                onClick={() => {
+                  setShowChangePin(false);
+                  setChangePinError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resetLoading}
+                className="text-link text-xs"
+                onClick={() =>
+                  void handleStartForgottenReset(unlocked.email, unlockedKey)
+                }
+              >
+                {resetLoading
+                  ? "Checking offline data..."
+                  : "Forgot current offline PIN?"}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {resetPanel}
+
+      {(unreadableCounts.courses > 0 || unreadableCounts.queue > 0) && (
+        <section className="panel space-y-2 text-xs text-[#8A1F11]" role="alert">
+          <div className="row between flow">
+            <span>
+              <AlertTriangle className="inline h-3.5 w-3.5 mr-1" />
+              <strong>Unreadable offline records found:</strong>{" "}
+              {unreadableCounts.courses} offline course
+              {unreadableCounts.courses === 1 ? "" : "s"} and{" "}
+              {unreadableCounts.queue} queued hand-in
+              {unreadableCounts.queue === 1 ? "" : "s"} on this device could not
+              be decrypted with your current offline PIN.
+            </span>
+            <button
+              type="button"
+              className="btn compact pale"
+              onClick={() => void handleRemoveUnreadable()}
+            >
+              Remove unreadable records
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="row between flow">
         <div>
