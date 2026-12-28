@@ -55,10 +55,13 @@ export function getOrCreatePreferences(
 ): UserPreferences {
   if (!email) return { email, trackedTopics: [], trackedAuthorIds: [] };
   if (!db.preferences[email]) {
+    const hasSeedAuthor = db.authors.some((a) => a.id === "auth-elena");
     db.preferences[email] = {
       email,
-      trackedTopics: ["Distributed Systems", "Music Theory"],
-      trackedAuthorIds: ["auth-elena"],
+      trackedTopics: hasSeedAuthor
+        ? ["Distributed Systems", "Music Theory"]
+        : [],
+      trackedAuthorIds: hasSeedAuthor ? ["auth-elena"] : [],
       activeUniversityId: db.universities.find((u) => u.ownerEmail === email)
         ?.id,
     };
