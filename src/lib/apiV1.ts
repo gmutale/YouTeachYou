@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { recordApiAudit } from "./apiAudit.ts";
 import {
   hashIdempotencyPayload,
@@ -54,8 +53,8 @@ export function apiErrorResponse(
   message: string,
   details?: Record<string, unknown>,
   extraHeaders?: Record<string, string>,
-): NextResponse {
-  return NextResponse.json(
+): Response {
+  return Response.json(
     {
       error: code,
       message,
@@ -297,8 +296,8 @@ export async function handleApiV1(
   handler: (
     ctx: ApiV1Context,
     parsedBody: Record<string, unknown> | null,
-  ) => Promise<ApiV1HandlerResult | NextResponse> | ApiV1HandlerResult | NextResponse,
-): Promise<NextResponse> {
+  ) => Promise<ApiV1HandlerResult | Response> | ApiV1HandlerResult | Response,
+): Promise<Response> {
   const method = req.method.toUpperCase();
   const isWrite = WRITE_METHODS.has(method);
   const url = new URL(req.url);
@@ -476,7 +475,7 @@ export async function handleApiV1(
       }
       if (existing.state === "replay") {
         if (dbDirty) writeDb(db);
-        return NextResponse.json(existing.record.body, {
+        return Response.json(existing.record.body, {
           status: existing.record.status,
           headers: {
             ...rateHeaders,
@@ -488,7 +487,7 @@ export async function handleApiV1(
 
     const result = await handler(ctx, parsedBody);
 
-    if (result instanceof NextResponse) {
+    if (result instanceof Response) {
       for (const [k, v] of Object.entries(rateHeaders)) {
         result.headers.set(k, v);
       }
@@ -545,7 +544,7 @@ export async function handleApiV1(
 
     if (dbDirty) writeDb(db);
 
-    return NextResponse.json(result.body, {
+    return Response.json(result.body, {
       status,
       headers: {
         ...rateHeaders,

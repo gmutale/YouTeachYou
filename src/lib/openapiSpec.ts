@@ -2943,6 +2943,15 @@ export function getOpenApiSpec(): OpenApiDocument {
             published: {
               type: "array",
               description: "Courses published (or that would be published on a dry run).",
+              example: [
+                {
+                  courseId: "course-123",
+                  title: "Foundations of Solar Wiring",
+                  itemCount: 1,
+                  previousVisibility: "private",
+                  visibility: "public",
+                },
+              ],
               items: {
                 type: "object",
                 properties: {
@@ -2957,6 +2966,14 @@ export function getOpenApiSpec(): OpenApiDocument {
             skipped: {
               type: "array",
               description: "Courses skipped and the plain-language reason why.",
+              example: [
+                {
+                  courseId: "course-empty",
+                  title: "Empty Draft Course",
+                  code: "NO_ITEMS",
+                  reason: "This course has no lessons or materials yet.",
+                },
+              ],
               items: {
                 type: "object",
                 properties: {
