@@ -17,6 +17,7 @@ import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
 import { canPublishUniversity, canViewStream } from "@/lib/vetting";
 import { CourseCover } from "@/components/CourseCover";
+import { ScheduleBadge } from "@/components/ScheduleControls";
 
 export default async function HomePage() {
   const { email, isGuest } = await getSessionUser();
@@ -240,7 +241,10 @@ export default async function HomePage() {
                 </Link>
               </div>
               {db.streams
-                .filter((s) => s.mode === "live-impromptu")
+                .filter(
+                  (s) =>
+                    canViewStream(db, s, email) && s.mode === "live-impromptu",
+                )
                 .slice(0, 3)
                 .map((s) => (
                   <Link
@@ -250,6 +254,15 @@ export default async function HomePage() {
                   >
                     <div className="kicker">{s.authorName}</div>
                     {s.title.replace(/^Impromptu: /, "")}
+                    {(s.startsAt || s.endsAt) && (
+                      <div className="mt-1">
+                        <ScheduleBadge
+                          startsAt={s.startsAt}
+                          endsAt={s.endsAt}
+                          compact
+                        />
+                      </div>
+                    )}
                   </Link>
                 ))}
             </>
@@ -273,6 +286,15 @@ export default async function HomePage() {
                   <Link href="/goals" key={g.id} className="panel block mb-4">
                     <div className="kicker">{g.discipline}</div>
                     <h3>{g.title}</h3>
+                    {(g.startsAt || g.endsAt) && (
+                      <div className="mb-2">
+                        <ScheduleBadge
+                          startsAt={g.startsAt}
+                          endsAt={g.endsAt}
+                          compact
+                        />
+                      </div>
+                    )}
                     <progress
                       aria-label="Milestones completed"
                       value={complete}

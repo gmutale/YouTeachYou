@@ -30,7 +30,9 @@ import {
   registerOfflineAccount,
   unlockOfflineAccount,
 } from "@/lib/offlineAuth";
+import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { ScheduleBadge } from "./ScheduleControls";
 
 interface OnlineProfile {
   signedIn: boolean;
@@ -434,6 +436,15 @@ export function OfflineLibrary() {
                 ? pkg.translations?.[activeLang]
                 : undefined;
             const sizeLabel = formatBytes(estimatePackageBytes(pkg));
+            const uniWindow = {
+              startsAt: pkg.universityStartsAt,
+              endsAt: pkg.universityEndsAt,
+            };
+            const courseEffective = effectiveScheduleWindow(uniWindow, {
+              startsAt: pkg.startsAt,
+              endsAt: pkg.endsAt,
+            });
+            const courseStatus = evaluateSchedule(courseEffective);
 
             return (
               <section key={pkg.courseId} className="panel space-y-4">
@@ -443,7 +454,20 @@ export function OfflineLibrary() {
                       {pkg.universityName} · {pkg.department} · {sizeLabel}
                     </div>
                     <h2>{tr?.title || pkg.title}</h2>
-                    {(tr?.description || pkg.description) && (
+                    {(pkg.startsAt ||
+                      pkg.endsAt ||
+                      pkg.universityStartsAt ||
+                      pkg.universityEndsAt) && (
+                      <div className="mt-1.5">
+                        <ScheduleBadge
+                          startsAt={pkg.startsAt}
+                          endsAt={pkg.endsAt}
+                          parentWindow={uniWindow}
+                          compact
+                        />
+                      </div>
+                    )}
+                    {courseStatus.active && (tr?.description || pkg.description) && (
                       <p className="text-sm opacity-85 mt-1">
                         {tr?.description || pkg.description}
                       </p>
@@ -498,54 +522,85 @@ export function OfflineLibrary() {
                   </div>
                 </div>
 
-                {pkg.omittedFiles && pkg.omittedFiles.length > 0 && (
-                  <div className="panel text-xs">
-                    <strong>Files left out of offline package:</strong>{" "}
-                    {pkg.omittedFiles
-                      .map((f) => `${f.fileName} (${f.reason})`)
-                      .join(", ")}
+                {!courseStatus.active ? (
+                  <div className="panel text-xs text-[#8A1F11]" role="status">
+                    {courseStatus.reason ||
+                      "This offline course is strictly locked outside its scheduled availability window."}
                   </div>
-                )}
+                ) : (
+                  <>
+                    {pkg.omittedFiles && pkg.omittedFiles.length > 0 && (
+                      <div className="panel text-xs">
+                        <strong>Files left out of offline package:</strong>{" "}
+                        {pkg.omittedFiles
+                          .map((f) => `${f.fileName} (${f.reason})`)
+                          .join(", ")}
+                      </div>
+                    )}
 
-                <div className="space-y-2 border-t pt-3">
-                  {pkg.items.map((item) => {
-                    const trItem = tr?.items?.[item.id];
-                    return (
-                      <article key={item.id} className="entry">
-                        <div className="kicker">{item.type}</div>
-                        <div className="font-semibold">
-                          {trItem?.title || item.title}
-                        </div>
-                        {(trItem?.notes || item.notes) && (
-                          <p className="text-xs opacity-85 mt-1">
-                            {trItem?.notes || item.notes}
-                          </p>
-                        )}
-                        {item.embeddedDataUrl && (
-                          <a
-                            href={item.embeddedDataUrl}
-                            download={item.fileName || "attachment"}
-                            className="inline-flex items-center gap-1 text-xs underline mt-1"
-                          >
-                            <Download className="h-3 w-3" />
-                            {item.fileName || "Open offline attachment"}
-                          </a>
-                        )}
-                        {item.type === "project" && (
-                          <AssignmentPanel
-                            ownerEmail={unlocked.email}
-                            offlineKey={unlockedKey}
-                            universityId={pkg.universityId}
-                            courseId={pkg.courseId}
-                            itemId={item.id}
-                            isEditor={false}
-                            onNotice={setNotice}
-                          />
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
+                    <div className="space-y-2 border-t pt-3">
+                      {pkg.items.map((item) => {
+                        const trItem = tr?.items?.[item.id];
+                        const itemStatus = evaluateSchedule(
+                          effectiveScheduleWindow(courseEffective, item),
+                        );
+                        return (
+                          <article key={item.id} className="entry">
+                            <div className="kicker">{item.type}</div>
+                            <div className="font-semibold">
+                              {trItem?.title || item.title}
+                            </div>
+                            {(item.startsAt || item.endsAt) && (
+                              <div className="mt-1">
+                                <ScheduleBadge
+                                  startsAt={item.startsAt}
+                                  endsAt={item.endsAt}
+                                  parentWindow={courseEffective}
+                                  compact
+                                />
+                              </div>
+                            )}
+                            {!itemStatus.active ? (
+                              <p className="text-xs text-[#8A1F11] mt-1">
+                                {itemStatus.reason ||
+                                  "This material is strictly locked outside its scheduled window."}
+                              </p>
+                            ) : (
+                              <>
+                                {(trItem?.notes || item.notes) && (
+                                  <p className="text-xs opacity-85 mt-1">
+                                    {trItem?.notes || item.notes}
+                                  </p>
+                                )}
+                                {item.embeddedDataUrl && (
+                                  <a
+                                    href={item.embeddedDataUrl}
+                                    download={item.fileName || "attachment"}
+                                    className="inline-flex items-center gap-1 text-xs underline mt-1"
+                                  >
+                                    <Download className="h-3 w-3" />
+                                    {item.fileName || "Open offline attachment"}
+                                  </a>
+                                )}
+                                {item.type === "project" && (
+                                  <AssignmentPanel
+                                    ownerEmail={unlocked.email}
+                                    offlineKey={unlockedKey}
+                                    universityId={pkg.universityId}
+                                    courseId={pkg.courseId}
+                                    itemId={item.id}
+                                    isEditor={false}
+                                    onNotice={setNotice}
+                                  />
+                                )}
+                              </>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </section>
             );
           })}

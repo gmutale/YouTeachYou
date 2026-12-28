@@ -1,3 +1,8 @@
+import {
+  effectiveScheduleWindow,
+  evaluateSchedule,
+  isScheduleActive,
+} from "./schedule.ts";
 import type { Database, UploadRecord, UploadScope } from "./types.ts";
 import { universityView } from "./universities.ts";
 import { canPublishUniversity, isApprovedCreator } from "./vetting.ts";
@@ -103,9 +108,12 @@ export function validateUploadRequest(
     rawScope?: string;
     universityId?: string;
     courseId?: string;
+    itemId?: string;
     mimeType: string;
+    now?: Date | number;
   },
 ): UploadValidationResult {
+  const now = params.now ?? Date.now();
   const email = params.uploaderEmail.trim().toLowerCase();
   if (!email) {
     return { ok: false, status: 401, error: "Sign in first." };
@@ -165,6 +173,7 @@ export function validateUploadRequest(
       uni,
       email,
       canPublishUniversity(db, uni.ownerEmail),
+      now,
     );
     const course = view?.courses.find((c) => c.id === courseId);
     if (!course || !course.contribute) {
@@ -204,14 +213,35 @@ export function validateUploadRequest(
       uni,
       email,
       canPublishUniversity(db, uni.ownerEmail),
+      now,
     );
     const course = view?.courses.find((c) => c.id === courseId);
-    if (!course || !course.study) {
+    if (!view || !course || !course.study) {
       return {
         ok: false,
         status: 403,
         error: "Enrol in this course before uploading an assignment file.",
       };
+    }
+    const itemId = params.itemId?.trim();
+    if (itemId && !view.editor && !isAdmin) {
+      const rawCourse = uni.courses.find((c) => c.id === courseId);
+      const targetItem = rawCourse?.items.find((i) => i.id === itemId);
+      if (targetItem) {
+        const status = evaluateSchedule(
+          effectiveScheduleWindow(uni, rawCourse, targetItem),
+          now,
+        );
+        if (!status.active) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              status.reason ||
+              "This assignment is outside its scheduled availability window.",
+          };
+        }
+      }
     }
     return {
       ok: true,
@@ -320,6 +350,7 @@ export function canAccessUpload(
   record: UploadRecord | undefined,
   viewerEmail: string,
   viewerIsAdmin = false,
+  now: Date | number = Date.now(),
 ): boolean {
   if (!record) return false;
   const email = viewerEmail.trim().toLowerCase();
@@ -331,8 +362,12 @@ export function canAccessUpload(
     const uni = db.universities.find((u) => u.id === record.universityId);
     if (!uni) return false;
     return (
-      universityView(uni, email, canPublishUniversity(db, uni.ownerEmail)) !==
-      null
+      universityView(
+        uni,
+        email,
+        canPublishUniversity(db, uni.ownerEmail),
+        now,
+      ) !== null
     );
   }
 
@@ -358,11 +393,23 @@ export function canAccessUpload(
   if (record.scope === "course") {
     if (isEditor) return true;
     const ownerApproved = canPublishUniversity(db, uni.ownerEmail);
-    const view = universityView(uni, email, ownerApproved);
+    const view = universityView(uni, email, ownerApproved, now);
     if (!view) return false;
     if (!record.courseId) return view.enrolled;
     const course = view.courses.find((c) => c.id === record.courseId);
-    return Boolean(course?.study);
+    if (!course?.study) return false;
+    const rawCourse = uni.courses.find((c) => c.id === record.courseId);
+    if (rawCourse) {
+      const referencingItems = rawCourse.items.filter(
+        (item) => extractUploadFilename(item.fileUrl) === record.filename,
+      );
+      if (referencingItems.length > 0) {
+        return referencingItems.some((item) =>
+          isScheduleActive(effectiveScheduleWindow(uni, rawCourse, item), now),
+        );
+      }
+    }
+    return true;
   }
 
   return false;

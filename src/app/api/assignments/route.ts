@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import type { AssignmentSubmission } from "@/lib/types";
@@ -130,6 +131,23 @@ export async function POST(req: Request) {
     );
   }
 
+  if (!view?.editor && !user.isAdmin) {
+    const scheduleStatus = evaluateSchedule(
+      effectiveScheduleWindow(uni, rawCourse, targetItem),
+    );
+    if (!scheduleStatus.active) {
+      return NextResponse.json(
+        {
+          error:
+            scheduleStatus.reason ||
+            "This assignment is outside its scheduled availability window.",
+          code: "OUTSIDE_SCHEDULE_WINDOW",
+        },
+        { status: 403 },
+      );
+    }
+  }
+
   const submission: AssignmentSubmission = {
     id: crypto.randomUUID(),
     universityId: body.universityId,
@@ -194,12 +212,28 @@ export async function PATCH(req: Request) {
   );
   const isEditor = Boolean(view?.editor) || user.isAdmin;
 
-  // Learners can resubmit their own returned work
+  // Learners can resubmit their own returned work within the strict schedule window
   if (
     body.status === "submitted" &&
     submission.learnerEmail === user.email &&
     !isEditor
   ) {
+    const rawCourse = uni.courses.find((c) => c.id === submission.courseId);
+    const targetItem = rawCourse?.items.find((i) => i.id === submission.itemId);
+    const scheduleStatus = evaluateSchedule(
+      effectiveScheduleWindow(uni, rawCourse, targetItem),
+    );
+    if (!scheduleStatus.active) {
+      return NextResponse.json(
+        {
+          error:
+            scheduleStatus.reason ||
+            "This assignment is outside its scheduled availability window.",
+          code: "OUTSIDE_SCHEDULE_WINDOW",
+        },
+        { status: 403 },
+      );
+    }
     submission.status = "submitted";
     writeDb(db);
     return NextResponse.json({ submission });

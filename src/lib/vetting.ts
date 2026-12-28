@@ -1,3 +1,8 @@
+import {
+  evaluateSchedule,
+  isScheduleActive,
+  type ScheduleState,
+} from "./schedule.ts";
 import type {
   CreatorStatus,
   Database,
@@ -85,10 +90,21 @@ export function canPublishUniversity(db: Database, email: string): boolean {
   return isApprovedCreator(db, email) && isPaidPublisher(db, email);
 }
 
+export interface LectureStreamView extends LectureStream {
+  locked?: boolean;
+  scheduleState?: ScheduleState;
+}
+
+export interface GoalView extends Goal {
+  locked?: boolean;
+  scheduleState?: ScheduleState;
+}
+
 export function canViewStream(
   db: Database,
   stream: LectureStream,
   viewerEmail: string,
+  now: Date | number = Date.now(),
 ): boolean {
   const isOwner = !!viewerEmail && stream.ownerEmail === viewerEmail;
   if (isOwner) return true;
@@ -96,14 +112,109 @@ export function canViewStream(
   if (stream.ownerEmail && !isApprovedCreator(db, stream.ownerEmail)) {
     return false;
   }
+  if (!isScheduleActive(stream, now)) {
+    return false;
+  }
   return true;
+}
+
+/**
+ * Returns a viewer-safe representation of a lecture stream:
+ * - Full stream for the owner or when active.
+ * - Sanitized locked preview (title/author/schedule only, no description/syllabus/notes)
+ *   when upcoming and `allowPreview` is enabled.
+ * - `null` otherwise.
+ */
+export function viewStream(
+  db: Database,
+  stream: LectureStream,
+  viewerEmail: string,
+  now: Date | number = Date.now(),
+): LectureStreamView | null {
+  const isOwner = !!viewerEmail && stream.ownerEmail === viewerEmail;
+  const status = evaluateSchedule(stream, now);
+  if (isOwner) {
+    return { ...stream, locked: false, scheduleState: status.state };
+  }
+  if (stream.visibility === "private") return null;
+  if (stream.ownerEmail && !isApprovedCreator(db, stream.ownerEmail)) {
+    return null;
+  }
+  if (status.active) {
+    return { ...stream, locked: false, scheduleState: "active" };
+  }
+  if (status.state === "upcoming" && stream.allowPreview) {
+    return {
+      id: stream.id,
+      title: stream.title,
+      visibility: stream.visibility,
+      authorId: stream.authorId,
+      authorName: stream.authorName,
+      authorHandle: stream.authorHandle,
+      topic: stream.topic,
+      discipline: stream.discipline,
+      mode: stream.mode,
+      scheduledFor: stream.scheduledFor,
+      startsAt: stream.startsAt,
+      endsAt: stream.endsAt,
+      allowPreview: true,
+      durationMinutes: stream.durationMinutes,
+      viewersCount: 0,
+      description: "",
+      syllabusPoints: [],
+      streamNotes: [],
+      createdAt: stream.createdAt,
+      locked: true,
+      scheduleState: "upcoming",
+    };
+  }
+  return null;
 }
 
 export function canViewGoal(
   db: Database,
   goal: Goal,
   viewerEmail: string,
+  now: Date | number = Date.now(),
 ): boolean {
   if (!!viewerEmail && goal.ownerEmail === viewerEmail) return true;
-  return goal.isPublic && isApprovedCreator(db, goal.ownerEmail);
+  return (
+    goal.isPublic &&
+    isApprovedCreator(db, goal.ownerEmail) &&
+    isScheduleActive(goal, now)
+  );
+}
+
+/**
+ * Returns a viewer-safe representation of a goal:
+ * - Full goal for the owner or when public + active.
+ * - Sanitized locked preview (no description or milestones) when public,
+ *   upcoming, and `allowPreview` is enabled.
+ * - `null` otherwise.
+ */
+export function viewGoal(
+  db: Database,
+  goal: Goal,
+  viewerEmail: string,
+  now: Date | number = Date.now(),
+): GoalView | null {
+  const isOwner = !!viewerEmail && goal.ownerEmail === viewerEmail;
+  const status = evaluateSchedule(goal, now);
+  if (isOwner) {
+    return { ...goal, locked: false, scheduleState: status.state };
+  }
+  if (!goal.isPublic || !isApprovedCreator(db, goal.ownerEmail)) return null;
+  if (status.active) {
+    return { ...goal, locked: false, scheduleState: "active" };
+  }
+  if (status.state === "upcoming" && goal.allowPreview) {
+    return {
+      ...goal,
+      description: "",
+      milestones: [],
+      locked: true,
+      scheduleState: "upcoming",
+    };
+  }
+  return null;
 }

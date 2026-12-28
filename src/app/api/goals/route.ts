@@ -1,17 +1,23 @@
 import { NextResponse } from "next/server";
+import {
+  parseAllowPreview,
+  parseScheduleWindow,
+  ScheduleError,
+} from "@/lib/schedule";
 import { getSessionUser } from "@/lib/session";
 import { generateScaffoldedMilestones, readDb, writeDb } from "@/lib/store";
 import type { Goal } from "@/lib/types";
-import { canViewGoal, isApprovedCreator } from "@/lib/vetting";
+import { isApprovedCreator, viewGoal } from "@/lib/vetting";
 
 export async function GET() {
   const user = await getSessionUser();
   const db = readDb();
 
   const myGoals = db.goals.filter((g) => g.ownerEmail === user.email);
-  const inspirationGoals = db.goals.filter(
-    (g) => g.ownerEmail !== user.email && canViewGoal(db, g, user.email),
-  );
+  const inspirationGoals = db.goals
+    .filter((g) => g.ownerEmail !== user.email)
+    .map((g) => viewGoal(db, g, user.email))
+    .filter((g) => g !== null);
 
   return NextResponse.json({ myGoals, inspirationGoals });
 }
@@ -27,6 +33,9 @@ export async function POST(req: Request) {
     scaffoldingLevel?: number;
     isPublic?: boolean;
     inspiredBy?: string;
+    startsAt?: string;
+    endsAt?: string;
+    allowPreview?: boolean;
   };
 
   if (!body.title?.trim()) {
@@ -34,6 +43,16 @@ export async function POST(req: Request) {
       { error: "Goal title is required" },
       { status: 400 },
     );
+  }
+
+  let schedule;
+  try {
+    schedule = parseScheduleWindow(body.startsAt, body.endsAt);
+  } catch (err) {
+    if (err instanceof ScheduleError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
   }
 
   const level = Math.max(0, Math.min(100, body.scaffoldingLevel ?? 50));
@@ -60,6 +79,9 @@ export async function POST(req: Request) {
     scaffoldingLevel: level,
     isPublic: body.isPublic ?? false,
     inspiredBy: body.inspiredBy,
+    startsAt: schedule.startsAt,
+    endsAt: schedule.endsAt,
+    ...(parseAllowPreview(body.allowPreview) ? { allowPreview: true } : {}),
     milestones: generateScaffoldedMilestones(
       body.title.trim(),
       discipline,

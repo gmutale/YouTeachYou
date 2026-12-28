@@ -71,6 +71,10 @@ export async function POST(req: Request) {
     typeof form?.get("courseId") === "string"
       ? String(form.get("courseId"))
       : undefined;
+  const itemId =
+    typeof form?.get("itemId") === "string"
+      ? String(form.get("itemId"))
+      : undefined;
 
   const db = readDb();
   const check = validateUploadRequest(db, {
@@ -79,6 +83,7 @@ export async function POST(req: Request) {
     rawScope,
     universityId,
     courseId,
+    itemId,
     mimeType,
   });
   if (!check.ok) {

@@ -1,14 +1,30 @@
+import {
+  effectiveScheduleWindow,
+  evaluateSchedule,
+  isScheduleActive,
+  parseAllowPreview,
+  parseScheduleWindow,
+  resolveUpdatedSchedule,
+  ScheduleError,
+  type ScheduleWindow,
+} from "./schedule.ts";
 import type {
   ClonePolicy,
   CollabMode,
   CourseModule,
+  CourseTranslation,
   CuratedItem,
   Offer,
   University,
   Visibility,
 } from "./types";
 
-function role(uni: University, email: string, ownerApproved = true) {
+function role(
+  uni: University,
+  email: string,
+  ownerApproved = true,
+  now: Date | number = Date.now(),
+) {
   const owner = !!email && uni.ownerEmail === email;
   const editor =
     owner ||
@@ -17,12 +33,31 @@ function role(uni: University, email: string, ownerApproved = true) {
       uni.collabMode !== "solo" &&
       uni.collaborators.includes(email));
   const invited = !!email && !!uni.invitations?.includes(email);
-  const listed =
+  const audienceAllowed =
     ownerApproved &&
     (uni.visibility === "public" ||
       (uni.visibility === "invite-only" && invited));
-  const enrolled = ownerApproved && !!email && !!uni.learners?.includes(email);
-  return { owner, editor, invited, listed, enrolled };
+  const uniStatus = evaluateSchedule(uni, now);
+  const listed = audienceAllowed && uniStatus.active;
+  const previewOnly =
+    !editor &&
+    audienceAllowed &&
+    uniStatus.state === "upcoming" &&
+    Boolean(uni.allowPreview);
+  const enrolled =
+    ownerApproved &&
+    uniStatus.active &&
+    !!email &&
+    !!uni.learners?.includes(email);
+  return {
+    owner,
+    editor,
+    invited,
+    listed,
+    previewOnly,
+    enrolled,
+    scheduleState: uniStatus.state,
+  };
 }
 
 function access(
@@ -30,18 +65,52 @@ function access(
   course: CourseModule,
   email: string,
   ownerApproved = true,
+  now: Date | number = Date.now(),
 ) {
-  const { editor, listed, enrolled } = role(uni, email, ownerApproved);
+  const { editor, listed, previewOnly, enrolled } = role(
+    uni,
+    email,
+    ownerApproved,
+    now,
+  );
   const offer = course.visibilityOverride;
   const both = offer === "public" || offer === "inherit";
   const included = both || offer === "university";
   const separate = both || offer === "standalone";
   const direct = !!email && !!course.learners?.includes(email);
-  const visible = editor || (listed && (included || separate));
+  const courseStatus = evaluateSchedule(
+    effectiveScheduleWindow(uni, course),
+    now,
+  );
+  const courseActive = courseStatus.active;
+  const courseOwnStatus = evaluateSchedule(course, now);
+  const coursePreviewAllowed =
+    Boolean(course.allowPreview) ||
+    (previewOnly && courseOwnStatus.active);
+  const locked =
+    !editor &&
+    (listed || previewOnly) &&
+    (included || separate) &&
+    courseStatus.state === "upcoming" &&
+    coursePreviewAllowed;
+  const visible =
+    editor || (listed && courseActive && (included || separate)) || locked;
   const study =
-    editor || (listed && ((included && enrolled) || (separate && direct)));
+    editor ||
+    (listed &&
+      courseActive &&
+      ((included && enrolled) || (separate && direct)));
   const contribute = editor || (study && uni.collabMode === "open");
-  return { included, separate, direct, visible, study, contribute };
+  return {
+    included,
+    separate,
+    direct,
+    visible,
+    study,
+    contribute,
+    locked,
+    scheduleState: courseStatus.state,
+  };
 }
 
 function completedIds(uni: University, email: string) {
@@ -56,33 +125,128 @@ function completedIds(uni: University, email: string) {
   );
 }
 
+function sanitizeTranslationsForItems(
+  translations: Record<string, CourseTranslation> | undefined,
+  activeItemIds: Set<string>,
+  previewItemIds: Set<string>,
+): Record<string, CourseTranslation> {
+  if (!translations) return {};
+  const result: Record<string, CourseTranslation> = {};
+  for (const [lang, tr] of Object.entries(translations)) {
+    const items: Record<string, { title?: string; notes?: string }> = {};
+    if (tr.items) {
+      for (const [id, entry] of Object.entries(tr.items)) {
+        if (activeItemIds.has(id)) {
+          items[id] = entry;
+        } else if (previewItemIds.has(id) && entry.title) {
+          items[id] = { title: entry.title };
+        }
+      }
+    }
+    result[lang] = {
+      title: tr.title,
+      description: tr.description,
+      items,
+    };
+  }
+  return result;
+}
+
 export function universityView(
   uni: University,
   email: string,
   ownerApproved = true,
+  now: Date | number = Date.now(),
 ) {
-  const viewer = role(uni, email, ownerApproved);
-  if (!viewer.editor && !viewer.listed) return null;
+  const viewer = role(uni, email, ownerApproved, now);
+  if (!viewer.editor && !viewer.listed && !viewer.previewOnly) return null;
   const done = new Set(completedIds(uni, email));
   const courses = uni.courses.flatMap((course) => {
-    const rights = access(uni, course, email, ownerApproved);
+    const rights = access(uni, course, email, ownerApproved, now);
     if (!rights.visible) return [];
+
+    type ViewItem = CuratedItem & { locked: boolean };
+    let visibleItems: ViewItem[];
+    if (viewer.editor) {
+      visibleItems = course.items.map((item) => ({
+        ...item,
+        completed: done.has(item.id),
+        locked: false,
+      }));
+    } else if (!rights.study) {
+      visibleItems = [];
+    } else {
+      visibleItems = [];
+      for (const item of course.items) {
+        const status = evaluateSchedule(
+          effectiveScheduleWindow(uni, course, item),
+          now,
+        );
+        if (status.active) {
+          visibleItems.push({
+            ...item,
+            completed: done.has(item.id),
+            locked: false,
+          });
+        } else if (status.state === "upcoming" && item.allowPreview) {
+          visibleItems.push({
+            id: item.id,
+            type: item.type,
+            title: item.title,
+            authorName: item.authorName,
+            startsAt: item.startsAt,
+            endsAt: item.endsAt,
+            allowPreview: true,
+            completed: false,
+            addedAt: item.addedAt,
+            locked: true,
+          });
+        }
+      }
+    }
+
+    const activeCount = viewer.editor
+      ? course.items.length
+      : rights.locked
+        ? 0
+        : course.items.filter((item) =>
+            isScheduleActive(effectiveScheduleWindow(uni, course, item), now),
+          ).length;
+
+    const previewCount = viewer.editor
+      ? 0
+      : visibleItems.filter((item) => item.locked).length;
+
+    const activeItemIds = new Set(
+      visibleItems.filter((i) => !i.locked).map((i) => i.id),
+    );
+    const previewItemIds = new Set(
+      visibleItems.filter((i) => i.locked).map((i) => i.id),
+    );
+
     return [
       {
         id: course.id,
         title: course.title,
         department: course.department,
-        description: course.description,
+        description: rights.locked ? "" : course.description,
         visibilityOverride: course.visibilityOverride,
-        translations: course.translations ?? {},
+        startsAt: course.startsAt,
+        endsAt: course.endsAt,
+        allowPreview: Boolean(course.allowPreview),
+        translations: viewer.editor
+          ? (course.translations ?? {})
+          : rights.locked
+            ? {}
+            : sanitizeTranslationsForItems(
+                course.translations,
+                activeItemIds,
+                previewItemIds,
+              ),
         ...rights,
-        count: course.items.length,
-        items: rights.study
-          ? course.items.map((item) => ({
-              ...item,
-              completed: done.has(item.id),
-            }))
-          : [],
+        count: activeCount,
+        previewCount,
+        items: rights.study ? visibleItems : [],
       },
     ];
   });
@@ -109,17 +273,21 @@ export function universityView(
     name: uni.name,
     ownerName: uni.ownerName,
     motto: uni.motto,
-    manifesto: uni.manifesto,
+    manifesto: viewer.previewOnly ? "" : uni.manifesto,
     visibility: uni.visibility,
     collabMode: uni.collabMode,
     clonePolicy: uni.clonePolicy ?? "none",
     allowedCloners: viewer.owner ? (uni.allowedCloners ?? []) : undefined,
-    canClone: canCloneUniversity(uni, email, ownerApproved),
+    canClone: canCloneUniversity(uni, email, ownerApproved, now),
     clonedFrom: uni.clonedFrom,
     minPinLength: uni.minPinLength ?? 6,
     logoUrl: uni.logoUrl,
     brandPrimary: uni.brandPrimary,
     brandAccent: uni.brandAccent,
+    startsAt: uni.startsAt,
+    endsAt: uni.endsAt,
+    allowPreview: Boolean(uni.allowPreview),
+    locked: viewer.previewOnly,
     myProgressShared: Boolean(uni.progressSharing?.[email]?.learnerApproved),
     teacherRequestedProgress: Boolean(
       uni.progressSharing?.[email]?.teacherRequested,
@@ -127,7 +295,7 @@ export function universityView(
     courses,
     roster,
     ...viewer,
-    mine: viewer.editor || viewer.enrolled || courses.some((c) => c.direct),
+    mine: viewer.editor || viewer.enrolled || courses.some((c) => c.direct && !c.locked),
   };
 }
 
@@ -138,9 +306,10 @@ export function catalogue(
   universities: University[],
   email: string,
   isOwnerApproved: (ownerEmail: string) => boolean = () => true,
+  now: Date | number = Date.now(),
 ) {
   return universities
-    .map((u) => universityView(u, email, isOwnerApproved(u.ownerEmail)))
+    .map((u) => universityView(u, email, isOwnerApproved(u.ownerEmail), now))
     .filter((u) => u !== null);
 }
 
@@ -229,9 +398,10 @@ export function canCloneUniversity(
   uni: University,
   email: string,
   ownerApproved = true,
+  now: Date | number = Date.now(),
 ): boolean {
   if (!email) return false;
-  const viewer = role(uni, email, ownerApproved);
+  const viewer = role(uni, email, ownerApproved, now);
   if (!viewer.owner && !viewer.editor && !viewer.listed) return false;
   const policy = uni.clonePolicy ?? "none";
   if (policy === "everyone") return true;
@@ -241,6 +411,17 @@ export function canCloneUniversity(
     );
   }
   return false;
+}
+
+function parseScheduleOrCourseError<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof ScheduleError) {
+      throw new CourseError(err.message, err.status);
+    }
+    throw err;
+  }
 }
 const offer = (v: unknown) =>
   option<Offer>(v, [
@@ -277,6 +458,10 @@ export function createUniversity(
       403,
     );
   }
+  const schedule = parseScheduleOrCourseError(() =>
+    parseScheduleWindow(body.startsAt, body.endsAt),
+  );
+  const allowPreview = parseAllowPreview(body.allowPreview);
   return {
     id: crypto.randomUUID(),
     name: title(body.name),
@@ -286,13 +471,16 @@ export function createUniversity(
     manifesto: text(body.manifesto, 5000),
     visibility: vis,
     collabMode: collab,
+    startsAt: schedule.startsAt,
+    endsAt: schedule.endsAt,
+    ...(allowPreview ? { allowPreview: true } : {}),
     courses: [],
     collaborators: [],
     createdAt: new Date().toISOString(),
   };
 }
 
-function material(value: unknown) {
+function material(value: unknown, current?: ScheduleWindow) {
   const item = input(value);
   const type = option<CuratedItem["type"]>(item.type, [
     "reading",
@@ -307,6 +495,14 @@ function material(value: unknown) {
   ) {
     throw new CourseError("Use an http or https link.");
   }
+  const schedule = parseScheduleOrCourseError(() =>
+    current
+      ? resolveUpdatedSchedule(current, item)
+      : parseScheduleWindow(item.startsAt, item.endsAt),
+  );
+  const parsedPreview = parseAllowPreview(item.allowPreview);
+  const allowPreview =
+    parsedPreview !== undefined ? parsedPreview : current?.allowPreview;
   return {
     type,
     title: title(item.title),
@@ -319,6 +515,9 @@ function material(value: unknown) {
         ? item.fileSize
         : Number(item.fileSize) || undefined,
     mimeType: text(item.mimeType, 120) || undefined,
+    startsAt: schedule.startsAt,
+    endsAt: schedule.endsAt,
+    allowPreview: allowPreview ? true : undefined,
   };
 }
 
@@ -327,12 +526,17 @@ export function changeUniversity(
   uni: University,
   email: string,
   body: Input,
-  options: { ownerApproved?: boolean; actorApproved?: boolean } = {},
+  options: {
+    ownerApproved?: boolean;
+    actorApproved?: boolean;
+    now?: Date | number;
+  } = {},
 ) {
   const ownerApproved = options.ownerApproved ?? true;
   const actorApproved = options.actorApproved ?? true;
+  const now = options.now ?? Date.now();
   requireAccess(!!email);
-  const { owner, editor, listed } = role(uni, email, ownerApproved);
+  const { owner, editor, listed } = role(uni, email, ownerApproved, now);
   requireAccess(editor || listed);
   const action = body.action;
   switch (action) {
@@ -403,6 +607,16 @@ export function changeUniversity(
       if (body.brandAccent !== undefined) {
         uni.brandAccent = hexColor(body.brandAccent);
       }
+      if (body.startsAt !== undefined || body.endsAt !== undefined) {
+        const schedule = parseScheduleOrCourseError(() =>
+          resolveUpdatedSchedule(uni, body),
+        );
+        uni.startsAt = schedule.startsAt;
+        uni.endsAt = schedule.endsAt;
+      }
+      if (body.allowPreview !== undefined) {
+        uni.allowPreview = parseAllowPreview(body.allowPreview) ? true : undefined;
+      }
       return;
     case "inviteCollaborator":
     case "removeCollaborator":
@@ -441,7 +655,10 @@ export function changeUniversity(
       requireAccess(
         !owner &&
           listed &&
-          uni.courses.some((c) => access(uni, c, email).included),
+          uni.courses.some((c) => {
+            const r = access(uni, c, email, ownerApproved, now);
+            return r.included && !r.locked;
+          }),
       );
       uni.learners = withEmail(uni.learners, email);
       return;
@@ -463,12 +680,19 @@ export function changeUniversity(
           403,
         );
       }
+      const schedule = parseScheduleOrCourseError(() =>
+        parseScheduleWindow(body.startsAt, body.endsAt),
+      );
+      const allowPreview = parseAllowPreview(body.allowPreview);
       uni.courses.push({
         id: crypto.randomUUID(),
         title: title(body.courseTitle),
         department: text(body.department) || "General studies",
         description: text(body.description, 2000),
         visibilityOverride: nextOffer,
+        startsAt: schedule.startsAt,
+        endsAt: schedule.endsAt,
+        ...(allowPreview ? { allowPreview: true } : {}),
         items: [],
       });
       return;
@@ -477,7 +701,7 @@ export function changeUniversity(
 
   const course = uni.courses.find((c) => c.id === body.courseId);
   if (!course) throw new CourseError("Course unavailable.", 404);
-  const rights = access(uni, course, email, ownerApproved);
+  const rights = access(uni, course, email, ownerApproved, now);
   if (!rights.visible) throw new CourseError("Course unavailable.", 404);
   if (action === "moveCourse") {
     requireAccess(editor);
@@ -505,6 +729,18 @@ export function changeUniversity(
       course.title = title(body.courseTitle);
       course.department = text(body.department) || "General studies";
       course.description = text(body.description, 2000);
+      if (body.startsAt !== undefined || body.endsAt !== undefined) {
+        const schedule = parseScheduleOrCourseError(() =>
+          resolveUpdatedSchedule(course, body),
+        );
+        course.startsAt = schedule.startsAt;
+        course.endsAt = schedule.endsAt;
+      }
+      if (body.allowPreview !== undefined) {
+        course.allowPreview = parseAllowPreview(body.allowPreview)
+          ? true
+          : undefined;
+      }
       return;
     case "setTranslation": {
       requireAccess(editor);
@@ -533,7 +769,7 @@ export function changeUniversity(
       return;
     }
     case "enrolCourse":
-      requireAccess(!owner && listed && rights.separate);
+      requireAccess(!owner && listed && rights.separate && !rights.locked);
       course.learners = withEmail(course.learners, email);
       return;
     case "leaveCourse":
@@ -566,6 +802,19 @@ export function changeUniversity(
   const item = course.items[index];
   if (!item) throw new CourseError("Material unavailable.", 404);
   if (action === "toggleItem") {
+    if (!editor) {
+      const itemStatus = evaluateSchedule(
+        effectiveScheduleWindow(uni, course, item),
+        now,
+      );
+      if (!itemStatus.active) {
+        throw new CourseError(
+          itemStatus.reason ||
+            "This material is outside its scheduled availability window.",
+          403,
+        );
+      }
+    }
     const done = completedIds(uni, email);
     uni.progress ??= {};
     uni.progress[email] = done.includes(item.id)
@@ -576,7 +825,7 @@ export function changeUniversity(
   requireAccess(editor);
   switch (action) {
     case "updateItem":
-      Object.assign(item, material(body.item));
+      Object.assign(item, material(body.item, item));
       if (item.type !== "lecture") {
         delete item.sourceStreamId;
         delete item.authorName;
@@ -600,16 +849,35 @@ function move<T>(list: T[], index: number, direction: unknown) {
   list.splice(next, 0, entry);
 }
 
-function cloneCourseModule(source: CourseModule): CourseModule {
-  const now = new Date().toISOString();
+function cloneCourseModule(
+  source: CourseModule,
+  options: {
+    sourceUni?: University;
+    includeScheduled?: boolean;
+    now?: Date | number;
+  } = {},
+): CourseModule {
+  const nowIso = new Date().toISOString();
+  const refNow = options.now ?? Date.now();
+  const itemsToCopy = options.includeScheduled
+    ? source.items
+    : source.items.filter((item) =>
+        isScheduleActive(
+          effectiveScheduleWindow(options.sourceUni, source, item),
+          refNow,
+        ),
+      );
   return {
     id: crypto.randomUUID(),
     title: source.title,
     department: source.department,
     description: source.description,
     visibilityOverride: "private",
+    startsAt: source.startsAt,
+    endsAt: source.endsAt,
+    ...(source.allowPreview ? { allowPreview: true } : {}),
     learners: [],
-    items: source.items.map((item) => ({
+    items: itemsToCopy.map((item) => ({
       id: crypto.randomUUID(),
       type: item.type,
       title: item.title,
@@ -617,8 +885,11 @@ function cloneCourseModule(source: CourseModule): CourseModule {
       sourceStreamId: item.sourceStreamId,
       notes: item.notes,
       url: item.url,
+      startsAt: item.startsAt,
+      endsAt: item.endsAt,
+      ...(item.allowPreview ? { allowPreview: true } : {}),
       completed: false,
-      addedAt: now,
+      addedAt: nowIso,
     })),
   };
 }
@@ -633,13 +904,23 @@ export function cloneUniversity(
   clonerName: string,
   body: Input,
   sourceOwnerApproved = true,
+  now: Date | number = Date.now(),
 ): University {
   requireAccess(!!clonerEmail);
-  requireAccess(canCloneUniversity(source, clonerEmail, sourceOwnerApproved));
-
-  const visibleCourses = source.courses.filter(
-    (c) => access(source, c, clonerEmail, sourceOwnerApproved).visible,
+  requireAccess(
+    canCloneUniversity(source, clonerEmail, sourceOwnerApproved, now),
   );
+
+  const isSourceEditor = role(
+    source,
+    clonerEmail,
+    sourceOwnerApproved,
+    now,
+  ).editor;
+  const visibleCourses = source.courses.filter((c) => {
+    const r = access(source, c, clonerEmail, sourceOwnerApproved, now);
+    return r.visible && (isSourceEditor || !r.locked);
+  });
 
   return {
     id: crypto.randomUUID(),
@@ -664,7 +945,13 @@ export function cloneUniversity(
       name: source.name,
       ownerName: source.ownerName,
     },
-    courses: visibleCourses.map(cloneCourseModule),
+    courses: visibleCourses.map((c) =>
+      cloneCourseModule(c, {
+        sourceUni: source,
+        includeScheduled: isSourceEditor,
+        now,
+      }),
+    ),
     createdAt: new Date().toISOString(),
   };
 }
@@ -679,17 +966,32 @@ export function copyCourseToUniversity(
   targetUni: University,
   actorEmail: string,
   sourceOwnerApproved = true,
+  now: Date | number = Date.now(),
 ): CourseModule {
   requireAccess(!!actorEmail);
-  requireAccess(role(targetUni, actorEmail).editor);
+  requireAccess(role(targetUni, actorEmail, true, now).editor);
 
   const sourceCourse = sourceUni.courses.find((c) => c.id === courseId);
   if (!sourceCourse) throw new CourseError("Course unavailable.", 404);
-  requireAccess(
-    access(sourceUni, sourceCourse, actorEmail, sourceOwnerApproved).visible,
+  const isSourceEditor = role(
+    sourceUni,
+    actorEmail,
+    sourceOwnerApproved,
+    now,
+  ).editor;
+  const sourceAccess = access(
+    sourceUni,
+    sourceCourse,
+    actorEmail,
+    sourceOwnerApproved,
+    now,
   );
-
-  const copied = cloneCourseModule(sourceCourse);
+  requireAccess(sourceAccess.visible && (isSourceEditor || !sourceAccess.locked));
+  const copied = cloneCourseModule(sourceCourse, {
+    sourceUni,
+    includeScheduled: isSourceEditor,
+    now,
+  });
   targetUni.courses.push(copied);
   return copied;
 }

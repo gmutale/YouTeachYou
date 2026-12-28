@@ -13,11 +13,14 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import type { Goal } from "@/lib/types";
+import type { GoalView } from "@/lib/vetting";
+import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 
 interface GoalsHubProps {
   initialMyGoals: Goal[];
-  inspirationGoals: Goal[];
+  inspirationGoals: GoalView[];
 }
 
 function describeScaffolding(level: number): {
@@ -64,9 +67,19 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
   const [description, setDescription] = useState("");
   const [scaffoldingLevel, setScaffoldingLevel] = useState(50);
   const [isPublic, setIsPublic] = useState(false);
+  const [startsAt, setStartsAt] = useState("");
+  const [endsAt, setEndsAt] = useState("");
+  const [allowPreview, setAllowPreview] = useState(false);
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const [cardErrorByGoal, setCardErrorByGoal] = useState<
+    Record<string, string>
+  >({});
 
   const [newMilestoneByGoal, setNewMilestoneByGoal] = useState<
     Record<string, string>
+  >({});
+  const [newMilestoneScheduleByGoal, setNewMilestoneScheduleByGoal] = useState<
+    Record<string, { startsAt: string; endsAt: string }>
   >({});
 
   const descriptor = describeScaffolding(scaffoldingLevel);
@@ -74,6 +87,7 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
   async function handleCreateGoal(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
+    setGoalError(null);
     const res = await fetch("/api/goals", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -83,6 +97,9 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
         description,
         scaffoldingLevel,
         isPublic,
+        startsAt: startsAt || undefined,
+        endsAt: endsAt || undefined,
+        allowPreview,
       }),
     });
     if (res.ok) {
@@ -90,6 +107,12 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
       setMyGoals((prev) => [data.goal, ...prev]);
       setTitle("");
       setDescription("");
+      setStartsAt("");
+      setEndsAt("");
+      setAllowPreview(false);
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setGoalError(err.error || "Could not create goal.");
     }
   }
 
@@ -113,6 +136,7 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
   }
 
   async function patchGoal(goalId: string, payload: Record<string, unknown>) {
+    setCardErrorByGoal((prev) => ({ ...prev, [goalId]: "" }));
     const res = await fetch(`/api/goals/${goalId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -121,6 +145,14 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
     if (res.ok) {
       const data = (await res.json()) as { goal: Goal };
       setMyGoals((prev) => prev.map((g) => (g.id === goalId ? data.goal : g)));
+      return true;
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setCardErrorByGoal((prev) => ({
+        ...prev,
+        [goalId]: err.error || "Could not update goal.",
+      }));
+      return false;
     }
   }
 
@@ -190,6 +222,25 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
             className="w-full rounded-lg border border-[#d9ded6] px-3 py-2 text-sm outline-none focus:border-[#173e38]"
           />
         </div>
+
+        <ScheduleFields
+          startsAt={startsAt}
+          endsAt={endsAt}
+          allowPreview={allowPreview}
+          compact
+          onChange={({ startsAt: s, endsAt: e, allowPreview: p }) => {
+            setStartsAt(s);
+            setEndsAt(e);
+            setAllowPreview(p);
+          }}
+          helperText="Optional strict start and end date/time for this goal. Outside this window, milestones are locked and public sharing is paused."
+        />
+
+        {goalError && (
+          <div className="text-xs text-[#8A1F11]" role="alert">
+            {goalError}
+          </div>
+        )}
 
         {/* Scaffolding Slider */}
         <div className="rounded-xl border border-[#d9ded6] bg-[#f4f5ef] p-4 space-y-3">
@@ -282,6 +333,15 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
                     <p className="mt-1 text-xs text-[#4A4742]">
                       {goal.description}
                     </p>
+                    {(goal.startsAt || goal.endsAt) && (
+                      <div className="mt-2">
+                        <ScheduleBadge
+                          startsAt={goal.startsAt}
+                          endsAt={goal.endsAt}
+                          compact
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <button
@@ -293,6 +353,46 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
+
+                {cardErrorByGoal[goal.id] && (
+                  <div className="text-xs text-[#8A1F11]" role="alert">
+                    {cardErrorByGoal[goal.id]}
+                  </div>
+                )}
+
+                <details
+                  key={`${goal.id}-${goal.startsAt ?? ""}-${goal.endsAt ?? ""}-${goal.allowPreview ? "1" : "0"}`}
+                  className="rounded-xl border border-[#d9ded6] bg-[#faf9f4] px-3 py-2"
+                >
+                  <summary className="text-xs font-semibold text-[#173e38]">
+                    Strict start &amp; end dates
+                  </summary>
+                  <form
+                    className="mt-2 space-y-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const fd = new FormData(e.currentTarget);
+                      const ok = await patchGoal(goal.id, {
+                        startsAt: String(fd.get("startsAt") ?? ""),
+                        endsAt: String(fd.get("endsAt") ?? ""),
+                        allowPreview: fd.get("allowPreview") === "true",
+                      });
+                      const details = e.currentTarget.closest("details");
+                      if (ok && details) details.open = false;
+                    }}
+                  >
+                    <ScheduleFields
+                      startsAt={goal.startsAt}
+                      endsAt={goal.endsAt}
+                      allowPreview={goal.allowPreview}
+                      compact
+                      helperText="Outside this window, milestone progress is strictly locked and public visibility is paused."
+                    />
+                    <button type="submit" className="btn compact">
+                      Save dates
+                    </button>
+                  </form>
+                </details>
 
                 {/* Live Scaffolding Adjuster */}
                 <div className="rounded-xl bg-[#f4f5ef] p-3 space-y-2">
@@ -346,74 +446,183 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
 
                 {/* Milestones */}
                 <div className="space-y-2">
-                  {goal.milestones.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-start gap-2.5 rounded-lg border border-[#d9ded6] p-2.5"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          patchGoal(goal.id, { toggleMilestoneId: m.id })
-                        }
-                        className="mt-0.5 text-[#1F6F54]"
+                  {goal.milestones.map((m) => {
+                    const mStatus = evaluateSchedule(
+                      effectiveScheduleWindow(goal, m),
+                    );
+                    return (
+                      <div
+                        key={m.id}
+                        className="rounded-lg border border-[#d9ded6] p-2.5 space-y-2"
                       >
-                        {m.completed ? (
-                          <CheckCircle2 className="h-4 w-4" />
-                        ) : (
-                          <Circle className="h-4 w-4 text-[#506763]" />
-                        )}
-                      </button>
-                      <div>
-                        <div
-                          className={`text-xs font-semibold ${
-                            m.completed
-                              ? "line-through text-[#506763]"
-                              : "text-[#173e38]"
-                          }`}
-                        >
-                          {m.title}
+                        <div className="flex items-start gap-2.5">
+                          <button
+                            type="button"
+                            disabled={!mStatus.active}
+                            title={
+                              mStatus.active
+                                ? "Toggle milestone completion"
+                                : mStatus.reason
+                            }
+                            onClick={() =>
+                              patchGoal(goal.id, { toggleMilestoneId: m.id })
+                            }
+                            className="mt-0.5 text-[#1F6F54]"
+                          >
+                            {m.completed ? (
+                              <CheckCircle2 className="h-4 w-4" />
+                            ) : (
+                              <Circle className="h-4 w-4 text-[#506763]" />
+                            )}
+                          </button>
+                          <div className="grow min-w-0">
+                            <div
+                              className={`text-xs font-semibold ${
+                                m.completed
+                                  ? "line-through text-[#506763]"
+                                  : "text-[#173e38]"
+                              }`}
+                            >
+                              {m.title}
+                            </div>
+                            {(m.startsAt ||
+                              m.endsAt ||
+                              goal.startsAt ||
+                              goal.endsAt) && (
+                              <div className="mt-1">
+                                <ScheduleBadge
+                                  startsAt={m.startsAt}
+                                  endsAt={m.endsAt}
+                                  parentWindow={{
+                                    startsAt: goal.startsAt,
+                                    endsAt: goal.endsAt,
+                                  }}
+                                  compact
+                                />
+                              </div>
+                            )}
+                            {m.guidance && goal.scaffoldingLevel >= 20 && (
+                              <p className="mt-0.5 text-[11px] text-[#506763]">
+                                {m.guidance}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                        {m.guidance && goal.scaffoldingLevel >= 20 && (
-                          <p className="mt-0.5 text-[11px] text-[#506763]">
-                            {m.guidance}
-                          </p>
-                        )}
+                        <details
+                          key={`${m.id}-${m.startsAt ?? ""}-${m.endsAt ?? ""}`}
+                          className="ml-6 text-xs"
+                        >
+                          <summary className="text-[11px] font-semibold text-[#506763]">
+                            Milestone dates
+                          </summary>
+                          <form
+                            className="mt-2 space-y-2"
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const fd = new FormData(e.currentTarget);
+                              const ok = await patchGoal(goal.id, {
+                                updateMilestoneSchedule: {
+                                  milestoneId: m.id,
+                                  startsAt: String(fd.get("startsAt") ?? ""),
+                                  endsAt: String(fd.get("endsAt") ?? ""),
+                                },
+                              });
+                              const details =
+                                e.currentTarget.closest("details");
+                              if (ok && details) details.open = false;
+                            }}
+                          >
+                            <ScheduleFields
+                              startsAt={m.startsAt}
+                              endsAt={m.endsAt}
+                              showPreviewOption={false}
+                              parentWindow={{
+                                startsAt: goal.startsAt,
+                                endsAt: goal.endsAt,
+                              }}
+                              compact
+                              helperText="Strictly locks checking off this milestone outside these dates and times."
+                            />
+                            <button type="submit" className="btn compact pale">
+                              Save milestone dates
+                            </button>
+                          </form>
+                        </details>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <form
-                  className="flex gap-2"
-                  onSubmit={(e) => {
+                  className="space-y-2"
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     const text = newMilestoneByGoal[goal.id]?.trim();
                     if (!text) return;
-                    patchGoal(goal.id, { newMilestoneTitle: text });
-                    setNewMilestoneByGoal((prev) => ({
-                      ...prev,
-                      [goal.id]: "",
-                    }));
-                  }}
-                >
-                  <input
-                    value={newMilestoneByGoal[goal.id] ?? ""}
-                    onChange={(e) =>
+                    const sched = newMilestoneScheduleByGoal[goal.id];
+                    const ok = await patchGoal(goal.id, {
+                      newMilestoneTitle: text,
+                      newMilestoneStartsAt: sched?.startsAt || undefined,
+                      newMilestoneEndsAt: sched?.endsAt || undefined,
+                    });
+                    if (ok) {
                       setNewMilestoneByGoal((prev) => ({
                         ...prev,
-                        [goal.id]: e.target.value,
-                      }))
+                        [goal.id]: "",
+                      }));
+                      setNewMilestoneScheduleByGoal((prev) => ({
+                        ...prev,
+                        [goal.id]: { startsAt: "", endsAt: "" },
+                      }));
                     }
-                    placeholder="Add custom milestone..."
-                    className="flex-1 rounded-lg border border-[#d9ded6] px-3 py-1.5 text-xs outline-none focus:border-[#173e38]"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg border border-[#173e38] px-3 py-1.5 text-xs font-semibold text-[#173e38] hover:bg-[#173e38] hover:text-white"
-                  >
-                    Add
-                  </button>
+                  }}
+                >
+                  <div className="flex gap-2">
+                    <input
+                      value={newMilestoneByGoal[goal.id] ?? ""}
+                      onChange={(e) =>
+                        setNewMilestoneByGoal((prev) => ({
+                          ...prev,
+                          [goal.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Add custom milestone..."
+                      className="flex-1 rounded-lg border border-[#d9ded6] px-3 py-1.5 text-xs outline-none focus:border-[#173e38]"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg border border-[#173e38] px-3 py-1.5 text-xs font-semibold text-[#173e38] hover:bg-[#173e38] hover:text-white"
+                    >
+                      Add
+                    </button>
+                  </div>
+                  <details className="text-xs">
+                    <summary className="text-[11px] font-semibold text-[#506763]">
+                      Set strict start &amp; end dates for new milestone
+                    </summary>
+                    <div className="mt-2">
+                      <ScheduleFields
+                        startsAt={
+                          newMilestoneScheduleByGoal[goal.id]?.startsAt ?? ""
+                        }
+                        endsAt={
+                          newMilestoneScheduleByGoal[goal.id]?.endsAt ?? ""
+                        }
+                        showPreviewOption={false}
+                        parentWindow={{
+                          startsAt: goal.startsAt,
+                          endsAt: goal.endsAt,
+                        }}
+                        compact
+                        onChange={({ startsAt: s, endsAt: e }) =>
+                          setNewMilestoneScheduleByGoal((prev) => ({
+                            ...prev,
+                            [goal.id]: { startsAt: s, endsAt: e },
+                          }))
+                        }
+                      />
+                    </div>
+                  </details>
                 </form>
               </div>
             );
@@ -444,18 +653,44 @@ export function GoalsHub({ initialMyGoals, inspirationGoals }: GoalsHubProps) {
                 <h3 className="mt-1.5 text-base font-bold text-[#173e38]">
                   {insp.title}
                 </h3>
-                <p className="mt-1.5 text-xs text-[#4A4742]">
-                  {insp.description}
-                </p>
+                {insp.locked ? (
+                  <p className="mt-1.5 text-xs text-[#8c3517]">
+                    Preview only — details and forking unlock at the scheduled
+                    start time.
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-xs text-[#4A4742]">
+                    {insp.description}
+                  </p>
+                )}
+                {(insp.startsAt || insp.endsAt) && (
+                  <div className="mt-2">
+                    <ScheduleBadge
+                      startsAt={insp.startsAt}
+                      endsAt={insp.endsAt}
+                      compact
+                    />
+                  </div>
+                )}
               </div>
 
               <button
                 type="button"
+                disabled={Boolean(insp.locked)}
                 onClick={() => handleForkInspiration(insp)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#173e38] px-3 py-2 text-xs font-semibold text-[#173e38] hover:bg-[#173e38] hover:text-white"
               >
-                <CopyPlus className="h-3.5 w-3.5" />
-                Fork to My Goals
+                {insp.locked ? (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    Opens soon
+                  </>
+                ) : (
+                  <>
+                    <CopyPlus className="h-3.5 w-3.5" />
+                    Fork to My Goals
+                  </>
+                )}
               </button>
             </div>
           ))}

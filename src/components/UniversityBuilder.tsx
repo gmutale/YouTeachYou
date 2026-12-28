@@ -20,6 +20,7 @@ import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
 import { EmailUpgradePanel } from "./EmailUpgradePanel";
+import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
 
 type Props = {
@@ -106,6 +107,12 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
           defaultValue={uni?.manifesto}
         />
       </label>
+      <ScheduleFields
+        startsAt={uni?.startsAt}
+        endsAt={uni?.endsAt}
+        allowPreview={uni?.allowPreview}
+        helperText="Optional strict access window for this university. Outside these dates and times, learners cannot view, enrol in, or submit to any course in this university."
+      />
       {uni && (
         <>
           <label>
@@ -514,6 +521,11 @@ export function UniversityBuilder({
             </div>
             <h1>{uni.name}</h1>
             <p>{uni.motto || "Founded by " + uni.ownerName}</p>
+            {(uni.startsAt || uni.endsAt) && (
+              <div className="mb-3">
+                <ScheduleBadge startsAt={uni.startsAt} endsAt={uni.endsAt} />
+              </div>
+            )}
             {uni.editor ? (
               <a
                 className="btn"
@@ -525,6 +537,11 @@ export function UniversityBuilder({
                 <Plus size={17} />
                 New course
               </a>
+            ) : uni.locked ? (
+              <p className="text-sm font-semibold text-[#8c3517]">
+                Preview only — enrolment and course materials unlock at the
+                scheduled start time.
+              </p>
             ) : guest ? (
               <Link href={signIn} className="btn">
                 Sign in to enrol <ArrowRight size={16} />
@@ -650,7 +667,11 @@ export function UniversityBuilder({
                     <Plus size={16} />
                     Add a course
                   </summary>
-                  <CourseForm owner={uni.owner} save={save} />
+                  <CourseForm
+                    owner={uni.owner}
+                    save={save}
+                    parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
+                  />
                 </details>
               )}
               {courseId && !uni.courses.some((c) => c.id === courseId) && (
@@ -677,7 +698,23 @@ export function UniversityBuilder({
               </div>
               <div className="panel">
                 <div className="kicker">Founded by {uni.ownerName}</div>
-                <p>{uni.manifesto}</p>
+                {uni.locked ? (
+                  <p>
+                    Preview only — full details and enrolment open at the
+                    scheduled start time.
+                  </p>
+                ) : (
+                  <p>{uni.manifesto}</p>
+                )}
+                {(uni.startsAt || uni.endsAt) && (
+                  <div className="mb-3">
+                    <ScheduleBadge
+                      startsAt={uni.startsAt}
+                      endsAt={uni.endsAt}
+                      compact
+                    />
+                  </div>
+                )}
                 <b>
                   {uni.visibility === "private"
                     ? "Teaching team only"

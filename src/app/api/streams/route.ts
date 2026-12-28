@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
+import {
+  parseAllowPreview,
+  parseScheduleWindow,
+  ScheduleError,
+} from "@/lib/schedule";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import type { LectureStream, StreamMode } from "@/lib/types";
-import { canViewStream, isApprovedCreator } from "@/lib/vetting";
+import { isApprovedCreator, viewStream } from "@/lib/vetting";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -12,7 +17,9 @@ export async function GET(req: Request) {
 
   const user = await getSessionUser();
   const db = readDb();
-  let streams = db.streams.filter((s) => canViewStream(db, s, user.email));
+  let streams = db.streams
+    .map((s) => viewStream(db, s, user.email))
+    .filter((s) => s !== null);
 
   if (mode && mode !== "all") {
     streams = streams.filter((s) => s.mode === mode);
@@ -47,6 +54,9 @@ export async function POST(req: Request) {
     mode?: StreamMode;
     visibility?: "private" | "public";
     scheduledFor?: string;
+    startsAt?: string;
+    endsAt?: string;
+    allowPreview?: boolean;
     durationMinutes?: number;
     description?: string;
     syllabusPoints?: string[];
@@ -57,6 +67,16 @@ export async function POST(req: Request) {
       { error: "Title and discipline are required" },
       { status: 400 },
     );
+  }
+
+  let schedule;
+  try {
+    schedule = parseScheduleWindow(body.startsAt, body.endsAt);
+  } catch (err) {
+    if (err instanceof ScheduleError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
   }
 
   const db = readDb();
@@ -84,6 +104,9 @@ export async function POST(req: Request) {
     mode: body.mode ?? "live-impromptu",
     scheduledFor:
       body.mode === "scheduled" ? body.scheduledFor || "Soon" : undefined,
+    startsAt: schedule.startsAt,
+    endsAt: schedule.endsAt,
+    ...(parseAllowPreview(body.allowPreview) ? { allowPreview: true } : {}),
     durationMinutes: body.durationMinutes ?? 45,
     viewersCount: body.mode === "live-impromptu" ? 1 : 0,
     description:

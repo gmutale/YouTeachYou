@@ -11,13 +11,14 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
-import type { Author, LectureStream, UserPreferences } from "@/lib/types";
+import type { Author, UserPreferences } from "@/lib/types";
+import type { LectureStreamView } from "@/lib/vetting";
 
 interface TrackingHubProps {
   initialPreferences: UserPreferences;
   authors: Author[];
   allTopics: string[];
-  allStreams: LectureStream[];
+  allStreams: LectureStreamView[];
 }
 
 export function TrackingHub({
@@ -236,7 +237,9 @@ export function TrackingHub({
               >
                 <div className="flex items-center justify-between text-[11px] font-mono">
                   <span className="text-[#506763]">{stream.discipline}</span>
-                  {stream.mode === "live-impromptu" ? (
+                  {stream.locked ? (
+                    <span className="text-[#8c3517] font-bold">PREVIEW</span>
+                  ) : stream.mode === "live-impromptu" ? (
                     <span className="inline-flex items-center gap-1 text-[#b6421e] font-bold">
                       <Radio className="h-3 w-3" />
                       LIVE

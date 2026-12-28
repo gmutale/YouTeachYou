@@ -167,6 +167,7 @@ export function AssignmentPanel({
             fd.append("scope", "submission");
             fd.append("universityId", universityId);
             fd.append("courseId", courseId);
+            fd.append("itemId", itemId);
             const up = await fetch("/api/uploads", {
               method: "POST",
               body: fd,

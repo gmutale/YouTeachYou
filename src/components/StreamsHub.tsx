@@ -7,6 +7,7 @@ import {
   Calendar,
   Clock,
   Eye,
+  Lock,
   MessageSquarePlus,
   Play,
   Plus,
@@ -14,12 +15,16 @@ import {
   Search,
   Video,
 } from "lucide-react";
-import type { LectureStream, StreamMode } from "@/lib/types";
+import type { StreamMode } from "@/lib/types";
+import type { LectureStreamView } from "@/lib/vetting";
+import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 
 interface StreamsHubProps {
-  initialStreams: LectureStream[];
+  initialStreams: LectureStreamView[];
   destinations: { universityId: string; courseId: string; label: string }[];
   guest: boolean;
+  currentUserEmail?: string;
+  isAdmin?: boolean;
   initialFocusId?: string;
 }
 
@@ -27,9 +32,11 @@ export function StreamsHub({
   initialStreams,
   destinations,
   guest,
+  currentUserEmail = "",
+  isAdmin = false,
   initialFocusId,
 }: StreamsHubProps) {
-  const [streams, setStreams] = useState<LectureStream[]>(initialStreams);
+  const [streams, setStreams] = useState<LectureStreamView[]>(initialStreams);
   const [modeFilter, setModeFilter] = useState<"all" | StreamMode>("all");
   const [disciplineFilter, setDisciplineFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -46,7 +53,13 @@ export function StreamsHub({
   const [newScheduledFor, setNewScheduledFor] = useState(
     "Tomorrow · 17:00 UTC",
   );
+  const [newStartsAt, setNewStartsAt] = useState("");
+  const [newEndsAt, setNewEndsAt] = useState("");
+  const [newAllowPreview, setNewAllowPreview] = useState(false);
   const [newDescription, setNewDescription] = useState("");
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleSaved, setScheduleSaved] = useState<string | null>(null);
 
   const [noteText, setNoteText] = useState("");
   const [destination, setDestination] = useState("");
@@ -80,6 +93,7 @@ export function StreamsHub({
   async function handleCreateStream(e: React.FormEvent) {
     e.preventDefault();
     if (!newTitle.trim()) return;
+    setStreamError(null);
     const res = await fetch("/api/streams", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -88,16 +102,55 @@ export function StreamsHub({
         discipline: newDiscipline,
         mode: newMode,
         scheduledFor: newScheduledFor,
+        startsAt: newStartsAt || undefined,
+        endsAt: newEndsAt || undefined,
+        allowPreview: newAllowPreview,
         description: newDescription,
       }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { stream: LectureStream };
+      const data = (await res.json()) as { stream: LectureStreamView };
       setStreams((prev) => [data.stream, ...prev]);
       setFocusedId(data.stream.id);
       setShowGoLive(false);
       setNewTitle("");
       setNewDescription("");
+      setNewStartsAt("");
+      setNewEndsAt("");
+      setNewAllowPreview(false);
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setStreamError(err.error || "Could not create lecture.");
+    }
+  }
+
+  async function handleUpdateStreamSchedule(
+    e: React.FormEvent<HTMLFormElement>,
+  ) {
+    e.preventDefault();
+    if (!focusedStream) return;
+    setScheduleError(null);
+    setScheduleSaved(null);
+    const fd = new FormData(e.currentTarget);
+    const res = await fetch(`/api/streams/${focusedStream.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        startsAt: String(fd.get("startsAt") ?? ""),
+        endsAt: String(fd.get("endsAt") ?? ""),
+        allowPreview: fd.get("allowPreview") === "true",
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { stream: LectureStreamView };
+      setStreams((prev) =>
+        prev.map((s) => (s.id === data.stream.id ? data.stream : s)),
+      );
+      setScheduleSaved("Strict schedule saved.");
+      setTimeout(() => setScheduleSaved(null), 2500);
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setScheduleError(err.error || "Could not update schedule.");
     }
   }
 
@@ -110,7 +163,7 @@ export function StreamsHub({
       body: JSON.stringify({ text: noteText, timestamp: "LIVE" }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { stream: LectureStream };
+      const data = (await res.json()) as { stream: LectureStreamView };
       setStreams((prev) =>
         prev.map((s) => (s.id === data.stream.id ? data.stream : s)),
       );
@@ -118,7 +171,7 @@ export function StreamsHub({
     }
   }
 
-  async function handleCurateToUniversity(stream: LectureStream) {
+  async function handleCurateToUniversity(stream: LectureStreamView) {
     const target = destinations.find((d) => d.courseId === destination);
     if (!target) return;
     const res = await fetch(`/api/universities/${target.universityId}`, {
@@ -242,6 +295,23 @@ export function StreamsHub({
               className="w-full rounded-lg border border-[#d9ded6] px-3 py-2 text-sm"
             />
           </div>
+          <ScheduleFields
+            startsAt={newStartsAt}
+            endsAt={newEndsAt}
+            allowPreview={newAllowPreview}
+            compact
+            onChange={({ startsAt, endsAt, allowPreview }) => {
+              setNewStartsAt(startsAt);
+              setNewEndsAt(endsAt);
+              setNewAllowPreview(allowPreview);
+            }}
+            helperText="Optional strict start and end date/time. Outside this window, only you can view this lecture unless preview is enabled."
+          />
+          {streamError && (
+            <div className="text-xs text-[#8A1F11]" role="alert">
+              {streamError}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -331,7 +401,12 @@ export function StreamsHub({
               >
                 <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
                   <span className="text-[#506763]">{stream.discipline}</span>
-                  {stream.mode === "live-impromptu" ? (
+                  {stream.locked ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#fff0de] border border-[#e8c6a2] px-2 py-0.5 text-[10px] font-semibold text-[#8c3517]">
+                      <Lock className="h-2.5 w-2.5" />
+                      PREVIEW
+                    </span>
+                  ) : stream.mode === "live-impromptu" ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#b6421e] px-2 py-0.5 text-[10px] font-semibold text-white">
                       <Radio className="h-2.5 w-2.5" />
                       IMPROMPTU LIVE
@@ -352,6 +427,15 @@ export function StreamsHub({
                 <h3 className="mt-2 text-sm font-bold text-[#173e38]">
                   {stream.title}
                 </h3>
+                {(stream.startsAt || stream.endsAt) && (
+                  <div className="mt-1.5">
+                    <ScheduleBadge
+                      startsAt={stream.startsAt}
+                      endsAt={stream.endsAt}
+                      compact
+                    />
+                  </div>
+                )}
                 <div className="mt-1.5 flex items-center justify-between text-xs text-[#506763]">
                   <span>
                     {stream.authorName} ({stream.authorHandle})
@@ -389,121 +473,187 @@ export function StreamsHub({
                 </div>
 
                 <div className="my-8 flex flex-col items-center justify-center rounded-xl border border-white/15 bg-white/5 py-10 px-4 text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#b6421e] text-white shadow-lg">
-                    <Play className="h-6 w-6 ml-0.5" />
+                  <div
+                    className={`flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg ${
+                      focusedStream.locked ? "bg-white/15" : "bg-[#b6421e]"
+                    }`}
+                  >
+                    {focusedStream.locked ? (
+                      <Lock className="h-6 w-6" />
+                    ) : (
+                      <Play className="h-6 w-6 ml-0.5" />
+                    )}
                   </div>
                   <h2 className="mt-4 text-lg font-bold max-w-lg">
                     {focusedStream.title}
                   </h2>
                   <p className="mt-1 text-xs text-white/70">
-                    Streaming by {focusedStream.authorName} ·{" "}
-                    {focusedStream.viewersCount} scholars in room
+                    {focusedStream.locked
+                      ? `Preview by ${focusedStream.authorName} · Content unlocks at the scheduled start time`
+                      : `Streaming by ${focusedStream.authorName} · ${focusedStream.viewersCount} scholars in room`}
                   </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-white/80 max-w-md">
-                    {focusedStream.description}
-                  </p>
-                  {destinations.length > 0 && (
-                    <div className="w-full">
-                      <label>
-                        Save this lecture to
-                        <select
-                          className="block w-full bg-white text-black p-2 rounded-lg my-2"
-                          value={destination}
-                          onChange={(e) => setDestination(e.target.value)}
-                        >
-                          <option value="">Choose a course</option>
-                          {destinations.map((d) => (
-                            <option key={d.courseId} value={d.courseId}>
-                              {d.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        className="btn pale"
-                        disabled={!destination}
-                        onClick={() => handleCurateToUniversity(focusedStream)}
-                      >
-                        <BookmarkPlus size={16} /> Add to course
-                      </button>
-                      <div role="status">{curatedToast}</div>
+                  {(focusedStream.startsAt || focusedStream.endsAt) && (
+                    <div className="mt-3">
+                      <ScheduleBadge
+                        startsAt={focusedStream.startsAt}
+                        endsAt={focusedStream.endsAt}
+                        compact
+                      />
                     </div>
                   )}
                 </div>
+
+                {!focusedStream.locked && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-white/80 max-w-md">
+                      {focusedStream.description}
+                    </p>
+                    {destinations.length > 0 && (
+                      <div className="w-full">
+                        <label>
+                          Save this lecture to
+                          <select
+                            className="block w-full bg-white text-black p-2 rounded-lg my-2"
+                            value={destination}
+                            onChange={(e) => setDestination(e.target.value)}
+                          >
+                            <option value="">Choose a course</option>
+                            {destinations.map((d) => (
+                              <option key={d.courseId} value={d.courseId}>
+                                {d.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          className="btn pale"
+                          disabled={!destination}
+                          onClick={() => handleCurateToUniversity(focusedStream)}
+                        >
+                          <BookmarkPlus size={16} /> Add to course
+                        </button>
+                        <div role="status">{curatedToast}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Syllabus & Live Notes */}
               <div className="p-6 space-y-5">
-                <div>
-                  <h3 className="font-mono text-xs uppercase tracking-wider text-[#506763]">
-                    Session Outline
-                  </h3>
-                  <ul className="mt-2 space-y-1.5">
-                    {focusedStream.syllabusPoints.map((pt, i) => (
-                      <li
-                        key={i}
-                        className="flex items-start gap-2 text-sm text-[#173e38]"
+                {!guest &&
+                  (focusedStream.ownerEmail === currentUserEmail || isAdmin) && (
+                    <details
+                      key={`${focusedStream.id}-${focusedStream.startsAt ?? ""}-${focusedStream.endsAt ?? ""}-${focusedStream.allowPreview ? "1" : "0"}`}
+                      className="rounded-xl border border-[#d9ded6] bg-[#f4f5ef] px-4 py-2.5"
+                    >
+                      <summary className="text-xs font-semibold text-[#173e38]">
+                        Strict start &amp; end dates
+                      </summary>
+                      <form
+                        onSubmit={handleUpdateStreamSchedule}
+                        className="mt-3 space-y-3"
                       >
-                        <span className="font-mono text-xs text-[#b6421e] mt-0.5">
-                          0{i + 1}.
-                        </span>
-                        <span>{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="border-t border-[#d9ded6] pt-4">
-                  <h3 className="font-mono text-xs uppercase tracking-wider text-[#506763] mb-2">
-                    Live Lecture Notes ({focusedStream.streamNotes.length})
-                  </h3>
-
-                  <div className="space-y-2 max-h-48 overflow-y-auto mb-3">
-                    {focusedStream.streamNotes.length === 0 ? (
-                      <p className="text-xs text-[#506763]">
-                        No notes captured yet. Drop the first timestamped
-                        insight.
-                      </p>
-                    ) : (
-                      focusedStream.streamNotes.map((n) => (
-                        <div
-                          key={n.id}
-                          className="rounded-lg bg-[#f4f5ef] px-3 py-2 text-xs"
-                        >
-                          <span className="font-mono text-[#b6421e] mr-2">
-                            [{n.timestamp}]
-                          </span>
-                          <span className="font-semibold text-[#173e38] mr-1.5">
-                            {n.authorName}:
-                          </span>
-                          <span className="text-[#4A4742]">{n.text}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  {!guest && (
-                    <form onSubmit={handleAddNote} className="flex gap-2">
-                      <input
-                        value={noteText}
-                        onChange={(e) => setNoteText(e.target.value)}
-                        placeholder="Add a timestamped takeaway..."
-                        className="flex-1 rounded-lg border border-[#d9ded6] px-3 py-2 text-xs outline-none focus:border-[#173e38]"
-                      />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#173e38] px-3.5 py-2 text-xs font-semibold text-white"
-                      >
-                        <MessageSquarePlus className="h-3.5 w-3.5" />
-                        Post Note
-                      </button>
-                    </form>
+                        <ScheduleFields
+                          startsAt={focusedStream.startsAt}
+                          endsAt={focusedStream.endsAt}
+                          allowPreview={focusedStream.allowPreview}
+                          compact
+                          helperText="Outside this window, this lecture is strictly hidden from other viewers (unless preview is enabled) and notes cannot be posted by others."
+                        />
+                        {scheduleError && (
+                          <div className="text-xs text-[#8A1F11]" role="alert">
+                            {scheduleError}
+                          </div>
+                        )}
+                        {scheduleSaved && (
+                          <div className="text-xs text-[#164a43]" role="status">
+                            {scheduleSaved}
+                          </div>
+                        )}
+                        <button type="submit" className="btn compact">
+                          Save schedule
+                        </button>
+                      </form>
+                    </details>
                   )}
-                </div>
+                {focusedStream.locked ? (
+                  <div className="rounded-xl border border-[#e8c6a2] bg-[#fff0de] p-4 text-xs text-[#8c3517]">
+                    <strong>Locked preview:</strong> The lecture stream,
+                    description, session outline, and live notes will unlock
+                    automatically when the scheduled start date and time arrives.
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <h3 className="font-mono text-xs uppercase tracking-wider text-[#506763]">
+                        Session Outline
+                      </h3>
+                      <ul className="mt-2 space-y-1.5">
+                        {focusedStream.syllabusPoints.map((pt, i) => (
+                          <li
+                            key={i}
+                            className="flex items-start gap-2 text-sm text-[#173e38]"
+                          >
+                            <span className="font-mono text-xs text-[#b6421e] mt-0.5">
+                              0{i + 1}.
+                            </span>
+                            <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="border-t border-[#d9ded6] pt-4">
+                      <h3 className="font-mono text-xs uppercase tracking-wider text-[#506763] mb-2">
+                        Live Lecture Notes ({focusedStream.streamNotes.length})
+                      </h3>
+
+                      <div className="space-y-2 max-h-48 overflow-y-auto mb-3">
+                        {focusedStream.streamNotes.length === 0 ? (
+                          <p className="text-xs text-[#506763]">
+                            No notes captured yet. Drop the first timestamped
+                            insight.
+                          </p>
+                        ) : (
+                          focusedStream.streamNotes.map((n) => (
+                            <div
+                              key={n.id}
+                              className="rounded-lg bg-[#f4f5ef] px-3 py-2 text-xs"
+                            >
+                              <span className="font-mono text-[#b6421e] mr-2">
+                                [{n.timestamp}]
+                              </span>
+                              <span className="font-semibold text-[#173e38] mr-1.5">
+                                {n.authorName}:
+                              </span>
+                              <span className="text-[#4A4742]">{n.text}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {!guest && (
+                        <form onSubmit={handleAddNote} className="flex gap-2">
+                          <input
+                            value={noteText}
+                            onChange={(e) => setNoteText(e.target.value)}
+                            placeholder="Add a timestamped takeaway..."
+                            className="flex-1 rounded-lg border border-[#d9ded6] px-3 py-2 text-xs outline-none focus:border-[#173e38]"
+                          />
+                          <button
+                            type="submit"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#173e38] px-3.5 py-2 text-xs font-semibold text-white"
+                          >
+                            <MessageSquarePlus className="h-3.5 w-3.5" />
+                            Post Note
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           ) : null}

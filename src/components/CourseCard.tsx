@@ -9,6 +9,7 @@ import {
   CopyPlus,
   Download,
   ExternalLink,
+  Lock,
   Plus,
   Share2,
   Trash2,
@@ -31,9 +32,11 @@ import {
   registerOfflineAccount,
   unlockOfflineAccount,
 } from "@/lib/offlineAuth";
+import { effectiveScheduleWindow, type ScheduleWindow } from "@/lib/schedule";
 import type { CuratedItem } from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { ShareLink } from "./ShareLink";
 import { CourseCover } from "./CourseCover";
 import { TranslationEditor } from "./TranslationEditor";
@@ -43,10 +46,12 @@ export function CourseForm({
   course,
   owner,
   save,
+  parentWindow,
 }: {
   course?: CourseView;
   owner: boolean;
   save: Save;
+  parentWindow?: ScheduleWindow;
 }) {
   return (
     <form
@@ -89,6 +94,13 @@ export function CourseForm({
           defaultValue={course?.description}
         />
       </label>
+      <ScheduleFields
+        startsAt={course?.startsAt}
+        endsAt={course?.endsAt}
+        allowPreview={course?.allowPreview}
+        parentWindow={parentWindow}
+        helperText="Optional strict availability window for this course. Learners can only view, enrol in, download, or hand in work during this window."
+      />
       {owner && (
         <>
           <label>
@@ -126,11 +138,13 @@ function MaterialForm({
   courseId,
   item,
   save,
+  parentWindow,
 }: {
   universityId: string;
   courseId: string;
   item?: CuratedItem;
   save: Save;
+  parentWindow?: ScheduleWindow;
 }) {
   const [uploaded, setUploaded] = useState<{
     fileUrl?: string;
@@ -247,6 +261,13 @@ function MaterialForm({
           defaultValue={item?.notes}
         />
       </label>
+      <ScheduleFields
+        startsAt={item?.startsAt}
+        endsAt={item?.endsAt}
+        allowPreview={item?.allowPreview}
+        parentWindow={parentWindow}
+        helperText="Optional strict start and end date/time for this material or assignment. Outside this window it is hidden and hand-ins are strictly rejected."
+      />
       <small>
         Everyone studying this course can read these notes. To add a session
         from{" "}
@@ -463,15 +484,41 @@ export function CourseCard({
           </span>
           <span className="course-title">{displayTitle}</span>
           <small>
-            {uni.visibility === "private" ? "Private" : audience} ·{" "}
-            {c.study
-              ? `${c.items.filter((i) => i.completed).length} of ${c.count} complete`
-              : `${c.count} ${c.count === 1 ? "item" : "items"}`}
+            {uni.visibility === "private"
+              ? "Private"
+              : c.locked
+                ? "Preview · opens soon"
+                : audience}{" "}
+            ·{" "}
+            {c.locked
+              ? "Content locked until start"
+              : c.study
+                ? `${c.items.filter((i) => !i.locked && i.completed).length} of ${c.count} complete${c.previewCount ? ` · ${c.previewCount} upcoming` : ""}`
+                : `${c.count} ${c.count === 1 ? "item" : "items"}`}
           </small>
+          {(c.startsAt || c.endsAt || uni.startsAt || uni.endsAt) && (
+            <span className="mt-1.5 block">
+              <ScheduleBadge
+                startsAt={c.startsAt}
+                endsAt={c.endsAt}
+                parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
+                compact
+              />
+            </span>
+          )}
         </span>
       </summary>
       <div className="course-body">
         <p>{displayDescription}</p>
+        {(c.startsAt || c.endsAt || uni.startsAt || uni.endsAt) && (
+          <div className="mb-3">
+            <ScheduleBadge
+              startsAt={c.startsAt}
+              endsAt={c.endsAt}
+              parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
+            />
+          </div>
+        )}
         {availableLanguages.length > 0 && (
           <div className="row flow">
             <label className="text-xs">
@@ -630,8 +677,19 @@ export function CourseCard({
                 </button>
               </div>
             )}
-            <CourseForm course={c} owner={uni.owner} save={save} />
+            <CourseForm
+              course={c}
+              owner={uni.owner}
+              save={save}
+              parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
+            />
           </details>
+        ) : c.locked ? (
+          <p className="inline-flex items-center gap-1.5 text-sm font-medium text-[#8c3517]">
+            <Lock size={15} />
+            Preview only — enrolment and materials unlock at the scheduled start
+            time.
+          </p>
         ) : (
           <>
             {uni.enrolled && c.included && (
@@ -650,7 +708,13 @@ export function CourseCard({
               >
                 Sign in to enrol
               </Link>
-            ) : (
+            ) : c.locked ? (
+          <p className="inline-flex items-center gap-1.5 text-sm font-medium text-[#8c3517]">
+            <Lock size={15} />
+            Preview only — enrolment and materials unlock at the scheduled start
+            time.
+          </p>
+        ) : (
               !c.direct &&
               c.separate && (
                 <button
@@ -663,7 +727,7 @@ export function CourseCard({
             )}
           </>
         )}
-        {!guest && copyTargets.length > 0 && (
+        {!guest && !c.locked && copyTargets.length > 0 && (
           <div className="row flow">
             {copyTargets.length > 1 && (
               <select
@@ -711,31 +775,63 @@ export function CourseCard({
             </button>
           </div>
         )}
-        {c.study && !c.count && <p>No materials yet.</p>}
+        {c.study && !c.count && !c.previewCount && <p>No materials yet.</p>}
         {c.items.map((item, index) => {
           const act = (action: string, direction?: string) =>
             void save({ action, courseId, itemId: item.id, direction });
           const trItem = activeTranslation?.items?.[item.id];
           const itemTitle = trItem?.title || item.title;
-          const itemNotes = trItem?.notes || item.notes;
+          const itemNotes = item.locked ? undefined : trItem?.notes || item.notes;
           return (
             <article key={item.id} className="entry">
               <div className="row items-start">
-                <button
-                  className="tick"
-                  aria-label={`Complete ${itemTitle}`}
-                  aria-pressed={item.completed}
-                  onClick={() => act("toggleItem")}
-                >
-                  {item.completed ? <CheckCircle2 /> : <Circle />}
-                </button>
+                {item.locked ? (
+                  <span
+                    className="mt-0.5 text-[#8c3517]"
+                    aria-label={`${itemTitle} is locked until start`}
+                    title="Locked until scheduled start time"
+                  >
+                    <Lock size={18} />
+                  </span>
+                ) : (
+                  <button
+                    className="tick"
+                    aria-label={`Complete ${itemTitle}`}
+                    aria-pressed={item.completed}
+                    onClick={() => act("toggleItem")}
+                  >
+                    {item.completed ? <CheckCircle2 /> : <Circle />}
+                  </button>
+                )}
                 <div className="grow">
                   <div className="kicker">
                     {index + 1} · {item.type}
+                    {item.locked ? " · Preview" : ""}
                   </div>
                   <b>{itemTitle}</b>
+                  {(item.startsAt ||
+                    item.endsAt ||
+                    c.startsAt ||
+                    c.endsAt ||
+                    uni.startsAt ||
+                    uni.endsAt) && (
+                    <div className="mt-1">
+                      <ScheduleBadge
+                        startsAt={item.startsAt}
+                        endsAt={item.endsAt}
+                        parentWindow={effectiveScheduleWindow(uni, c)}
+                        compact
+                      />
+                    </div>
+                  )}
                   {item.authorName && (
                     <small className="block">{item.authorName}</small>
+                  )}
+                  {item.locked && (
+                    <p className="text-xs text-[#8c3517]">
+                      Preview only — content and files unlock at the scheduled
+                      start time.
+                    </p>
                   )}
                   {itemNotes && (
                     <p className="whitespace-pre-wrap">{itemNotes}</p>
@@ -805,10 +901,11 @@ export function CourseCard({
                     courseId={c.id}
                     item={item}
                     save={save}
+                    parentWindow={effectiveScheduleWindow(uni, c)}
                   />
                 </details>
               )}
-              {c.study && item.type === "project" && (
+              {c.study && !item.locked && item.type === "project" && (
                 <AssignmentPanel
                   ownerEmail={ownerEmail}
                   universityId={uni.id}
@@ -831,6 +928,7 @@ export function CourseCard({
               universityId={uni.id}
               courseId={c.id}
               save={save}
+              parentWindow={effectiveScheduleWindow(uni, c)}
             />
           </details>
         )}

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { ScheduleBadge } from "@/components/ScheduleControls";
 import { TrackingHub } from "@/components/TrackingHub";
 import {
   hasUniversityBranding,
@@ -9,7 +10,7 @@ import {
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canPublishUniversity, canViewStream } from "@/lib/vetting";
+import { canPublishUniversity, viewStream } from "@/lib/vetting";
 
 export default async function DiscoverPage({
   searchParams,
@@ -19,9 +20,9 @@ export default async function DiscoverPage({
   const user = await getSessionUser();
   const db = readDb();
   const prefs = getOrCreatePreferences(db, user.email);
-  const visibleStreams = db.streams.filter((s) =>
-    canViewStream(db, s, user.email),
-  );
+  const visibleStreams = db.streams
+    .map((s) => viewStream(db, s, user.email))
+    .filter((s) => s !== null);
   const allTopics = Array.from(
     new Set([
       ...visibleStreams.map((s) => s.discipline),
@@ -33,7 +34,7 @@ export default async function DiscoverPage({
   const query = typeof q === "string" ? q.trim().toLowerCase() : "";
   const results = catalogue(db.universities, user.email, (owner) =>
     canPublishUniversity(db, owner),
-  ).filter((u) => u.listed);
+  ).filter((u) => u.listed || u.previewOnly);
   return (
     <>
       <h1>Discover</h1>
@@ -84,11 +85,21 @@ export default async function DiscoverPage({
                   />
                 )}
                 {u.invited ? "Invitation" : u.visibility} · {u.ownerName}
+                {u.locked ? " · Preview" : ""}
               </div>
               <h2>
                 <Link href={`/university?id=${u.id}`}>{u.name}</Link>
               </h2>
               <p>{u.motto}</p>
+              {(u.startsAt || u.endsAt) && (
+                <div className="mb-3">
+                  <ScheduleBadge
+                    startsAt={u.startsAt}
+                    endsAt={u.endsAt}
+                    compact
+                  />
+                </div>
+              )}
               {courses.map((c) => (
                 <Link
                   key={c.id}
@@ -101,8 +112,22 @@ export default async function DiscoverPage({
                   <small>
                     {" "}
                     · {c.department} ·{" "}
-                    {c.separate ? "Available separately" : "University only"}
+                    {c.locked
+                      ? "Preview · opens soon"
+                      : c.separate
+                        ? "Available separately"
+                        : "University only"}
                   </small>
+                  {(c.startsAt || c.endsAt) && (
+                    <span className="mt-1 block">
+                      <ScheduleBadge
+                        startsAt={c.startsAt}
+                        endsAt={c.endsAt}
+                        parentWindow={{ startsAt: u.startsAt, endsAt: u.endsAt }}
+                        compact
+                      />
+                    </span>
+                  )}
                 </Link>
               ))}
               <Link className="text-link" href={`/university?id=${u.id}`}>

@@ -17,6 +17,8 @@ export interface OfflineCourseItem {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  startsAt?: string;
+  endsAt?: string;
   embeddedDataUrl?: string;
 }
 
@@ -27,11 +29,15 @@ export interface OfflineCoursePackage {
   exportedAt: string;
   universityId: string;
   universityName: string;
+  universityStartsAt?: string;
+  universityEndsAt?: string;
   ownerName: string;
   courseId: string;
   title: string;
   department: string;
   description?: string;
+  startsAt?: string;
+  endsAt?: string;
   preferredLanguage?: string;
   translations?: Record<string, CourseTranslation>;
   omittedFiles?: Array<{ fileName: string; reason: string }>;

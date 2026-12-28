@@ -201,6 +201,7 @@ export async function flushSubmissionQueue(
         fd.append("scope", "submission");
         fd.append("universityId", item.universityId);
         fd.append("courseId", item.courseId);
+        fd.append("itemId", item.itemId);
         fd.append("expectedOwnerEmail", norm);
 
         const upRes = await fetcher("/api/uploads", {

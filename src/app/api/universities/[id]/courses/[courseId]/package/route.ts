@@ -38,7 +38,10 @@ export async function GET(
 
   const omittedFiles: Array<{ fileName: string; reason: string }> = [];
 
-  const items = rawCourse.items.map((item) => {
+  // Export only unlocked, active items so upcoming preview stubs are never packaged offline.
+  const items = course.items
+    .filter((item) => !item.locked)
+    .map((item) => {
     let embeddedDataUrl: string | undefined;
     if (item.fileUrl?.startsWith("/api/uploads/")) {
       const fname = path.basename(decodeURIComponent(item.fileUrl));
@@ -70,6 +73,8 @@ export async function GET(
       fileName: item.fileName,
       fileSize: item.fileSize,
       mimeType: item.mimeType,
+      startsAt: item.startsAt,
+      endsAt: item.endsAt,
       embeddedDataUrl,
     };
   });
@@ -79,11 +84,15 @@ export async function GET(
     exportedAt: new Date().toISOString(),
     universityId: uni.id,
     universityName: uni.name,
+    universityStartsAt: uni.startsAt,
+    universityEndsAt: uni.endsAt,
     ownerName: uni.ownerName,
     courseId: rawCourse.id,
     title: rawCourse.title,
     department: rawCourse.department,
     description: rawCourse.description,
+    startsAt: rawCourse.startsAt,
+    endsAt: rawCourse.endsAt,
     preferredLanguage: user.preferredLanguage,
     translations: rawCourse.translations ?? {},
     omittedFiles,

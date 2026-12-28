@@ -106,6 +106,9 @@ export interface CuratedItem {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  startsAt?: string;
+  endsAt?: string;
+  allowPreview?: boolean;
   completed: boolean;
   addedAt: string;
 }
@@ -116,6 +119,9 @@ export interface CourseModule {
   department: string;
   visibilityOverride: Offer;
   description?: string;
+  startsAt?: string;
+  endsAt?: string;
+  allowPreview?: boolean;
   learners?: string[];
   translations?: Record<string, CourseTranslation>;
   items: CuratedItem[];
@@ -137,6 +143,9 @@ export interface University {
   logoUrl?: string;
   brandPrimary?: string;
   brandAccent?: string;
+  startsAt?: string;
+  endsAt?: string;
+  allowPreview?: boolean;
   inviteCode?: string;
   invitations?: string[];
   learners?: string[];
@@ -169,6 +178,9 @@ export interface LectureStream {
   discipline: string;
   mode: StreamMode;
   scheduledFor?: string;
+  startsAt?: string;
+  endsAt?: string;
+  allowPreview?: boolean;
   durationMinutes: number;
   viewersCount: number;
   description: string;
@@ -192,6 +204,8 @@ export interface GoalMilestone {
   id: string;
   title: string;
   guidance?: string;
+  startsAt?: string;
+  endsAt?: string;
   completed: boolean;
 }
 
@@ -204,6 +218,9 @@ export interface Goal {
   scaffoldingLevel: number; // 0 = Total Control, 100 = 100% Scaffolding/Help
   isPublic: boolean;
   inspiredBy?: string;
+  startsAt?: string;
+  endsAt?: string;
+  allowPreview?: boolean;
   milestones: GoalMilestone[];
   createdAt: string;
 }
