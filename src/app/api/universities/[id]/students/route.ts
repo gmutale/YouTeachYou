@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
+  adminConfirmStudentEmail,
   createStudentAccount,
   resetStudentPin,
   StudentError,
@@ -189,10 +190,12 @@ export async function PATCH(
   const body = (await req.json().catch(() => null)) as {
     action?:
       | "resetPin"
+      | "confirmEmail"
       | "toggleTeacherProgress"
       | "toggleLearnerProgress";
     studentId?: string;
     newPin?: string;
+    newEmail?: string;
     email?: string;
   } | null;
 
@@ -223,6 +226,24 @@ export async function PATCH(
       );
       writeDb(db);
       return NextResponse.json({ ok: true, id: student.id });
+    }
+
+    if (body?.action === "confirmEmail") {
+      if (uni.ownerEmail !== user.email && !user.isAdmin) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const { student } = adminConfirmStudentEmail(
+        db,
+        id,
+        body.studentId ?? "",
+        body.newEmail ?? "",
+      );
+      writeDb(db);
+      return NextResponse.json({
+        ok: true,
+        id: student.id,
+        email: student.email,
+      });
     }
 
     if (body?.action === "toggleTeacherProgress") {

@@ -22,8 +22,10 @@ export interface UploadRecord {
 export interface EmailUpgradeToken {
   oldEmail: string;
   newEmail: string;
-  code: string;
+  codeHash?: string;
+  code?: string;
   expiresAt: string;
+  attempts: number;
 }
 
 export interface UserAccount {

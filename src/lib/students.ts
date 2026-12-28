@@ -5,6 +5,8 @@ export const MAX_PIN_ATTEMPTS = 5;
 export const LOCKOUT_MS = 5 * 60 * 1000; // 5-minute short lockout
 export const DEFAULT_MIN_PIN_LENGTH = 6;
 export const LAST_ACTIVE_THROTTLE_MS = 5 * 60 * 1000;
+export const MAX_EMAIL_UPGRADE_ATTEMPTS = 5;
+export const EMAIL_UPGRADE_TTL_MS = 30 * 60 * 1000;
 
 export const GENERIC_STUDENT_AUTH_ERROR = "Invalid Student ID or PIN.";
 
@@ -299,10 +301,26 @@ export function requestEmailUpgrade(
   db.emailUpgrades[oldIdent] = {
     oldEmail: oldIdent,
     newEmail,
-    code,
-    expiresAt: new Date(nowMs + 30 * 60 * 1000).toISOString(),
+    codeHash: hashPin(code),
+    expiresAt: new Date(nowMs + EMAIL_UPGRADE_TTL_MS).toISOString(),
+    attempts: 0,
   };
   return { code, newEmail };
+}
+
+function verifyEmailUpgradeCode(
+  input: string,
+  token: { codeHash?: string; code?: string },
+): boolean {
+  if (token.codeHash) {
+    return verifyPin(input, token.codeHash);
+  }
+  if (token.code) {
+    const a = Buffer.from(input, "utf8");
+    const b = Buffer.from(token.code, "utf8");
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  return false;
 }
 
 export function confirmEmailUpgrade(
@@ -316,12 +334,31 @@ export function confirmEmailUpgrade(
   if (!token) {
     throw new StudentError("No pending email upgrade found.", 404);
   }
-  if (Date.parse(token.expiresAt) < nowMs) {
+  if (Date.parse(token.expiresAt) <= nowMs) {
     delete db.emailUpgrades[oldIdent];
     throw new StudentError("Confirmation code expired. Request a new one.", 400);
   }
-  if (token.code !== codeInput.trim()) {
-    throw new StudentError("Incorrect confirmation code.", 400);
+  if ((token.attempts ?? 0) >= MAX_EMAIL_UPGRADE_ATTEMPTS) {
+    delete db.emailUpgrades[oldIdent];
+    throw new StudentError(
+      "Too many incorrect attempts. Request a new confirmation code.",
+      429,
+    );
+  }
+  if (!verifyEmailUpgradeCode(codeInput.trim(), token)) {
+    token.attempts = (token.attempts ?? 0) + 1;
+    if (token.attempts >= MAX_EMAIL_UPGRADE_ATTEMPTS) {
+      delete db.emailUpgrades[oldIdent];
+      throw new StudentError(
+        "Too many incorrect attempts. Request a new confirmation code.",
+        429,
+      );
+    }
+    const remaining = MAX_EMAIL_UPGRADE_ATTEMPTS - token.attempts;
+    throw new StudentError(
+      `Incorrect confirmation code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`,
+      400,
+    );
   }
 
   const student = Object.values(db.students ?? {}).find(
@@ -341,6 +378,36 @@ export function confirmEmailUpgrade(
   migrateIdentityRecords(db, oldIdent, token.newEmail);
   delete db.emailUpgrades[oldIdent];
   return student;
+}
+
+export function adminConfirmStudentEmail(
+  db: Database,
+  universityId: string,
+  studentId: string,
+  newEmailInput: string,
+): { student: StudentAccount; oldIdent: string } {
+  const student = db.students?.[studentId.trim().toUpperCase()];
+  if (!student || student.universityId !== universityId) {
+    throw new StudentError("Student not found.", 404);
+  }
+  const newEmail = newEmailInput.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(newEmail)) {
+    throw new StudentError("Enter a valid email address.", 400);
+  }
+  if (isEmailTaken(db, newEmail, student.id)) {
+    throw new StudentError(
+      "That email already belongs to another account.",
+      409,
+    );
+  }
+
+  const oldIdent = studentIdentifier(student);
+  student.email = newEmail;
+  migrateIdentityRecords(db, oldIdent, newEmail);
+  if (db.emailUpgrades?.[oldIdent]) {
+    delete db.emailUpgrades[oldIdent];
+  }
+  return { student, oldIdent };
 }
 
 export function touchStudentActivity(

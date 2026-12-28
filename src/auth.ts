@@ -16,7 +16,7 @@ export const isGoogleOAuthConfigured = Boolean(
 
 export const demoEnabled = process.env.NODE_ENV === "development";
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   secret:
     process.env.AUTH_SECRET ||
     (demoEnabled ? "local-development-only" : undefined),
@@ -110,7 +110,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account?.provider === "student-pin") return true;
       return demoEnabled && account?.provider === "demo-google";
     },
-    jwt({ token, account }) {
+    jwt({ token, account, trigger, session }) {
       if (account) token.provider = account.provider;
       // Sessions from the former demo provider must never authorise production writes.
       if (
@@ -119,6 +119,32 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.provider !== "student-pin"
       )
         return null;
+      // If a student-PIN identity has been upgraded to a confirmed email,
+      // immediately move the session token to the new email so the old
+      // student:<id> identity is never used again.
+      if (typeof token.email === "string" && token.email.startsWith("student:")) {
+        const stuId = token.email.slice("student:".length).toUpperCase();
+        const db = readDb();
+        const student = db.students?.[stuId];
+        if (student?.email) {
+          token.email = student.email.toLowerCase();
+          token.sub = token.email;
+        }
+      } else if (
+        trigger === "update" &&
+        typeof session?.user?.email === "string" &&
+        typeof token.email === "string"
+      ) {
+        const db = readDb();
+        const requested = session.user.email.trim().toLowerCase();
+        const match = Object.values(db.students ?? {}).find(
+          (s) => s.email?.toLowerCase() === requested,
+        );
+        if (match && studentIdentifier(match) === requested) {
+          token.email = requested;
+          token.sub = requested;
+        }
+      }
       return token;
     },
     async session({ session, token }) {

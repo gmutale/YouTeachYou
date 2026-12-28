@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
+import { unstable_update } from "@/auth";
+import { isEmailDeliveryConfigured, sendEmail } from "@/lib/email";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
   confirmEmailUpgrade,
+  EMAIL_UPGRADE_TTL_MS,
   requestEmailUpgrade,
   StudentError,
   studentIdentifier,
 } from "@/lib/students";
+
+const EMAIL_DISABLED_ERROR =
+  "Self-serve email confirmation is unavailable until email delivery is configured. Ask your university administrator to confirm your email in person.";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -23,6 +29,7 @@ export async function GET() {
     email: student?.email,
     pinLoginEnabled: student?.pinLoginEnabled ?? true,
     pendingNewEmail: db.emailUpgrades?.[user.email]?.newEmail,
+    selfServeEnabled: isEmailDeliveryConfigured(),
   });
 }
 
@@ -42,22 +49,75 @@ export async function POST(req: Request) {
   const db = readDb();
   try {
     if (body?.action === "request") {
+      if (!isEmailDeliveryConfigured()) {
+        return NextResponse.json(
+          { error: EMAIL_DISABLED_ERROR },
+          { status: 503 },
+        );
+      }
       const result = requestEmailUpgrade(db, user.email, body.newEmail ?? "");
+      const ttlMinutes = Math.round(EMAIL_UPGRADE_TTL_MS / 60_000);
+      try {
+        await sendEmail({
+          to: result.newEmail,
+          subject: "Confirm your You Teach You email address",
+          text: [
+            "You requested to link this email address to your You Teach You account.",
+            "",
+            `Your confirmation code is: ${result.code}`,
+            "",
+            `This code expires in ${ttlMinutes} minutes. If you did not request this, you can ignore this email.`,
+          ].join("\n"),
+        });
+      } catch {
+        // Do not save a pending upgrade token if delivery failed.
+        return NextResponse.json(
+          {
+            error:
+              "Could not send the confirmation email right now. Please try again later or ask a university administrator to confirm your email in person.",
+          },
+          { status: 502 },
+        );
+      }
       writeDb(db);
+      // Never return the confirmation code in the HTTP response.
       return NextResponse.json({
         ok: true,
         newEmail: result.newEmail,
-        // Returned in-app until email delivery is added in a later phase
-        confirmationCode: result.code,
+        expiresInMinutes: ttlMinutes,
       });
     }
 
     if (body?.action === "confirm") {
-      const student = confirmEmailUpgrade(db, user.email, body.code ?? "");
-      writeDb(db);
+      if (!isEmailDeliveryConfigured()) {
+        return NextResponse.json(
+          { error: EMAIL_DISABLED_ERROR },
+          { status: 503 },
+        );
+      }
+      let student;
+      try {
+        student = confirmEmailUpgrade(db, user.email, body.code ?? "");
+      } finally {
+        // Always persist incremented failed attempt counts or expired/exhausted token removals.
+        writeDb(db);
+      }
+
+      let sessionRefreshed = false;
+      if (student.email) {
+        try {
+          await unstable_update({ user: { email: student.email } });
+          sessionRefreshed = true;
+        } catch {
+          sessionRefreshed = false;
+        }
+      }
+
       return NextResponse.json({
         ok: true,
         email: student.email,
+        oldEmail: user.email,
+        sessionRefreshed,
       });
     }
 
@@ -73,7 +133,10 @@ export async function POST(req: Request) {
       }
       if (!body.enabled && !student.email) {
         return NextResponse.json(
-          { error: "Add and confirm an email before turning off ID + PIN sign-in." },
+          {
+            error:
+              "Add and confirm an email before turning off ID + PIN sign-in.",
+          },
           { status: 400 },
         );
       }

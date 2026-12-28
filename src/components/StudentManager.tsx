@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, UserPlus } from "lucide-react";
+import { KeyRound, MailCheck, UserPlus } from "lucide-react";
 
 interface LearnerRow {
   ident: string;
@@ -46,6 +46,9 @@ export function StudentManager({
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);
   const [pinByStudent, setPinByStudent] = useState<Record<string, string>>({});
+  const [emailByStudent, setEmailByStudent] = useState<Record<string, string>>(
+    {},
+  );
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/universities/${universityId}/students`);
@@ -189,38 +192,79 @@ export function StudentManager({
 
             {l.email && <div>Email: {l.email}</div>}
 
-            {/* Volunteer PIN Reset for Student-PIN accounts */}
+            {/* Volunteer PIN Reset & In-Person Email Confirmation for Student-PIN accounts */}
             {l.isStudentPin && l.studentId && (
-              <div className="row flow">
-                <input
-                  type="password"
-                  minLength={minPinLength}
-                  value={pinByStudent[l.studentId] ?? ""}
-                  onChange={(e) =>
-                    setPinByStudent((prev) => ({
-                      ...prev,
-                      [l.studentId!]: e.target.value,
-                    }))
-                  }
-                  placeholder={`New PIN (min ${minPinLength} chars)...`}
-                />
-                <button
-                  type="button"
-                  className="btn compact pale"
-                  onClick={() =>
-                    patchLearner(
-                      {
-                        action: "resetPin",
-                        studentId: l.studentId,
-                        newPin: pinByStudent[l.studentId!],
-                      },
-                      `Reset PIN for ${l.studentId}.`,
-                    )
-                  }
-                >
-                  <KeyRound size={14} /> Reset PIN
-                </button>
-              </div>
+              <>
+                <div className="row flow">
+                  <input
+                    type="password"
+                    minLength={minPinLength}
+                    value={pinByStudent[l.studentId] ?? ""}
+                    onChange={(e) =>
+                      setPinByStudent((prev) => ({
+                        ...prev,
+                        [l.studentId!]: e.target.value,
+                      }))
+                    }
+                    placeholder={`New PIN (min ${minPinLength} chars)...`}
+                  />
+                  <button
+                    type="button"
+                    className="btn compact pale"
+                    onClick={() =>
+                      patchLearner(
+                        {
+                          action: "resetPin",
+                          studentId: l.studentId,
+                          newPin: pinByStudent[l.studentId!],
+                        },
+                        `Reset PIN for ${l.studentId}.`,
+                      )
+                    }
+                  >
+                    <KeyRound size={14} /> Reset PIN
+                  </button>
+                </div>
+                {isOwner && !l.email && (
+                  <div className="row flow">
+                    <input
+                      type="email"
+                      value={emailByStudent[l.studentId] ?? ""}
+                      onChange={(e) =>
+                        setEmailByStudent((prev) => ({
+                          ...prev,
+                          [l.studentId!]: e.target.value,
+                        }))
+                      }
+                      placeholder="Confirm email in person..."
+                    />
+                    <button
+                      type="button"
+                      className="btn compact pale"
+                      onClick={() => {
+                        const target = (emailByStudent[l.studentId!] ?? "").trim();
+                        if (!target) return;
+                        if (
+                          !confirm(
+                            `Confirm in person that ${target} belongs to ${l.displayName} (${l.studentId}) and move their courses, progress, and hand-ins to this email?`,
+                          )
+                        )
+                          return;
+                        void patchLearner(
+                          {
+                            action: "confirmEmail",
+                            studentId: l.studentId,
+                            newEmail: target,
+                          },
+                          `Confirmed email ${target} for ${l.studentId}.`,
+                        );
+                      }}
+                    >
+                      <MailCheck size={14} /> Confirm email
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Mutual Progress Sharing (works for ALL learners) */}
