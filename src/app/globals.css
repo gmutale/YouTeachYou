@@ -383,6 +383,36 @@ details.panel > summary {
 .notice button {
   text-decoration: underline;
 }
+.uni-branded {
+  --green: var(--uni-primary, #164a43);
+  --accent: var(--uni-accent, #b6421e);
+}
+.uni-branded .kicker {
+  color: var(--uni-primary, #34655c);
+}
+.uni-branded .btn:hover {
+  background: var(--uni-accent, var(--uni-primary, #0c352e));
+}
+.uni-branded.landscape,
+.uni-branded .landscape {
+  border-top: 4px solid var(--uni-primary, #164a43);
+  border-left: 4px solid var(--uni-accent, var(--uni-primary, #164a43));
+}
+.uni-branded.panel {
+  border-top: 4px solid var(--uni-primary, #164a43);
+}
+.uni-branded .course-body {
+  border-left-color: var(--uni-accent, var(--uni-primary, var(--line)));
+}
+.uni-branded .course-offer-accent {
+  border-left: 3px solid var(--uni-accent, var(--uni-primary, var(--line)));
+  padding-left: 12px;
+}
+.uni-logo {
+  border-radius: 6px;
+  object-fit: cover;
+  flex: none;
+}
 footer {
   border-top: 1px solid var(--line);
   padding-block: 18px;

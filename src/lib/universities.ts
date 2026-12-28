@@ -386,11 +386,14 @@ export function changeUniversity(
         const logo = text(body.logoUrl, 500);
         if (
           logo &&
-          !logo.startsWith("/api/uploads/") &&
-          (!URL.canParse(logo) ||
-            !["http:", "https:"].includes(new URL(logo).protocol))
+          (!logo.startsWith("/api/uploads/") ||
+            logo.includes("..") ||
+            logo.includes("?") ||
+            logo.includes("#"))
         ) {
-          throw new CourseError("Use an uploaded logo or an http/https URL.");
+          throw new CourseError(
+            "Upload a logo image instead of using an outside link.",
+          );
         }
         uni.logoUrl = logo || undefined;
       }

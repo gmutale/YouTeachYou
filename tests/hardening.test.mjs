@@ -269,7 +269,7 @@ test("private uploads enforce scope access and safe MIME types", () => {
   assert.equal(canAccessUpload(db, subUpload, "teacher@example.org", false), true);
 });
 
-test("university brand colour contrast check rejects low-contrast colours", () => {
+test("university brand colour contrast check rejects low-contrast colours and outside logo links", () => {
   assert.equal(hasReadableContrast("#174B41"), true);
   assert.equal(hasReadableContrast("#F0F0F0"), false);
   const uni = createUniversity("teacher@example.org", "Teacher", {
@@ -285,4 +285,21 @@ test("university brand colour contrast check rejects low-contrast colours", () =
       }),
     (err) => err instanceof CourseError,
   );
+  assert.throws(
+    () =>
+      changeUniversity(uni, "teacher@example.org", {
+        action: "updateSettings",
+        logoUrl: "https://external.example/logo.png",
+      }),
+    (err) => err instanceof CourseError,
+  );
+  changeUniversity(uni, "teacher@example.org", {
+    action: "updateSettings",
+    logoUrl: "/api/uploads/abc-logo.png",
+    brandPrimary: "#174B41",
+    brandAccent: "#8F2D19",
+  });
+  assert.equal(uni.logoUrl, "/api/uploads/abc-logo.png");
+  assert.equal(uni.brandPrimary, "#174B41");
+  assert.equal(uni.brandAccent, "#8F2D19");
 });

@@ -1,6 +1,11 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { TrackingHub } from "@/components/TrackingHub";
+import {
+  hasUniversityBranding,
+  universityBrandStyle,
+} from "@/lib/branding";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
@@ -60,9 +65,24 @@ export default async function DiscoverPage({
                 ),
             );
           if (!match && !courses.length) return null;
+          const branded = hasUniversityBranding(u);
           return (
-            <section key={u.id} className="panel">
+            <section
+              key={u.id}
+              className={branded ? "panel uni-branded" : "panel"}
+              style={universityBrandStyle(u)}
+            >
               <div className="kicker">
+                {u.logoUrl && (
+                  <Image
+                    src={u.logoUrl}
+                    alt=""
+                    width={22}
+                    height={22}
+                    unoptimized
+                    className="uni-logo h-[22px] w-[22px]"
+                  />
+                )}
                 {u.invited ? "Invitation" : u.visibility} · {u.ownerName}
               </div>
               <h2>
@@ -73,12 +93,15 @@ export default async function DiscoverPage({
                 <Link
                   key={c.id}
                   href={`/university?id=${u.id}&course=${c.id}#${c.id}`}
-                  className="entry block"
+                  className={
+                    branded ? "entry block course-offer-accent" : "entry block"
+                  }
                 >
-                  {c.title}{" "}
+                  <span className="font-semibold">{c.title}</span>{" "}
                   <small>
                     {" "}
-                    · {c.separate ? "Available separately" : "University only"}
+                    · {c.department} ·{" "}
+                    {c.separate ? "Available separately" : "University only"}
                   </small>
                 </Link>
               ))}

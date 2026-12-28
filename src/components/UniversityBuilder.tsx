@@ -4,7 +4,18 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, useRef, useEffect } from "react";
-import { ArrowRight, CopyPlus, Landmark, Plus, Users } from "lucide-react";
+import {
+  ArrowRight,
+  CopyPlus,
+  Landmark,
+  Plus,
+  Upload,
+  Users,
+} from "lucide-react";
+import {
+  hasUniversityBranding,
+  universityBrandStyle,
+} from "@/lib/branding";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
@@ -28,6 +39,38 @@ export type Save = (
 ) => void;
 
 function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
+  const [logoUrl, setLogoUrl] = useState(uni?.logoUrl ?? "");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
+
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !uni) return;
+    setUploadingLogo(true);
+    setLogoError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("scope", "logo");
+      fd.append("universityId", uni.id);
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) {
+        setLogoError(data.error || "Could not upload logo.");
+        return;
+      }
+      setLogoUrl(data.url);
+    } catch {
+      setLogoError("Could not upload logo. Check your connection.");
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = "";
+    }
+  }
+
   return (
     <form
       className="fields"
@@ -119,14 +162,54 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
               defaultValue={uni.minPinLength ?? 6}
             />
           </label>
-          <label>
-            University logo URL (or upload below)
-            <input
-              name="logoUrl"
-              placeholder="https:// or /api/uploads/..."
-              defaultValue={uni.logoUrl}
-            />
-          </label>
+          <div className="w-full space-y-2">
+            <div className="text-sm font-semibold">University logo</div>
+            <input type="hidden" name="logoUrl" value={logoUrl} />
+            <div className="row flow">
+              {logoUrl && (
+                <Image
+                  src={logoUrl}
+                  alt="University logo preview"
+                  width={36}
+                  height={36}
+                  unoptimized
+                  className="uni-logo h-9 w-9 border border-[#d9ded6]"
+                />
+              )}
+              <label className="btn compact pale cursor-pointer">
+                <Upload size={14} />
+                {uploadingLogo
+                  ? "Uploading logo..."
+                  : logoUrl
+                    ? "Replace logo"
+                    : "Upload logo (PNG, JPG, WebP, GIF)"}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={handleLogoUpload}
+                  className="hidden"
+                />
+              </label>
+              {logoUrl && (
+                <button
+                  type="button"
+                  className="text-link text-xs"
+                  onClick={() => setLogoUrl("")}
+                >
+                  Remove logo
+                </button>
+              )}
+            </div>
+            {logoError && (
+              <div className="text-xs text-[#8A1F11]" role="alert">
+                {logoError}
+              </div>
+            )}
+            <small>
+              Logos are uploaded and stored privately by You Teach You — no
+              outside links. Save settings after uploading.
+            </small>
+          </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <label>
               Primary brand colour
@@ -400,28 +483,20 @@ export function UniversityBuilder({
           </div>
         </section>
       ) : (
-        <>
-          <section
-            className="landscape"
-            style={
-              uni.brandPrimary || uni.brandAccent
-                ? ({
-                    borderColor: uni.brandAccent || uni.brandPrimary,
-                    "--uni-primary": uni.brandPrimary,
-                    "--uni-accent": uni.brandAccent,
-                  } as React.CSSProperties)
-                : undefined
-            }
-          >
+        <div
+          className={hasUniversityBranding(uni) ? "uni-branded" : undefined}
+          style={universityBrandStyle(uni)}
+        >
+          <section className="landscape">
             <div className="kicker">
               {uni.logoUrl ? (
                 <Image
                   src={uni.logoUrl}
                   alt=""
-                  width={24}
-                  height={24}
+                  width={28}
+                  height={28}
                   unoptimized
-                  className="h-6 w-6 rounded object-cover"
+                  className="uni-logo h-7 w-7"
                 />
               ) : (
                 <Landmark size={16} />
@@ -696,7 +771,7 @@ export function UniversityBuilder({
               )}
             </aside>
           </div>
-        </>
+        </div>
       )}
     </fieldset>
   );

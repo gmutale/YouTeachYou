@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowDown,
@@ -13,6 +14,10 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import {
+  hasUniversityBranding,
+  universityBrandStyle,
+} from "@/lib/branding";
 import {
   type OfflineCoursePackage,
   saveOfflineCourse,
@@ -355,12 +360,33 @@ export function CourseCard({
       ? "Course only"
       : "Teaching team only";
 
+  const branded = hasUniversityBranding(uni);
+  const brandStyle = universityBrandStyle(uni);
+
   return (
-    <details className="course" id={c.id} open={expanded}>
+    <details
+      className={branded ? "course uni-branded" : "course"}
+      style={brandStyle}
+      id={c.id}
+      open={expanded}
+    >
       <summary className="course-row">
         <CourseCover id={c.id} />
         <span>
-          <span className="kicker">{c.department}</span>
+          <span className="kicker">
+            {uni.logoUrl && (
+              <Image
+                src={uni.logoUrl}
+                alt=""
+                width={18}
+                height={18}
+                unoptimized
+                className="uni-logo h-[18px] w-[18px]"
+              />
+            )}
+            {c.department}
+            {uni.logoUrl ? ` · ${uni.name}` : ""}
+          </span>
           <span className="course-title">{displayTitle}</span>
           <small>
             {uni.visibility === "private" ? "Private" : audience} ·{" "}

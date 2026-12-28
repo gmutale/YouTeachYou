@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -7,6 +8,10 @@ import {
   SlidersHorizontal,
   BookOpen,
 } from "lucide-react";
+import {
+  hasUniversityBranding,
+  universityBrandStyle,
+} from "@/lib/branding";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
@@ -95,10 +100,28 @@ export default async function HomePage() {
           </Link>
         </section>
       ) : (
-        <section className="landscape">
+        <section
+          className={
+            next && hasUniversityBranding(next.u)
+              ? "landscape uni-branded"
+              : "landscape"
+          }
+          style={next ? universityBrandStyle(next.u) : undefined}
+        >
           <div className="kicker">
-            <BookOpen size={18} />
-            {next ? "Continue studying" : "My university"}
+            {next?.u.logoUrl ? (
+              <Image
+                src={next.u.logoUrl}
+                alt=""
+                width={20}
+                height={20}
+                unoptimized
+                className="uni-logo h-5 w-5"
+              />
+            ) : (
+              <BookOpen size={18} />
+            )}
+            {next ? `Continue studying · ${next.u.name}` : "My university"}
           </div>
           <h1>{next?.c.title ?? unis.find((u) => u.mine)?.name}</h1>
           <p>
@@ -122,41 +145,85 @@ export default async function HomePage() {
             ? unis
                 .flatMap((u) => u.courses.map((c) => ({ c, u })))
                 .slice(0, 4)
-                .map(({ u, c }) => (
+                .map(({ u, c }) => {
+                  const branded = hasUniversityBranding(u);
+                  return (
+                    <Link
+                      key={c.id}
+                      className={
+                        branded
+                          ? "course-row uni-branded course-offer-accent"
+                          : "course-row"
+                      }
+                      style={universityBrandStyle(u)}
+                      href={`/university?id=${u.id}&course=${c.id}#${c.id}`}
+                    >
+                      <CourseCover id={c.id} />
+                      <div>
+                        <div className="kicker">
+                          {u.logoUrl && (
+                            <Image
+                              src={u.logoUrl}
+                              alt=""
+                              width={16}
+                              height={16}
+                              unoptimized
+                              className="uni-logo h-4 w-4"
+                            />
+                          )}
+                          {c.department}
+                        </div>
+                        <h3>{c.title}</h3>
+                        <small>{u.name}</small>
+                      </div>
+                      <ChevronRight />
+                    </Link>
+                  );
+                })
+            : courses.map(({ c, u, href }) => {
+                const branded = hasUniversityBranding(u);
+                return (
                   <Link
                     key={c.id}
-                    className="course-row"
-                    href={`/university?id=${u.id}&course=${c.id}#${c.id}`}
+                    className={
+                      branded
+                        ? "course-row uni-branded course-offer-accent"
+                        : "course-row"
+                    }
+                    style={universityBrandStyle(u)}
+                    href={href}
                   >
                     <CourseCover id={c.id} />
                     <div>
-                      <div className="kicker">{c.department}</div>
+                      <div className="kicker">
+                        {u.logoUrl && (
+                          <Image
+                            src={u.logoUrl}
+                            alt=""
+                            width={16}
+                            height={16}
+                            unoptimized
+                            className="uni-logo h-4 w-4"
+                          />
+                        )}
+                        {c.department}
+                      </div>
                       <h3>{c.title}</h3>
-                      <small>{u.name}</small>
+                      <small>
+                        {c.items.filter((i) => i.completed).length} of {c.count}{" "}
+                        complete ·{" "}
+                        {u.visibility === "private"
+                          ? "Private"
+                          : u.editor
+                            ? "Teaching"
+                            : "Studying"}{" "}
+                        · {u.name}
+                      </small>
                     </div>
                     <ChevronRight />
                   </Link>
-                ))
-            : courses.map(({ c, u, href }) => (
-                <Link key={c.id} className="course-row" href={href}>
-                  <CourseCover id={c.id} />
-                  <div>
-                    <div className="kicker">{c.department}</div>
-                    <h3>{c.title}</h3>
-                    <small>
-                      {c.items.filter((i) => i.completed).length} of {c.count}{" "}
-                      complete ·{" "}
-                      {u.visibility === "private"
-                        ? "Private"
-                        : u.editor
-                          ? "Teaching"
-                          : "Studying"}{" "}
-                      · {u.name}
-                    </small>
-                  </div>
-                  <ChevronRight />
-                </Link>
-              ))}
+                );
+              })}
           {!courses.length && !newcomer && (
             <Link href="/university" className="btn">
               Open my library
