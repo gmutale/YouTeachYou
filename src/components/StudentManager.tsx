@@ -29,6 +29,24 @@ interface LearnerRow {
     status: string;
     createdAt: string;
   }> | null;
+  learningPaths?: Array<{
+    goalId: string;
+    title: string;
+    discipline: string;
+    sharedCoursesCompleted: number;
+    sharedCoursesTotal: number;
+    steps: Array<{
+      stepId: string;
+      universityId: string;
+      universityName: string;
+      courseId: string;
+      courseTitle: string;
+      progressShared: boolean;
+      completedCount: number | null;
+      totalCount: number | null;
+      status: "done" | "next" | "waiting" | "private";
+    }>;
+  }> | null;
 }
 
 export function StudentManager({
@@ -433,6 +451,34 @@ export function StudentManager({
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  )}
+                  {l.learningPaths && l.learningPaths.length > 0 && (
+                    <div className="pt-1.5 border-t space-y-1">
+                      <strong>
+                        Learning paths ({l.learningPaths.length}):
+                      </strong>
+                      {l.learningPaths.map((lp) => (
+                        <div key={lp.goalId} className="space-y-0.5">
+                          <div>
+                            <span className="font-semibold">{lp.title}</span>{" "}
+                            <span className="opacity-75">
+                              ({lp.sharedCoursesCompleted} of{" "}
+                              {lp.sharedCoursesTotal} shared courses done)
+                            </span>
+                          </div>
+                          <ul className="list-disc pl-4">
+                            {lp.steps.map((s) => (
+                              <li key={s.stepId}>
+                                {s.courseTitle} ({s.universityName}) —{" "}
+                                {s.progressShared
+                                  ? `${s.status === "done" ? "Done" : s.status === "next" ? "Next" : "Waiting"} (${s.completedCount} of ${s.totalCount} items)`
+                                  : "Progress private (another university)"}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

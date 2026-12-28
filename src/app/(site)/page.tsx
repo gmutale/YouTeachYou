@@ -12,6 +12,7 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import { buildLearningPathView } from "@/lib/learningPaths";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getUpcomingMeetupRemindersForUser } from "@/lib/studyCircles";
@@ -46,7 +47,9 @@ export default async function HomePage() {
         c.items.some((i) => !i.completed && i.sourceStreamId === s.id),
       ),
   );
-  const goals = db.goals.filter((g) => g.ownerEmail === email);
+  const goals = db.goals.filter(
+    (g) => !g.suggestedByUniversityId && g.ownerEmail === email,
+  );
   const myCertificates = isGuest
     ? []
     : (db.certificates ?? []).filter(
@@ -308,12 +311,23 @@ export default async function HomePage() {
                 </Link>
               )}
               {goals.slice(0, 2).map((g) => {
+                const hasPath = (g.pathCourses?.length ?? 0) > 0;
+                const pathView = hasPath
+                  ? buildLearningPathView(db, g, email, {
+                      preferredLanguage,
+                    })
+                  : null;
                 const remaining = g.milestones.filter((m) => !m.completed);
                 const complete = g.milestones.length - remaining.length;
+                const nextCourseStep = pathView?.steps.find(
+                  (s) => s.status === "next",
+                );
                 return (
                   <Link href="/goals" key={g.id} className="panel block mb-4">
-                    <div className="kicker">{g.discipline}</div>
-                    <h3>{g.title}</h3>
+                    <div className="kicker">
+                      {hasPath ? `Learning path · ${g.discipline}` : g.discipline}
+                    </div>
+                    <h3>{pathView?.translatedTitle ?? g.title}</h3>
                     {(g.startsAt || g.endsAt) && (
                       <div className="mb-2">
                         <ScheduleBadge
@@ -323,15 +337,39 @@ export default async function HomePage() {
                         />
                       </div>
                     )}
-                    <progress
-                      aria-label="Milestones completed"
-                      value={complete}
-                      max={g.milestones.length || 1}
-                    />
-                    <small>
-                      {complete} of {g.milestones.length} milestones complete
-                    </small>
-                    <p>{remaining[0] && "Next up · " + remaining[0].title}</p>
+                    {pathView ? (
+                      <>
+                        <progress
+                          aria-label="Courses completed"
+                          value={pathView.completedCoursesCount}
+                          max={pathView.totalCoursesCount || 1}
+                        />
+                        <small>
+                          {pathView.completedCoursesCount} of{" "}
+                          {pathView.totalCoursesCount} courses complete
+                        </small>
+                        <p>
+                          {nextCourseStep
+                            ? "Next up · " + nextCourseStep.translatedTitle
+                            : pathView.completedCoursesCount ===
+                                pathView.totalCoursesCount
+                              ? "All courses in this path complete"
+                              : ""}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <progress
+                          aria-label="Milestones completed"
+                          value={complete}
+                          max={g.milestones.length || 1}
+                        />
+                        <small>
+                          {complete} of {g.milestones.length} milestones complete
+                        </small>
+                        <p>{remaining[0] && "Next up · " + remaining[0].title}</p>
+                      </>
+                    )}
                     <b className="row">
                       <SlidersHorizontal size={16} />
                       Guidance set to {g.scaffoldingLevel}%

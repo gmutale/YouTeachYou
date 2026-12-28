@@ -16,6 +16,10 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import type {
+  AvailablePathCourse,
+  LearningPathView as LearningPathViewData,
+} from "@/lib/learningPathsShared";
 import type { DataModePreference } from "@/lib/types";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
@@ -26,11 +30,14 @@ import { ReadAloudSettings } from "./ReadAloud";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
 import { UniversityCirclesOversight } from "./UniversityCirclesOversight";
+import { UniversitySuggestedPaths } from "./UniversitySuggestedPaths";
 
 type Props = {
   university?: UniversityView;
   options: { id: string; name: string }[];
   editableUniversities?: { id: string; name: string }[];
+  suggestedPaths?: LearningPathViewData[];
+  availableCourses?: AvailablePathCourse[];
   create: boolean;
   guest: boolean;
   ownerEmail?: string;
@@ -384,6 +391,8 @@ export function UniversityBuilder({
   university: uni,
   options,
   editableUniversities = [],
+  suggestedPaths = [],
+  availableCourses = [],
   create,
   guest,
   ownerEmail = "",
@@ -731,6 +740,16 @@ export function UniversityBuilder({
                   onNotice={setNotice}
                 />
               ))}
+              <UniversitySuggestedPaths
+                universityId={uni.id}
+                universityName={uni.name}
+                initialPaths={suggestedPaths}
+                availableCourses={availableCourses}
+                canEdit={uni.editor}
+                guest={guest}
+                languageTag={preferredLanguage}
+                onNotice={setNotice}
+              />
             </section>
             <aside>
               <div className="section-head">

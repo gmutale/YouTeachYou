@@ -1,4 +1,8 @@
 import { UniversityBuilder } from "@/components/UniversityBuilder";
+import {
+  getAvailableCoursesForLearner,
+  getVisibleSuggestedPaths,
+} from "@/lib/learningPaths";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
@@ -28,6 +32,17 @@ export default async function UniversityPage({
   const editable = list
     .filter((u) => u.editor)
     .map(({ name, id }) => ({ name, id }));
+  const suggestedPaths = active
+    ? getVisibleSuggestedPaths(db, user.email, {
+        universityId: active.id,
+        preferredLanguage: user.preferredLanguage,
+      })
+    : [];
+  const availableCourses =
+    active && active.editor
+      ? getAvailableCoursesForLearner(db, user.email, user.preferredLanguage)
+      : [];
+
   return (
     <UniversityBuilder
       key={JSON.stringify([active?.id, params.new, params.course])}
@@ -35,6 +50,8 @@ export default async function UniversityPage({
       university={active}
       options={mine.map(({ name, id }) => ({ name, id }))}
       editableUniversities={editable}
+      suggestedPaths={suggestedPaths}
+      availableCourses={availableCourses}
       create={params.new === "1"}
       courseId={params.course}
       guest={user.isGuest}

@@ -5,11 +5,13 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Compass,
   Download,
   FileText,
   KeyRound,
   Lock,
   LogOut,
+  RefreshCw,
   Share2,
   Trash2,
   Upload,
@@ -18,6 +20,20 @@ import {
   WifiOff,
 } from "lucide-react";
 import { createCircleTranslator } from "@/lib/circleI18n";
+import {
+  type LearningPathView as LearningPathViewData,
+  learningPathViewToOfflineSnapshot,
+  offlineSnapshotToPathView,
+} from "@/lib/learningPathsShared";
+import {
+  loadOfflineLearningPathsWithReport,
+  removeOfflineLearningPath,
+  syncOfflineLearningPaths,
+} from "@/lib/offlinePaths";
+import {
+  createPathTranslator,
+  SUPPORTED_PATH_UI_LANGUAGES,
+} from "@/lib/pathI18n";
 import {
   estimatePackageBytes,
   formatBytes,
@@ -37,7 +53,7 @@ import {
   getMeetupReminderStatus,
   type UpcomingMeetupReminder,
 } from "@/lib/studyCirclesShared";
-import type { OfflineStudyCircle } from "@/lib/types";
+import type { OfflineLearningPath, OfflineStudyCircle } from "@/lib/types";
 import {
   changeOfflinePin,
   listOfflineAccounts,
@@ -68,6 +84,7 @@ import {
 import { AssignmentPanel } from "./AssignmentPanel";
 import { CertificatesPanel } from "./CertificatesPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
+import { LearningPathView } from "./LearningPathView";
 import { MeetupReminderBanner } from "./MeetupReminderBanner";
 import { QuizPanel } from "./QuizPanel";
 import { StudyCircleView } from "./StudyCircleView";
@@ -96,6 +113,9 @@ export function OfflineLibrary() {
   const [unlockedKey, setUnlockedKey] = useState<CryptoKey | null>(null);
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
   const [savedCircles, setSavedCircles] = useState<OfflineStudyCircle[]>([]);
+  const [savedPaths, setSavedPaths] = useState<OfflineLearningPath[]>([]);
+  const [offlinePathLang, setOfflinePathLang] = useState<string>("en");
+  const [syncingPaths, setSyncingPaths] = useState(false);
   const [activeCircleId, setActiveCircleId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const match = window.location.pathname.match(/\/circles\/([^/?#]+)/);
@@ -149,16 +169,23 @@ export function OfflineLibrary() {
 
   const refreshUnlockedData = useCallback(
     async (email: string, key: CryptoKey) => {
-      const [courseReport, circleReport, queueReport] = await Promise.all([
-        loadOfflineCoursesWithReport(email, key),
-        loadOfflineCirclesWithReport(email, key),
-        loadSubmissionQueueWithReport(email, key),
-      ]);
+      const [courseReport, circleReport, pathReport, queueReport] =
+        await Promise.all([
+          loadOfflineCoursesWithReport(email, key),
+          loadOfflineCirclesWithReport(email, key),
+          loadOfflineLearningPathsWithReport(email, key),
+          loadSubmissionQueueWithReport(email, key),
+        ]);
       setCourses(courseReport.courses);
       const fromPackages = courseReport.courses.flatMap(
         (c) => c.studyCircles ?? [],
       );
       setSavedCircles(mergeOfflineCircles(circleReport.circles, fromPackages));
+      setSavedPaths(pathReport.paths);
+      const preferred =
+        courseReport.courses[0]?.preferredLanguage ||
+        courseReport.courses[0]?.language;
+      if (preferred) setOfflinePathLang(preferred);
       setUnreadableCounts({
         courses: courseReport.unreadableCount,
         queue: queueReport.unreadableCount,
@@ -185,14 +212,20 @@ export function OfflineLibrary() {
     void Promise.all([
       loadOfflineCoursesWithReport(unlocked.email, unlockedKey),
       loadOfflineCirclesWithReport(unlocked.email, unlockedKey),
+      loadOfflineLearningPathsWithReport(unlocked.email, unlockedKey),
       loadSubmissionQueueWithReport(unlocked.email, unlockedKey),
-    ]).then(([courseReport, circleReport, queueReport]) => {
+    ]).then(([courseReport, circleReport, pathReport, queueReport]) => {
       if (!active) return;
       setCourses(courseReport.courses);
       const fromPackages = courseReport.courses.flatMap(
         (c) => c.studyCircles ?? [],
       );
       setSavedCircles(mergeOfflineCircles(circleReport.circles, fromPackages));
+      setSavedPaths(pathReport.paths);
+      const preferred =
+        courseReport.courses[0]?.preferredLanguage ||
+        courseReport.courses[0]?.language;
+      if (preferred) setOfflinePathLang(preferred);
       setUnreadableCounts({
         courses: courseReport.unreadableCount,
         queue: queueReport.unreadableCount,
@@ -201,6 +234,34 @@ export function OfflineLibrary() {
     return () => {
       active = false;
     };
+  }, [unlocked, unlockedKey]);
+
+  const handleSyncOfflinePathsFromServer = useCallback(async () => {
+    if (!unlocked?.email || !unlockedKey) return;
+    setSyncingPaths(true);
+    try {
+      const res = await fetch("/api/goals", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        myPathViews?: LearningPathViewData[];
+      };
+      const snapshots = (data.myPathViews ?? [])
+        .filter((pv) => pv.steps.length > 0)
+        .map((pv) => learningPathViewToOfflineSnapshot(pv));
+      const updated = await syncOfflineLearningPaths(
+        snapshots,
+        unlocked.email,
+        unlockedKey,
+      );
+      setSavedPaths(updated);
+      setNotice(
+        `Saved ${updated.length} learning path${updated.length === 1 ? "" : "s"} encrypted for offline use.`,
+      );
+    } catch {
+      // Offline — keep existing encrypted IndexedDB snapshot
+    } finally {
+      setSyncingPaths(false);
+    }
   }, [unlocked, unlockedKey]);
 
   function clearResetFlow() {
@@ -405,6 +466,7 @@ export function OfflineLibrary() {
     setUnlockedKey(null);
     setCourses([]);
     setSavedCircles([]);
+    setSavedPaths([]);
     setActiveCircleId(null);
     setUnreadableCounts({ courses: 0, queue: 0 });
     setPin("");
@@ -967,6 +1029,130 @@ export function OfflineLibrary() {
 
       <ReadAloudSettings isGuest />
 
+      {/* Saved Encrypted Learning Paths */}
+      {(() => {
+        const { t: tPath } = createPathTranslator(offlinePathLang);
+        const downloadedCourseKeys = new Set(
+          courses.map((c) => `${c.universityId}::${c.courseId}`),
+        );
+        const canRefreshOnline = Boolean(
+          onlineProfile?.signedIn &&
+            onlineProfile.email?.toLowerCase() ===
+              unlocked.email.toLowerCase(),
+        );
+        if (savedPaths.length === 0 && !canRefreshOnline) return null;
+
+        return (
+          <section className="panel space-y-4">
+            <div className="row between flow">
+              <div className="kicker">
+                <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+                {tPath("savedPathsOfflineHeading")} ({savedPaths.length})
+              </div>
+              <div className="row flow">
+                <select
+                  aria-label={tPath("languageLabel")}
+                  value={offlinePathLang}
+                  onChange={(e) => setOfflinePathLang(e.target.value)}
+                  className="rounded-md border border-[#b6c5bd] bg-white px-2 py-1 text-xs"
+                >
+                  {SUPPORTED_PATH_UI_LANGUAGES.map((opt) => (
+                    <option key={opt.tag} value={opt.tag}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {canRefreshOnline && (
+                  <button
+                    type="button"
+                    disabled={syncingPaths}
+                    onClick={() => void handleSyncOfflinePathsFromServer()}
+                    className="btn compact pale"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {tPath("syncPathsOffline")}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {savedPaths.length === 0 ? (
+              <p className="text-xs opacity-85">
+                No learning paths saved offline yet. Create a path in{" "}
+                <Link href="/goals" className="underline font-semibold">
+                  Goals
+                </Link>{" "}
+                and tap <strong>{tPath("syncPathsOffline")}</strong> to store it
+                encrypted on this device.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {savedPaths.map((snapshot) => {
+                  const pathView = offlineSnapshotToPathView(
+                    snapshot,
+                    offlinePathLang,
+                  );
+                  return (
+                    <article
+                      key={snapshot.goalId}
+                      className="rounded-xl border border-[#d9ded6] bg-white p-4 space-y-3"
+                    >
+                      <div className="row between flow">
+                        <div>
+                          <div className="kicker">{snapshot.discipline}</div>
+                          <h3 className="!my-0.5 text-base font-bold text-[#173e38]">
+                            {pathView.translatedTitle}
+                          </h3>
+                          {pathView.translatedDescription && (
+                            <p className="!my-0.5 text-xs text-[#506763]">
+                              {pathView.translatedDescription}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="text-link text-xs"
+                          aria-label={`${tPath("deletePath")}: ${pathView.translatedTitle}`}
+                          onClick={async () => {
+                            await removeOfflineLearningPath(
+                              unlocked.email,
+                              snapshot.goalId,
+                              unlockedKey ?? undefined,
+                            );
+                            await refreshUnlockedData(
+                              unlocked.email,
+                              unlockedKey!,
+                            );
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <LearningPathView
+                        path={pathView}
+                        languageTag={offlinePathLang}
+                        offlineMode
+                        downloadedCourseKeys={downloadedCourseKeys}
+                        onOpenOfflineCourse={(uId, cId) => {
+                          const el = document.getElementById(
+                            `offline-course-${uId}-${cId}`,
+                          );
+                          if (el) {
+                            el.scrollIntoView({ behavior: "smooth" });
+                            el.focus?.();
+                          }
+                        }}
+                      />
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {(() => {
         const activeCircle = activeCircleId
           ? savedCircles.find((c) => c.circleId === activeCircleId)
@@ -1162,6 +1348,8 @@ export function OfflineLibrary() {
             return (
               <section
                 key={pkg.courseId}
+                id={`offline-course-${pkg.universityId}-${pkg.courseId}`}
+                tabIndex={-1}
                 className={branded ? "panel uni-branded space-y-4" : "panel space-y-4"}
                 style={brandStyle}
               >
