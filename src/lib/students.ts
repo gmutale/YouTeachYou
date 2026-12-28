@@ -480,6 +480,26 @@ function migrateIdentityRecords(
     }
   }
 
+  for (const review of db.courseReviews ?? []) {
+    if (review.reviewerEmail === oldIdent) {
+      review.reviewerEmail = newIdent;
+    }
+    if (review.hiddenBy === oldIdent) {
+      review.hiddenBy = newIdent;
+    }
+    if (review.teacherReply?.authorEmail === oldIdent) {
+      review.teacherReply.authorEmail = newIdent;
+    }
+    for (const flag of review.flags ?? []) {
+      if (flag.reporterEmail === oldIdent) {
+        flag.reporterEmail = newIdent;
+      }
+      if (flag.resolvedBy === oldIdent) {
+        flag.resolvedBy = newIdent;
+      }
+    }
+  }
+
   for (const goal of db.goals ?? []) {
     if (goal.ownerEmail === oldIdent) {
       goal.ownerEmail = newIdent;

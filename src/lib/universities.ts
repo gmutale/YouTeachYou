@@ -334,6 +334,7 @@ export function universityView(
     clonedFrom: uni.clonedFrom,
     minPinLength: uni.minPinLength ?? 6,
     studyCircleMaxMembers: uni.studyCircleMaxMembers ?? 8,
+    reviewCompletionThresholdPercent: uni.reviewCompletionThresholdPercent ?? 50,
     allowStudentPublicPortfolios: Boolean(uni.allowStudentPublicPortfolios),
     studentDisplayNameRule: uni.studentDisplayNameRule ?? "learner-choice",
     defaultLowDataMode: Boolean(uni.defaultLowDataMode),
@@ -858,6 +859,18 @@ export function changeUniversity(
           );
         }
         uni.studyCircleMaxMembers = n;
+      }
+      if (
+        body.reviewCompletionThresholdPercent !== undefined &&
+        body.reviewCompletionThresholdPercent !== ""
+      ) {
+        const n = Number(body.reviewCompletionThresholdPercent);
+        if (!Number.isInteger(n) || n < 1 || n > 100) {
+          throw new CourseError(
+            "Course review completion threshold must be a whole percentage between 1 and 100.",
+          );
+        }
+        uni.reviewCompletionThresholdPercent = n;
       }
       if (body.defaultLowDataMode !== undefined) {
         const v = body.defaultLowDataMode;

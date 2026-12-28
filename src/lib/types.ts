@@ -517,6 +517,7 @@ export interface University {
   clonedFrom?: { id: string; name: string; ownerName: string };
   minPinLength?: number;
   studyCircleMaxMembers?: number; // Default 8, configurable per university (2–100)
+  reviewCompletionThresholdPercent?: number; // Default 50 (1–100), share of course items completed to review
   defaultStudentsAreChildren?: boolean; // Defaults to true for university-made student accounts
   allowStudentPublicPortfolios?: boolean; // Defaults to false; turning off hides every student public portfolio at once
   studentDisplayNameRule?: StudentDisplayNameRule; // Defaults to "learner-choice"
@@ -920,6 +921,60 @@ export interface OfflinePortfolioSnapshot {
   savedAt: string;
 }
 
+export type ReviewQuestionId =
+  | "instructionsClear"
+  | "projectsUseful"
+  | "paceManageable"
+  | "recommendToFriend";
+
+export type ReviewScaleValue = "yes" | "partly" | "no";
+
+export type ReviewAnswers = Record<ReviewQuestionId, ReviewScaleValue>;
+
+export type ReviewFlagReason =
+  | "personal-attack"
+  | "guideline-breach"
+  | "spam-or-off-topic"
+  | "privacy-concern";
+
+export interface CourseReviewFlag {
+  id: string;
+  reporterEmail: string;
+  reason: ReviewFlagReason;
+  detail?: string;
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolution?: "dismissed" | "hidden";
+}
+
+export interface CourseReviewTeacherReply {
+  body: string;
+  authorEmail: string;
+  authorDisplayName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CourseReview {
+  id: string;
+  universityId: string;
+  courseId: string;
+  reviewerEmail: string;
+  reviewerDisplayName: string;
+  isStudentAccountReview: boolean;
+  answers: ReviewAnswers;
+  comment?: string;
+  status: "visible" | "hidden";
+  hiddenReason?: string;
+  hiddenBy?: string;
+  hiddenAt?: string;
+  teacherReply?: CourseReviewTeacherReply;
+  flags: CourseReviewFlag[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -937,6 +992,7 @@ export interface Database {
   studyCirclePosts: StudyCirclePost[];
   teachBacks: TeachBack[];
   teachBackComments: TeachBackComment[];
+  courseReviews: CourseReview[];
   portfolios: Record<string, Portfolio>;
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
