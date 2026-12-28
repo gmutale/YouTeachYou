@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { ArrowRight, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { registerOfflineAccount } from "@/lib/offlineAuth";
 
 interface SignInClientProps {
   googleEnabled: boolean;
@@ -71,6 +72,29 @@ export function SignInClient({
           : res.error,
       );
       return;
+    }
+    try {
+      const profileRes = await fetch("/api/account/offline-profile", {
+        cache: "no-store",
+      });
+      if (profileRes.ok) {
+        const profile = (await profileRes.json()) as {
+          signedIn?: boolean;
+          email?: string;
+          displayName?: string;
+          studentId?: string;
+        };
+        if (profile.signedIn && profile.email) {
+          await registerOfflineAccount({
+            email: profile.email,
+            displayName: profile.displayName || profile.email,
+            studentId: profile.studentId || studentId.trim().toUpperCase(),
+            pin: studentPin.trim(),
+          });
+        }
+      }
+    } catch {
+      // Do not block sign-in if browser storage is unavailable
     }
     window.location.href = destination || "/university";
   }

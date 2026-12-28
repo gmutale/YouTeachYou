@@ -1,4 +1,4 @@
-import { idbDelete, idbGetAll, idbPut } from "./idb";
+import { idbDelete, idbGetAll, idbPut } from "./idb.ts";
 
 export interface QueuedSubmission {
   localId: string;

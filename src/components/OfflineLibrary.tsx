@@ -1,8 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, Share2, Trash2, Upload, WifiOff } from "lucide-react";
+import {
+  Download,
+  Lock,
+  LogOut,
+  Share2,
+  Trash2,
+  Upload,
+  UserCheck,
+  WifiOff,
+} from "lucide-react";
 import {
   estimatePackageBytes,
   formatBytes,
@@ -12,27 +21,133 @@ import {
   saveOfflineCourse,
   shareOrDownloadCoursePackage,
 } from "@/lib/offline";
+import {
+  listOfflineAccounts,
+  OFFLINE_MIN_PIN_LENGTH,
+  type OfflineAccountSummary,
+  registerOfflineAccount,
+  unlockOfflineAccount,
+} from "@/lib/offlineAuth";
 import { AssignmentPanel } from "./AssignmentPanel";
 
-export function OfflineLibrary({
-  ownerEmail,
-  isGuest,
-}: {
-  ownerEmail: string;
-  isGuest: boolean;
-}) {
+interface OnlineProfile {
+  signedIn: boolean;
+  email?: string;
+  displayName?: string;
+  studentId?: string;
+}
+
+export function OfflineLibrary() {
+  const [accounts, setAccounts] = useState<OfflineAccountSummary[]>([]);
+  const [selectedEmail, setSelectedEmail] = useState<string>("");
+  const [pin, setPin] = useState("");
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+
+  const [unlocked, setUnlocked] = useState<OfflineAccountSummary | null>(null);
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
   const [langByCourse, setLangByCourse] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Optional online-only check so a user who signed in with Google (no PIN)
+  // can set a device offline PIN to unlock their downloaded courses offline.
+  const [onlineProfile, setOnlineProfile] = useState<OnlineProfile | null>(
+    null,
+  );
+  const [setupPin, setSetupPin] = useState("");
+  const [setupError, setSetupError] = useState<string | null>(null);
+
+  const refreshAccounts = useCallback(async () => {
+    const list = await listOfflineAccounts();
+    setAccounts(list);
+    setSelectedEmail((prev) =>
+      prev && list.some((a) => a.email === prev) ? prev : (list[0]?.email ?? ""),
+    );
+  }, []);
+
   useEffect(() => {
-    if (!ownerEmail) return;
-    void loadOfflineCourses(ownerEmail).then(setCourses);
-  }, [ownerEmail]);
+    void Promise.resolve().then(() => refreshAccounts());
+    fetch("/api/account/offline-profile", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<OnlineProfile>) : null))
+      .then((data) => {
+        if (data?.signedIn && data.email) setOnlineProfile(data);
+      })
+      .catch(() => {
+        // Offline — picker works entirely from IndexedDB
+      });
+  }, [refreshAccounts]);
+
+  useEffect(() => {
+    if (!unlocked?.email) return;
+    let active = true;
+    void loadOfflineCourses(unlocked.email).then((list) => {
+      if (active) setCourses(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [unlocked]);
+
+  async function handleUnlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedEmail || !pin.trim()) {
+      setUnlockError("Choose your account and enter your PIN.");
+      return;
+    }
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const result = await unlockOfflineAccount(selectedEmail, pin);
+      if (!result.ok) {
+        setUnlockError(result.error);
+        setPin("");
+        await refreshAccounts();
+        return;
+      }
+      setUnlocked(result.account);
+      setPin("");
+      setNotice(null);
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  async function handleSetupDevicePin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onlineProfile?.signedIn || !onlineProfile.email) return;
+    setSetupError(null);
+    try {
+      const saved = await registerOfflineAccount({
+        email: onlineProfile.email,
+        displayName: onlineProfile.displayName || onlineProfile.email,
+        studentId: onlineProfile.studentId,
+        pin: setupPin,
+      });
+      setSetupPin("");
+      await refreshAccounts();
+      setSelectedEmail(saved.email);
+      setNotice(
+        `Offline PIN saved on this device for ${saved.displayName}. Pick your account and enter your PIN to unlock.`,
+      );
+    } catch (err) {
+      setSetupError(
+        err instanceof Error ? err.message : "Could not save offline PIN.",
+      );
+    }
+  }
+
+  function handleSwitchUser() {
+    setUnlocked(null);
+    setCourses([]);
+    setPin("");
+    setUnlockError(null);
+    setNotice(null);
+    void refreshAccounts();
+  }
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !ownerEmail) return;
+    if (!file || !unlocked?.email) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as OfflineCoursePackage;
@@ -40,7 +155,7 @@ export function OfflineLibrary({
         setNotice("Not a valid You Teach You course package.");
         return;
       }
-      const next = await saveOfflineCourse(parsed, ownerEmail);
+      const next = await saveOfflineCourse(parsed, unlocked.email);
       setCourses(next);
       setNotice(`Imported “${parsed.title}” for offline study.`);
     } catch {
@@ -50,27 +165,180 @@ export function OfflineLibrary({
     }
   }
 
-  if (isGuest || !ownerEmail) {
+  const needsOnlinePinSetup =
+    Boolean(onlineProfile?.signedIn && onlineProfile.email) &&
+    !accounts.some(
+      (a) => a.email === onlineProfile?.email?.toLowerCase(),
+    );
+
+  if (!unlocked) {
     return (
-      <section className="panel space-y-3 max-w-xl">
-        <div className="kicker">
-          <WifiOff className="inline h-3.5 w-3.5 mr-1" />
-          Offline Library
-        </div>
-        <h1>Sign in to open your saved courses</h1>
-        <p className="text-sm opacity-85">
-          On shared devices, downloaded courses and queued hand-ins are kept
-          private to your account.
-        </p>
-        <Link className="btn compact" href="/signin?next=/offline">
-          Sign in
-        </Link>
-      </section>
+      <div className="space-y-6 max-w-xl">
+        <section className="panel space-y-4">
+          <div className="kicker">
+            <WifiOff className="inline h-3.5 w-3.5 mr-1" />
+            Offline Library
+          </div>
+          <h1>Unlock your offline courses</h1>
+          <p className="text-sm opacity-85">
+            On shared devices, each person&apos;s downloaded courses and queued
+            hand-ins stay private until unlocked with their own PIN.
+          </p>
+
+          {notice && (
+            <div className="panel text-xs" role="status">
+              {notice}
+            </div>
+          )}
+
+          {accounts.length > 0 ? (
+            <form onSubmit={handleUnlock} className="fields">
+              <div className="w-full space-y-2">
+                <div className="text-xs font-semibold">
+                  Choose an account on this device
+                </div>
+                <div className="space-y-2">
+                  {accounts.map((acc) => {
+                    const active = selectedEmail === acc.email;
+                    return (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEmail(acc.email);
+                          setUnlockError(null);
+                        }}
+                        className={`w-full text-left rounded-lg border px-3 py-2 text-sm transition ${
+                          active
+                            ? "border-[#164a43] bg-white font-semibold"
+                            : "border-[#d9ded6] bg-[#faf9f4]"
+                        }`}
+                      >
+                        <div>
+                          {acc.displayName}
+                          {acc.studentId ? (
+                            <span className="ml-2 font-mono text-xs opacity-75">
+                              ({acc.studentId})
+                            </span>
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label>
+                Enter your PIN
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  placeholder="Your PIN or password"
+                />
+              </label>
+
+              {unlockError && (
+                <div className="text-xs text-[#8A1F11]" role="alert">
+                  {unlockError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={unlocking || !selectedEmail}
+                className="btn compact"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                {unlocking ? "Checking PIN..." : "Unlock offline library"}
+              </button>
+            </form>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm opacity-85">
+                No accounts have been unlocked for offline study on this device
+                yet. Sign in while online with your Student ID and PIN to save
+                courses for offline use.
+              </p>
+              <Link className="btn compact" href="/signin?next=/offline">
+                Sign in
+              </Link>
+            </div>
+          )}
+
+          {accounts.length > 0 && (
+            <div className="pt-2 border-t text-xs opacity-80">
+              Not listed?{" "}
+              <Link className="underline" href="/signin?next=/offline">
+                Sign in online
+              </Link>{" "}
+              to add your account to this device.
+            </div>
+          )}
+        </section>
+
+        {needsOnlinePinSetup && onlineProfile && (
+          <section className="panel space-y-3">
+            <div className="kicker">Set an offline PIN for this device</div>
+            <p className="text-xs opacity-85">
+              Signed in online as <strong>{onlineProfile.displayName}</strong>.
+              Set a PIN (at least {OFFLINE_MIN_PIN_LENGTH} characters) to unlock
+              your saved courses on this device when offline. Only a salted hash
+              is stored on the device.
+            </p>
+            <form onSubmit={handleSetupDevicePin} className="fields">
+              <label>
+                Device offline PIN
+                <input
+                  type="password"
+                  required
+                  minLength={OFFLINE_MIN_PIN_LENGTH}
+                  value={setupPin}
+                  onChange={(e) => setSetupPin(e.target.value)}
+                  placeholder="Choose a PIN"
+                />
+              </label>
+              {setupError && (
+                <div className="text-xs text-[#8A1F11]" role="alert">
+                  {setupError}
+                </div>
+              )}
+              <button type="submit" className="btn compact pale">
+                Save device offline PIN
+              </button>
+            </form>
+          </section>
+        )}
+      </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      <section className="panel row between flow">
+        <div className="row text-sm">
+          <UserCheck className="h-4 w-4 text-[#164a43]" />
+          <span>
+            Unlocked offline as <strong>{unlocked.displayName}</strong>
+            {unlocked.studentId ? (
+              <span className="ml-1 font-mono text-xs opacity-75">
+                ({unlocked.studentId})
+              </span>
+            ) : null}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn compact pale"
+          onClick={handleSwitchUser}
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Switch user
+        </button>
+      </section>
+
       <section className="row between flow">
         <div>
           <div className="kicker">
@@ -175,7 +443,7 @@ export function OfflineLibrary({
                       onClick={async () =>
                         setCourses(
                           await removeOfflineCourse(
-                            ownerEmail,
+                            unlocked.email,
                             pkg.universityId,
                             pkg.courseId,
                           ),
@@ -223,7 +491,7 @@ export function OfflineLibrary({
                         )}
                         {item.type === "project" && (
                           <AssignmentPanel
-                            ownerEmail={ownerEmail}
+                            ownerEmail={unlocked.email}
                             universityId={pkg.universityId}
                             courseId={pkg.courseId}
                             itemId={item.id}

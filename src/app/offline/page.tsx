@@ -1,7 +1,8 @@
 import { OfflineLibrary } from "@/components/OfflineLibrary";
-import { getSessionUser } from "@/lib/session";
 
-export default async function OfflinePage() {
-  const user = await getSessionUser();
-  return <OfflineLibrary ownerEmail={user.email} isGuest={user.isGuest} />;
+// Strictly static: never bake any user identity into the cached /offline HTML.
+export const dynamic = "force-static";
+
+export default function OfflinePage() {
+  return <OfflineLibrary />;
 }

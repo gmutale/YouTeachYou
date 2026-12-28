@@ -1,5 +1,30 @@
 const DB_NAME = "yty_offline_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+export type OfflineStoreName = "courses" | "queue" | "prefs" | "accounts";
+
+// Optional in-memory backend for unit tests in Node (no browser IndexedDB).
+let memoryBackend: Record<OfflineStoreName, Map<string, unknown>> | null = null;
+
+const KEY_PATHS: Record<OfflineStoreName, string> = {
+  courses: "storageKey",
+  queue: "localId",
+  prefs: "key",
+  accounts: "email",
+};
+
+export function useMemoryIdbForTest(enable = true): void {
+  if (!enable) {
+    memoryBackend = null;
+    return;
+  }
+  memoryBackend = {
+    courses: new Map(),
+    queue: new Map(),
+    prefs: new Map(),
+    accounts: new Map(),
+  };
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -15,13 +40,19 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains("prefs")) {
         db.createObjectStore("prefs", { keyPath: "key" });
       }
+      if (!db.objectStoreNames.contains("accounts")) {
+        db.createObjectStore("accounts", { keyPath: "email" });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-export async function idbGetAll<T>(storeName: string): Promise<T[]> {
+export async function idbGetAll<T>(storeName: OfflineStoreName): Promise<T[]> {
+  if (memoryBackend) {
+    return Array.from(memoryBackend[storeName].values()) as T[];
+  }
   if (typeof indexedDB === "undefined") return [];
   const db = await openDb();
   return new Promise((resolve, reject) => {
@@ -32,7 +63,33 @@ export async function idbGetAll<T>(storeName: string): Promise<T[]> {
   });
 }
 
-export async function idbPut<T>(storeName: string, value: T): Promise<void> {
+export async function idbGet<T>(
+  storeName: OfflineStoreName,
+  key: string,
+): Promise<T | undefined> {
+  if (memoryBackend) {
+    return memoryBackend[storeName].get(key) as T | undefined;
+  }
+  if (typeof indexedDB === "undefined") return undefined;
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, "readonly");
+    const req = tx.objectStore(storeName).get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbPut<T>(
+  storeName: OfflineStoreName,
+  value: T,
+): Promise<void> {
+  if (memoryBackend) {
+    const keyField = KEY_PATHS[storeName];
+    const key = String((value as Record<string, unknown>)[keyField] ?? "");
+    memoryBackend[storeName].set(key, value);
+    return;
+  }
   if (typeof indexedDB === "undefined") return;
   const db = await openDb();
   return new Promise((resolve, reject) => {
@@ -43,7 +100,14 @@ export async function idbPut<T>(storeName: string, value: T): Promise<void> {
   });
 }
 
-export async function idbDelete(storeName: string, key: string): Promise<void> {
+export async function idbDelete(
+  storeName: OfflineStoreName,
+  key: string,
+): Promise<void> {
+  if (memoryBackend) {
+    memoryBackend[storeName].delete(key);
+    return;
+  }
   if (typeof indexedDB === "undefined") return;
   const db = await openDb();
   return new Promise((resolve, reject) => {
