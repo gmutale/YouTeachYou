@@ -163,6 +163,8 @@ summary,
   border-radius: 8px;
   padding: 12px 18px;
   justify-content: center;
+  flex-shrink: 0;
+  overflow-wrap: normal;
 }
 .btn:hover {
   background: #0c352e;
@@ -358,6 +360,12 @@ details.panel > summary {
 }
 .search-bar input {
   margin: 0;
+  flex: 1 1 0%;
+  min-width: 0;
+  width: auto;
+}
+.search-bar .btn {
+  white-space: nowrap;
 }
 .catalogue {
   display: grid;
