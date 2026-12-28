@@ -140,6 +140,7 @@ export function AppShell({
         <div className="row flow">
           <Link href="/about">About</Link>
           <Link href="/offline">Offline</Link>
+          <Link href="/verify">Verify certificate</Link>
           <Link href="/guidelines">Guidelines</Link>
           <Link href="/publish">Publish</Link>
           <Link href="/discover">Explore universities →</Link>

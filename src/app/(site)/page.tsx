@@ -16,6 +16,7 @@ import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
 import { canPublishUniversity, canViewStream } from "@/lib/vetting";
+import { CertificatesPanel } from "@/components/CertificatesPanel";
 import { CourseCover } from "@/components/CourseCover";
 import { ScheduleBadge } from "@/components/ScheduleControls";
 
@@ -44,6 +45,11 @@ export default async function HomePage() {
       ),
   );
   const goals = db.goals.filter((g) => g.ownerEmail === email);
+  const myCertificates = isGuest
+    ? []
+    : (db.certificates ?? []).filter(
+        (c) => c.learnerEmail.toLowerCase() === email.toLowerCase(),
+      );
   const newcomer = !unis.some((u) => u.mine);
   const invitations = unis.filter((u) => u.invited && !u.mine);
   return (
@@ -229,6 +235,17 @@ export default async function HomePage() {
             <Link href="/university" className="btn">
               Open my library
             </Link>
+          )}
+          {myCertificates.length > 0 && (
+            <div className="mt-8 space-y-3">
+              <div className="section-head">
+                <h2>My certificates</h2>
+                <Link href="/verify">
+                  Verify a certificate <ArrowRight size={16} />
+                </Link>
+              </div>
+              <CertificatesPanel initialCertificates={myCertificates} />
+            </div>
           )}
         </section>
         <section>

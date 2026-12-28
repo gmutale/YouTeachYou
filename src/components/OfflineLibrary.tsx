@@ -46,6 +46,7 @@ import {
 } from "@/lib/branding";
 import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { CertificatesPanel } from "./CertificatesPanel";
 import { QuizPanel } from "./QuizPanel";
 import { ScheduleBadge } from "./ScheduleControls";
 
@@ -1135,6 +1136,16 @@ export function OfflineLibrary() {
                       translation={tr}
                       onNotice={setNotice}
                     />
+                    {pkg.certificates && pkg.certificates.length > 0 && (
+                      <div className="border-t pt-3 space-y-2">
+                        <div className="kicker">Saved certificates</div>
+                        <CertificatesPanel
+                          initialCertificates={pkg.certificates}
+                          offlineMode
+                          onNotice={setNotice}
+                        />
+                      </div>
+                    )}
                   </>
                 )}
               </section>

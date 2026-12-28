@@ -6,7 +6,7 @@ import {
   getUnlockedOfflineKey,
   isEncryptedEnvelope,
 } from "./offlineAuth.ts";
-import type { CourseTranslation, Quiz } from "./types";
+import type { Certificate, CourseTranslation, Quiz } from "./types";
 
 export interface OfflineCourseItem {
   id: string;
@@ -44,6 +44,7 @@ export interface OfflineCoursePackage {
   preferredLanguage?: string;
   translations?: Record<string, CourseTranslation>;
   quizzes?: Quiz[];
+  certificates?: Certificate[];
   omittedFiles?: Array<{ fileName: string; reason: string }>;
   items: OfflineCourseItem[];
 }
@@ -194,6 +195,7 @@ export async function shareOrDownloadCoursePackage(pkg: OfflineCoursePackage) {
     ...pkg,
     storageKey: undefined,
     ownerEmail: undefined,
+    certificates: undefined,
   };
   const filename = `${pkg.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "course"}.yty-course.json`;
   const json = JSON.stringify(cleanPkg);

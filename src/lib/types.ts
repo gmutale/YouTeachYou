@@ -310,6 +310,38 @@ export interface UserPreferences {
   preferredLanguage?: string;
 }
 
+export interface CertificatePublicFields {
+  learnerName: boolean;
+  courseTitle: boolean;
+  universityName: boolean;
+  completionDate: boolean;
+  summary: boolean;
+}
+
+export interface Certificate {
+  id: string; // hard-to-guess unique ID, e.g. YTY-XXXX-XXXX-XXXX-XXXX
+  universityId: string;
+  universityName: string;
+  universityLogoUrl?: string;
+  universityBrandPrimary?: string;
+  universityBrandAccent?: string;
+  courseId: string;
+  courseTitle: string;
+  learnerEmail: string;
+  learnerDisplayName: string;
+  isUniversityManagedStudent: boolean;
+  completionDate: string;
+  summary: string; // short teacher-approved summary of what was built or done (no grade)
+  language?: string;
+  issuedBy: string;
+  issuedByName: string;
+  issuedAt: string;
+  publicVerificationEnabled: boolean;
+  publicFields: CertificatePublicFields;
+  withdrawnAt?: string;
+  withdrawnBy?: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -321,6 +353,7 @@ export interface Database {
   submissions: AssignmentSubmission[];
   quizzes: Quiz[];
   quizAttempts: QuizAttempt[];
+  certificates: Certificate[];
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
 }

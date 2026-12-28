@@ -66,6 +66,7 @@ export async function GET(
           courseTitle: c.title,
           completedCount: c.items.filter((i) => doneSet.has(i.id)).length,
           totalCount: c.items.length,
+          languages: Object.keys(c.translations ?? {}),
         }))
       : null;
 

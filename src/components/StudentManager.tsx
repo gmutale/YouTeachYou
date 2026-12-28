@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, MailCheck, UserPlus } from "lucide-react";
+import { Award, KeyRound, MailCheck, UserPlus } from "lucide-react";
+import type { Certificate } from "@/lib/types";
+import { CertificatesPanel } from "./CertificatesPanel";
 
 interface LearnerRow {
   ident: string;
@@ -18,6 +20,7 @@ interface LearnerRow {
     courseTitle: string;
     completedCount: number;
     totalCount: number;
+    languages?: string[];
   }> | null;
   handIns: Array<{
     id: string;
@@ -49,12 +52,24 @@ export function StudentManager({
   const [emailByStudent, setEmailByStudent] = useState<Record<string, string>>(
     {},
   );
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [certSummaryByKey, setCertSummaryByKey] = useState<
+    Record<string, string>
+  >({});
+  const [certLangByKey, setCertLangByKey] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/universities/${universityId}/students`);
+    const [res, certRes] = await Promise.all([
+      fetch(`/api/universities/${universityId}/students`),
+      fetch(`/api/certificates?universityId=${encodeURIComponent(universityId)}`),
+    ]);
     if (res.ok) {
       const data = (await res.json()) as { learners: LearnerRow[] };
       setLearners(data.learners ?? []);
+    }
+    if (certRes.ok) {
+      const certData = (await certRes.json()) as { certificates: Certificate[] };
+      setCertificates(certData.certificates ?? []);
     }
   }, [universityId]);
 
@@ -299,13 +314,115 @@ export function StudentManager({
               </div>
 
               {l.progressByCourse && (
-                <div className="space-y-1 pl-2 border-l">
-                  {l.progressByCourse.map((p) => (
-                    <div key={p.courseId}>
-                      <strong>{p.courseTitle}:</strong> {p.completedCount} of{" "}
-                      {p.totalCount} items complete
-                    </div>
-                  ))}
+                <div className="space-y-1.5 pl-2 border-l">
+                  {l.progressByCourse.map((p) => {
+                    const cKey = `${l.ident}::${p.courseId}`;
+                    const complete =
+                      p.totalCount > 0 && p.completedCount >= p.totalCount;
+                    const existingCert = certificates.find(
+                      (c) =>
+                        c.learnerEmail.toLowerCase() === l.ident.toLowerCase() &&
+                        c.courseId === p.courseId &&
+                        !c.withdrawnAt,
+                    );
+                    return (
+                      <div key={p.courseId} className="space-y-1">
+                        <div>
+                          <strong>{p.courseTitle}:</strong> {p.completedCount} of{" "}
+                          {p.totalCount} items complete
+                        </div>
+                        {complete && !existingCert && (
+                          <div className="rounded-lg border p-2 space-y-1.5 bg-[#faf9f4]">
+                            <div className="font-semibold inline-flex items-center gap-1">
+                              <Award size={13} aria-hidden="true" />
+                              Confirm completion &amp; issue certificate
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={certSummaryByKey[cKey] ?? ""}
+                              onChange={(e) =>
+                                setCertSummaryByKey((prev) => ({
+                                  ...prev,
+                                  [cKey]: e.target.value,
+                                }))
+                              }
+                              placeholder="Short summary of what this learner built or did (no grade)..."
+                            />
+                            <div className="row flow">
+                              {(p.languages?.length ?? 0) > 0 && (
+                                <select
+                                  aria-label="Certificate language"
+                                  value={certLangByKey[cKey] ?? "default"}
+                                  onChange={(e) =>
+                                    setCertLangByKey((prev) => ({
+                                      ...prev,
+                                      [cKey]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="default">Original language</option>
+                                  {(p.languages ?? []).map((langCode) => (
+                                    <option key={langCode} value={langCode}>
+                                      {langCode}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <button
+                                type="button"
+                                className="btn compact"
+                                onClick={async () => {
+                                  const summary = (
+                                    certSummaryByKey[cKey] ?? ""
+                                  ).trim();
+                                  if (!summary) {
+                                    onNotice(
+                                      "Write a short summary of what the learner built or did first.",
+                                    );
+                                    return;
+                                  }
+                                  const res = await fetch("/api/certificates", {
+                                    method: "POST",
+                                    headers: {
+                                      "Content-Type": "application/json",
+                                    },
+                                    body: JSON.stringify({
+                                      universityId,
+                                      courseId: p.courseId,
+                                      learnerEmail: l.ident,
+                                      summary,
+                                      language: certLangByKey[cKey] ?? "default",
+                                    }),
+                                  });
+                                  const data = (await res
+                                    .json()
+                                    .catch(() => ({}))) as { error?: string };
+                                  if (!res.ok) {
+                                    onNotice(
+                                      data.error ||
+                                        "Could not issue certificate.",
+                                    );
+                                    return;
+                                  }
+                                  onNotice(
+                                    `Issued certificate for ${l.displayName} (${p.courseTitle}).`,
+                                  );
+                                  setCertSummaryByKey((prev) => ({
+                                    ...prev,
+                                    [cKey]: "",
+                                  }));
+                                  await load();
+                                }}
+                              >
+                                <Award size={13} aria-hidden="true" />
+                                Issue certificate
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                   {l.handIns && l.handIns.length > 0 && (
                     <div className="pt-1">
                       <strong>Hand-ins ({l.handIns.length}):</strong>
@@ -323,6 +440,20 @@ export function StudentManager({
             </div>
           </div>
         ))}
+
+        {certificates.length > 0 && (
+          <div className="space-y-2 pt-3 border-t">
+            <div className="kicker">
+              Issued certificates ({certificates.length})
+            </div>
+            <CertificatesPanel
+              key={certificates.map((c) => `${c.id}:${c.publicVerificationEnabled}:${c.withdrawnAt ?? ""}`).join("|")}
+              initialCertificates={certificates}
+              canManageUniversityControlled
+              onNotice={onNotice}
+            />
+          </div>
+        )}
       </div>
     </details>
   );

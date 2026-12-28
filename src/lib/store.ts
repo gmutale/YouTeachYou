@@ -20,6 +20,7 @@ function cloneInitial(): Database {
       submissions: [],
       quizzes: [],
       quizAttempts: [],
+      certificates: [],
       uploads: {},
       emailUpgrades: {},
     };
@@ -41,6 +42,7 @@ export function readDb(): Database {
   parsed.submissions ??= [];
   parsed.quizzes ??= [];
   parsed.quizAttempts ??= [];
+  parsed.certificates ??= [];
   parsed.uploads ??= {};
   parsed.emailUpgrades ??= {};
   return parsed;

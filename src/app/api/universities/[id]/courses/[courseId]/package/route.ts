@@ -87,6 +87,13 @@ export async function GET(
       (!q.itemId || activeItemIds.has(q.itemId)),
   );
 
+  const certificates = (db.certificates ?? []).filter(
+    (cert) =>
+      cert.universityId === uni.id &&
+      cert.courseId === rawCourse.id &&
+      cert.learnerEmail.toLowerCase() === user.email.toLowerCase(),
+  );
+
   const pkg = {
     format: "youteachyou-course-v1",
     exportedAt: new Date().toISOString(),
@@ -107,6 +114,7 @@ export async function GET(
     preferredLanguage: user.preferredLanguage,
     translations: rawCourse.translations ?? {},
     quizzes,
+    certificates,
     omittedFiles,
     items,
   };

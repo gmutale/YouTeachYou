@@ -365,6 +365,12 @@ function migrateIdentityRecords(
     }
   }
 
+  for (const cert of db.certificates ?? []) {
+    if (cert.learnerEmail === oldIdent) {
+      cert.learnerEmail = newIdent;
+    }
+  }
+
   for (const goal of db.goals ?? []) {
     if (goal.ownerEmail === oldIdent) {
       goal.ownerEmail = newIdent;
