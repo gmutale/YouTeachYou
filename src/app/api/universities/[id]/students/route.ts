@@ -72,19 +72,40 @@ export async function GET(
       : null;
 
     const handIns = bothAgreed
-      ? (db.submissions ?? [])
-          .filter((s) => s.universityId === id && s.learnerEmail === ident)
-          .map((s) => {
-            const c = uni.courses.find((cr) => cr.id === s.courseId);
-            const it = c?.items.find((i) => i.id === s.itemId);
-            return {
-              id: s.id,
-              courseTitle: c?.title ?? "Course",
-              itemTitle: it?.title ?? "Project",
-              status: s.status,
-              createdAt: s.createdAt,
-            };
-          })
+      ? [
+          ...(db.submissions ?? [])
+            .filter((s) => s.universityId === id && s.learnerEmail === ident)
+            .map((s) => {
+              const c = uni.courses.find((cr) => cr.id === s.courseId);
+              const it = c?.items.find((i) => i.id === s.itemId);
+              return {
+                id: s.id,
+                courseTitle: c?.title ?? "Course",
+                itemTitle: it?.title ?? "Project",
+                status: s.status,
+                createdAt: s.createdAt,
+              };
+            }),
+          ...(db.teachBacks ?? [])
+            .filter(
+              (tb) =>
+                tb.universityId === id &&
+                tb.authorEmail === ident &&
+                tb.submittedForReview &&
+                tb.status !== "removed",
+            )
+            .map((tb) => {
+              const c = uni.courses.find((cr) => cr.id === tb.courseId);
+              const it = c?.items.find((i) => i.id === tb.itemId);
+              return {
+                id: tb.id,
+                courseTitle: c?.title ?? "Course",
+                itemTitle: `${it?.title ?? "Lesson"} · Teach-back: ${tb.title}`,
+                status: tb.reviewStatus ?? "submitted",
+                createdAt: tb.createdAt,
+              };
+            }),
+        ]
       : null;
 
     const learningPaths = bothAgreed

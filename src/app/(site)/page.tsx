@@ -12,6 +12,7 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import { getVisibleCertificates } from "@/lib/certificates";
 import { buildLearningPathView } from "@/lib/learningPaths";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
@@ -52,7 +53,7 @@ export default async function HomePage() {
   );
   const myCertificates = isGuest
     ? []
-    : (db.certificates ?? []).filter(
+    : getVisibleCertificates(db, { viewerEmail: email }).filter(
         (c) => c.learnerEmail.toLowerCase() === email.toLowerCase(),
       );
   const newcomer = !unis.some((u) => u.mine);

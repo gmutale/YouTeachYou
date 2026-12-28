@@ -74,6 +74,7 @@ export async function PATCH(req: Request) {
     certificateId?: string;
     publicVerificationEnabled?: boolean;
     publicFields?: Partial<CertificatePublicFields>;
+    showTeachBacks?: boolean;
     withdraw?: boolean;
   } | null;
 
@@ -85,6 +86,7 @@ export async function PATCH(req: Request) {
       actorIsAdmin: user.isAdmin,
       publicVerificationEnabled: body?.publicVerificationEnabled,
       publicFields: body?.publicFields,
+      showTeachBacks: body?.showTeachBacks,
       withdraw: body?.withdraw,
     });
     writeDb(db);
