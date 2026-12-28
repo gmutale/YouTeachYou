@@ -1,0 +1,85 @@
+import Link from "next/link";
+import { CourseDownloadClient } from "@/components/CourseDownloadClient";
+import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
+import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
+import { getSessionUser } from "@/lib/session";
+import { readDb } from "@/lib/store";
+import { universityView } from "@/lib/universities";
+import { canPublishUniversity } from "@/lib/vetting";
+
+export default async function CourseDownloadPage({
+  params,
+}: {
+  params: Promise<{ id: string; courseId: string }>;
+}) {
+  const { id, courseId } = await params;
+  const user = await getSessionUser();
+  const db = readDb();
+  const uni = db.universities.find((u) => u.id === id);
+
+  if (!uni) {
+    return (
+      <section className="panel max-w-xl">
+        <h1>Course unavailable</h1>
+        <p>This university could not be found.</p>
+        <Link href="/discover" className="btn compact">
+          Explore universities
+        </Link>
+      </section>
+    );
+  }
+
+  const baseView = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+  );
+  const view = attachMediaVariantsToUniversityView(baseView, db);
+  const course = view?.courses.find((c) => c.id === courseId);
+
+  if (!view || !course || !course.study) {
+    const nextPath = `/university/${encodeURIComponent(id)}/courses/${encodeURIComponent(courseId)}/download`;
+    return (
+      <section className="panel max-w-xl space-y-3">
+        <h1>Sign in or enrol to download</h1>
+        <p>
+          You need to be enrolled in this course to see its files and save it
+          for offline study.
+        </p>
+        <div className="row flow">
+          {user.isGuest ? (
+            <Link
+              href={`/signin?next=${encodeURIComponent(nextPath)}`}
+              className="btn compact"
+            >
+              Sign in
+            </Link>
+          ) : (
+            <Link
+              href={`/university?id=${encodeURIComponent(id)}&course=${encodeURIComponent(courseId)}`}
+              className="btn compact"
+            >
+              Open course page
+            </Link>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  const summary = calculateCoursePackageSizes(course.items, db.uploads);
+
+  return (
+    <CourseDownloadClient
+      universityId={uni.id}
+      universityName={uni.name}
+      courseId={course.id}
+      courseTitle={course.title}
+      courseDepartment={course.department}
+      ownerEmail={user.email}
+      initialDataMode={user.dataMode}
+      universityLowDataDefault={Boolean(view.defaultLowDataMode)}
+      summary={summary}
+    />
+  );
+}

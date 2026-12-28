@@ -9,15 +9,20 @@ import {
 import type {
   Certificate,
   CourseTranslation,
+  MediaVariantKind,
   OfflineDiscussionPost,
   Quiz,
 } from "./types";
+
+export type OfflinePackageMode = "light" | "full" | "custom";
+export type OfflineItemVariantChoice = MediaVariantKind | "none";
 
 export interface OfflineCourseItem {
   id: string;
   type: "lecture" | "reading" | "note" | "project";
   title: string;
   notes?: string;
+  transcript?: string;
   url?: string;
   fileName?: string;
   fileSize?: number;
@@ -25,6 +30,13 @@ export interface OfflineCourseItem {
   startsAt?: string;
   endsAt?: string;
   embeddedDataUrl?: string;
+  selectedVariant?: OfflineItemVariantChoice;
+  variantLabel?: string;
+  availableVariantsSummary?: Array<{
+    variant: MediaVariantKind;
+    label: string;
+    size: number;
+  }>;
 }
 
 export interface OfflineCoursePackage {
@@ -32,6 +44,9 @@ export interface OfflineCoursePackage {
   storageKey?: string;
   ownerEmail?: string;
   exportedAt: string;
+  packageMode?: OfflinePackageMode;
+  includedVariants?: Record<string, OfflineItemVariantChoice>;
+  totalMediaBytes?: number;
   universityId: string;
   universityName: string;
   universityLogoUrl?: string;

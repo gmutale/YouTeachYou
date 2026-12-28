@@ -1,18 +1,54 @@
-import fs from "node:fs";
-import path from "node:path";
 import { NextResponse } from "next/server";
-import { getOfflineDiscussionSnapshot } from "@/lib/discussions";
+import {
+  buildOfflineCoursePackage,
+  parsePackageMode,
+} from "@/lib/coursePackageServer";
+import {
+  calculateCoursePackageSizes,
+  type ItemVariantChoice,
+} from "@/lib/coursePackageSizes";
+import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { universityView } from "@/lib/universities";
 import { canPublishUniversity } from "@/lib/vetting";
 
-const DATA_DIR = process.env.YTY_DATA_DIR || path.join(process.cwd(), "data");
-const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
-const MAX_INLINE_FILE_BYTES = 2 * 1024 * 1024; // Keep phone-to-phone package compact
+const VALID_VARIANT_CHOICES = new Set<ItemVariantChoice>([
+  "original",
+  "light-video",
+  "audio-only",
+  "light-image",
+  "light-audio",
+  "transcript",
+  "none",
+]);
+
+function parseCustomVariants(
+  raw: string | null,
+): Record<string, ItemVariantChoice> | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const clean: Record<string, ItemVariantChoice> = {};
+    for (const [itemId, val] of Object.entries(parsed)) {
+      if (
+        typeof val === "string" &&
+        VALID_VARIANT_CHOICES.has(val as ItemVariantChoice)
+      ) {
+        clean[itemId] = val as ItemVariantChoice;
+      }
+    }
+    return clean;
+  } catch {
+    return undefined;
+  }
+}
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ id: string; courseId: string }> },
 ) {
   const { id, courseId } = await context.params;
@@ -23,11 +59,12 @@ export async function GET(
     return NextResponse.json({ error: "University not found." }, { status: 404 });
   }
 
-  const view = universityView(
+  const baseView = universityView(
     uni,
     user.email,
     canPublishUniversity(db, uni.ownerEmail),
   );
+  const view = attachMediaVariantsToUniversityView(baseView, db);
   const course = view?.courses.find((c) => c.id === courseId);
   const rawCourse = uni.courses.find((c) => c.id === courseId);
   if (!view || !course || !rawCourse || !course.study) {
@@ -37,101 +74,37 @@ export async function GET(
     );
   }
 
-  const omittedFiles: Array<{ fileName: string; reason: string }> = [];
+  const url = new URL(req.url);
+  if (url.searchParams.get("summary") === "1") {
+    const summary = calculateCoursePackageSizes(course.items, db.uploads);
+    return NextResponse.json(
+      { summary },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
-  // Export only unlocked, active items so upcoming preview stubs are never packaged offline.
-  const items = course.items
-    .filter((item) => !item.locked)
-    .map((item) => {
-    let embeddedDataUrl: string | undefined;
-    if (item.fileUrl?.startsWith("/api/uploads/")) {
-      const fname = path.basename(decodeURIComponent(item.fileUrl));
-      const fullPath = path.join(UPLOAD_DIR, fname);
-      if (fs.existsSync(fullPath)) {
-        const stat = fs.statSync(fullPath);
-        if (stat.size <= MAX_INLINE_FILE_BYTES) {
-          const b64 = fs.readFileSync(fullPath).toString("base64");
-          embeddedDataUrl = `data:${item.mimeType || "application/octet-stream"};base64,${b64}`;
-        } else {
-          omittedFiles.push({
-            fileName: item.fileName || fname,
-            reason: `File is ${Math.round(stat.size / (1024 * 1024))} MB (over 2 MB inline limit)`,
-          });
-        }
-      } else {
-        omittedFiles.push({
-          fileName: item.fileName || fname,
-          reason: "File missing on server",
-        });
-      }
-    }
-    return {
-      id: item.id,
-      type: item.type,
-      title: item.title,
-      notes: item.notes,
-      url: item.url,
-      fileName: item.fileName,
-      fileSize: item.fileSize,
-      mimeType: item.mimeType,
-      startsAt: item.startsAt,
-      endsAt: item.endsAt,
-      embeddedDataUrl,
-    };
-  });
+  const mode = parsePackageMode(url.searchParams.get("mode"));
+  const customVariants = parseCustomVariants(url.searchParams.get("variants"));
 
-  const activeItemIds = new Set(items.map((i) => i.id));
-  const quizzes = (db.quizzes ?? []).filter(
-    (q) =>
-      q.universityId === uni.id &&
-      q.courseId === rawCourse.id &&
-      (!q.itemId || activeItemIds.has(q.itemId)),
-  );
-
-  const certificates = (db.certificates ?? []).filter(
-    (cert) =>
-      cert.universityId === uni.id &&
-      cert.courseId === rawCourse.id &&
-      cert.learnerEmail.toLowerCase() === user.email.toLowerCase(),
-  );
-
-  const discussions = getOfflineDiscussionSnapshot(db, {
-    universityId: uni.id,
-    courseId: rawCourse.id,
-    activeItemIds,
+  const pkg = buildOfflineCoursePackage({
+    db,
+    uni,
+    rawCourse,
+    viewCourse: course,
     viewerEmail: user.email,
     viewerIsAdmin: user.isAdmin,
+    preferredLanguage: user.preferredLanguage,
+    mode,
+    customVariants,
   });
 
-  const pkg = {
-    format: "youteachyou-course-v1",
-    exportedAt: new Date().toISOString(),
-    universityId: uni.id,
-    universityName: uni.name,
-    universityLogoUrl: uni.logoUrl,
-    universityBrandPrimary: uni.brandPrimary,
-    universityBrandAccent: uni.brandAccent,
-    universityStartsAt: uni.startsAt,
-    universityEndsAt: uni.endsAt,
-    ownerName: uni.ownerName,
-    courseId: rawCourse.id,
-    title: rawCourse.title,
-    department: rawCourse.department,
-    description: rawCourse.description,
-    startsAt: rawCourse.startsAt,
-    endsAt: rawCourse.endsAt,
-    preferredLanguage: user.preferredLanguage,
-    translations: rawCourse.translations ?? {},
-    quizzes,
-    certificates,
-    discussions,
-    omittedFiles,
-    items,
-  };
+  const slug =
+    rawCourse.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "course";
+  const suffix = mode === "light" ? "-light" : mode === "custom" ? "-custom" : "";
 
   return NextResponse.json(pkg, {
     headers: {
-      "Content-Disposition": `attachment; filename="${rawCourse.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.yty-course.json"`,
+      "Content-Disposition": `attachment; filename="${slug}${suffix}.yty-course.json"`,
     },
   });
 }
