@@ -8,18 +8,35 @@ import { universityView } from "./universities.ts";
 import { canPublishUniversity, isApprovedCreator } from "./vetting.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+export const DEFAULT_MAX_VIDEO_UPLOAD_MB = 100;
 
-export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "application/pdf",
+export const VIDEO_UPLOAD_MIME_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "video/ogg",
+]);
+
+export const AUDIO_UPLOAD_MIME_TYPES = new Set([
   "audio/mpeg",
   "audio/mp4",
   "audio/wav",
   "audio/ogg",
   "audio/webm",
+]);
+
+export const IMAGE_UPLOAD_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  ...IMAGE_UPLOAD_MIME_TYPES,
+  ...AUDIO_UPLOAD_MIME_TYPES,
+  ...VIDEO_UPLOAD_MIME_TYPES,
+  "application/pdf",
   "text/plain",
   "text/csv",
   "text/markdown",
@@ -34,6 +51,51 @@ export const ALLOWED_LOGO_MIME_TYPES = new Set([
   "image/gif",
 ]);
 
+export function getMaxVideoUploadBytes(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.YTY_MAX_VIDEO_UPLOAD_MB;
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 10 && parsed <= 500) {
+      return Math.round(parsed * 1024 * 1024);
+    }
+  }
+  return DEFAULT_MAX_VIDEO_UPLOAD_MB * 1024 * 1024;
+}
+
+export const MAX_VIDEO_UPLOAD_BYTES = getMaxVideoUploadBytes();
+
+export function isVideoMime(mimeType: string | undefined): boolean {
+  return Boolean(mimeType && VIDEO_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase()));
+}
+
+export function isAudioMime(mimeType: string | undefined): boolean {
+  return Boolean(mimeType && AUDIO_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase()));
+}
+
+export function isImageMime(mimeType: string | undefined): boolean {
+  return Boolean(mimeType && IMAGE_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase()));
+}
+
+export function getMediaCategory(
+  mimeType: string | undefined,
+): "video" | "audio" | "image" | "document" {
+  if (isVideoMime(mimeType)) return "video";
+  if (isAudioMime(mimeType)) return "audio";
+  if (isImageMime(mimeType)) return "image";
+  return "document";
+}
+
+export function maxUploadBytesForMime(
+  mimeType: string,
+  env: Record<string, string | undefined> = process.env,
+): number {
+  return isVideoMime(mimeType)
+    ? getMaxVideoUploadBytes(env)
+    : MAX_UPLOAD_BYTES;
+}
+
 export function isAllowedUploadType(mimeType: string): boolean {
   return ALLOWED_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase());
 }
@@ -46,10 +108,10 @@ export function isInlineSafeMime(mimeType: string): boolean {
   const m = mimeType.toLowerCase();
   return (
     m === "application/pdf" ||
-    m === "image/png" ||
-    m === "image/jpeg" ||
-    m === "image/webp" ||
-    m === "image/gif"
+    m === "text/plain" ||
+    IMAGE_UPLOAD_MIME_TYPES.has(m) ||
+    AUDIO_UPLOAD_MIME_TYPES.has(m) ||
+    VIDEO_UPLOAD_MIME_TYPES.has(m)
   );
 }
 
@@ -400,9 +462,12 @@ export function canAccessUpload(
     if (!course?.study) return false;
     const rawCourse = uni.courses.find((c) => c.id === record.courseId);
     if (rawCourse) {
-      const referencingItems = rawCourse.items.filter(
-        (item) => extractUploadFilename(item.fileUrl) === record.filename,
-      );
+      const targetNames = new Set<string>([record.filename]);
+      if (record.originalFilename) targetNames.add(record.originalFilename);
+      const referencingItems = rawCourse.items.filter((item) => {
+        const itemFile = extractUploadFilename(item.fileUrl);
+        return Boolean(itemFile && targetNames.has(itemFile));
+      });
       if (referencingItems.length > 0) {
         return referencingItems.some((item) =>
           isScheduleActive(effectiveScheduleWindow(uni, rawCourse, item), now),

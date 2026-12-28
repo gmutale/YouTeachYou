@@ -7,6 +7,22 @@ export type PublisherPlan = "monthly" | "annual" | "ngo-free";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
 export type UploadScope = "course" | "submission" | "ngo" | "logo";
+export type DataModePreference = "auto" | "light" | "full";
+export type MediaVariantKind =
+  | "original"
+  | "light-video"
+  | "audio-only"
+  | "light-image"
+  | "light-audio"
+  | "transcript";
+export type DerivedMediaVariantKind = Exclude<MediaVariantKind, "original">;
+export type VariantProcessingStatus =
+  | "none"
+  | "pending"
+  | "processing"
+  | "ready"
+  | "partial"
+  | "failed";
 
 export interface UploadRecord {
   filename: string;
@@ -17,6 +33,12 @@ export interface UploadRecord {
   mimeType: string;
   size: number;
   createdAt: string;
+  originalFilename?: string;
+  variant?: MediaVariantKind;
+  processingStatus?: VariantProcessingStatus;
+  processingNote?: string;
+  processingUpdatedAt?: string;
+  variants?: Partial<Record<DerivedMediaVariantKind, string>>;
 }
 
 export interface EmailUpgradeToken {
@@ -34,6 +56,7 @@ export interface UserAccount {
   status: CreatorStatus;
   role: "admin" | "member";
   preferredLanguage?: string;
+  dataMode?: DataModePreference;
   publishingPaid?: boolean;
   publisherPlan?: PublisherPlan;
   paidAt?: string;
@@ -60,6 +83,7 @@ export interface StudentAccount {
   pinLoginEnabled?: boolean;
   isChildAccount?: boolean; // University-made student accounts default to children's accounts unless explicitly set false
   preferredLanguage?: string;
+  dataMode?: DataModePreference;
   consentConfirmed: boolean;
   consentAt: string;
   createdBy: string;
@@ -84,7 +108,10 @@ export interface QuizTranslation {
 export interface CourseTranslation {
   title?: string;
   description?: string;
-  items?: Record<string, { title?: string; notes?: string }>;
+  items?: Record<
+    string,
+    { title?: string; notes?: string; transcript?: string }
+  >;
   quizzes?: Record<string, QuizTranslation>;
   certificateSummary?: string;
 }
@@ -182,6 +209,7 @@ export interface CuratedItem {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  transcript?: string;
   startsAt?: string;
   endsAt?: string;
   allowPreview?: boolean;
@@ -270,6 +298,7 @@ export interface University {
   clonedFrom?: { id: string; name: string; ownerName: string };
   minPinLength?: number;
   defaultStudentsAreChildren?: boolean; // Defaults to true for university-made student accounts
+  defaultLowDataMode?: boolean;
   logoUrl?: string;
   brandPrimary?: string;
   brandAccent?: string;
@@ -365,6 +394,7 @@ export interface UserPreferences {
   trackedAuthorIds: string[];
   activeUniversityId?: string;
   preferredLanguage?: string;
+  dataMode?: DataModePreference;
 }
 
 export interface CertificatePublicFields {

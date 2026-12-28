@@ -6,7 +6,8 @@ import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
   isAllowedUploadType,
-  MAX_UPLOAD_BYTES,
+  isVideoMime,
+  maxUploadBytesForMime,
   validateUploadRequest,
 } from "@/lib/uploads";
 
@@ -41,19 +42,25 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return NextResponse.json(
-      { error: "File must be 10 MB or smaller." },
-      { status: 400 },
-    );
-  }
-
   const mimeType = (file.type || "").toLowerCase();
   if (!isAllowedUploadType(mimeType)) {
     return NextResponse.json(
       {
         error:
-          "Unsupported file type. Upload an image (PNG, JPG, WebP, GIF), PDF, audio, or document (TXT, CSV, MD, DOC/DOCX).",
+          "Unsupported file type. Upload a video (MP4, WebM, MOV, OGG), image (PNG, JPG, WebP, GIF), audio, PDF, or document (TXT, CSV, MD, DOC/DOCX).",
+      },
+      { status: 400 },
+    );
+  }
+
+  const maxBytes = maxUploadBytesForMime(mimeType);
+  if (file.size > maxBytes) {
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
+    return NextResponse.json(
+      {
+        error: isVideoMime(mimeType)
+          ? `Video must be ${maxMb} MB or smaller.`
+          : `File must be ${maxMb} MB or smaller.`,
       },
       { status: 400 },
     );
