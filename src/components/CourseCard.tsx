@@ -35,6 +35,7 @@ import type {
 } from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { CourseCirclesPanel } from "./CourseCirclesPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { MediaItemPlayer } from "./MediaItemPlayer";
 import { QuizPanel } from "./QuizPanel";
@@ -1063,6 +1064,14 @@ export function CourseCard({
             languageTag={activeLanguageTag}
             availableLanguages={courseLanguageOptions}
             onSelectLanguage={(k) => void handleSelectLanguage(k)}
+            onNotice={onNotice}
+          />
+        )}
+        {(c.study || uni.editor) && !c.locked && !guest && (
+          <CourseCirclesPanel
+            universityId={uni.id}
+            courseId={c.id}
+            languageTag={activeLanguageTag}
             onNotice={onNotice}
           />
         )}

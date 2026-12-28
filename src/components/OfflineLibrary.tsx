@@ -14,8 +14,10 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  Users,
   WifiOff,
 } from "lucide-react";
+import { createCircleTranslator } from "@/lib/circleI18n";
 import {
   estimatePackageBytes,
   formatBytes,
@@ -25,6 +27,17 @@ import {
   saveOfflineCourse,
   shareOrDownloadCoursePackage,
 } from "@/lib/offline";
+import {
+  loadOfflineCirclesWithReport,
+  mergeOfflineCircles,
+  removeOfflineCircle,
+} from "@/lib/offlineCircles";
+import {
+  formatMeetupInTimeZone,
+  getMeetupReminderStatus,
+  type UpcomingMeetupReminder,
+} from "@/lib/studyCircles";
+import type { OfflineStudyCircle } from "@/lib/types";
 import {
   changeOfflinePin,
   listOfflineAccounts,
@@ -55,7 +68,9 @@ import {
 import { AssignmentPanel } from "./AssignmentPanel";
 import { CertificatesPanel } from "./CertificatesPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
+import { MeetupReminderBanner } from "./MeetupReminderBanner";
 import { QuizPanel } from "./QuizPanel";
+import { StudyCircleView } from "./StudyCircleView";
 import {
   ReadAloudBlock,
   type ReadAloudLanguageOption,
@@ -80,6 +95,13 @@ export function OfflineLibrary() {
   const [unlocked, setUnlocked] = useState<OfflineAccountSummary | null>(null);
   const [unlockedKey, setUnlockedKey] = useState<CryptoKey | null>(null);
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
+  const [savedCircles, setSavedCircles] = useState<OfflineStudyCircle[]>([]);
+  const [activeCircleId, setActiveCircleId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const match = window.location.pathname.match(/\/circles\/([^/?#]+)/);
+    if (match?.[1]) return decodeURIComponent(match[1]);
+    return new URLSearchParams(window.location.search).get("circle");
+  });
   const [unreadableCounts, setUnreadableCounts] = useState({
     courses: 0,
     queue: 0,
@@ -127,11 +149,16 @@ export function OfflineLibrary() {
 
   const refreshUnlockedData = useCallback(
     async (email: string, key: CryptoKey) => {
-      const [courseReport, queueReport] = await Promise.all([
+      const [courseReport, circleReport, queueReport] = await Promise.all([
         loadOfflineCoursesWithReport(email, key),
+        loadOfflineCirclesWithReport(email, key),
         loadSubmissionQueueWithReport(email, key),
       ]);
       setCourses(courseReport.courses);
+      const fromPackages = courseReport.courses.flatMap(
+        (c) => c.studyCircles ?? [],
+      );
+      setSavedCircles(mergeOfflineCircles(circleReport.circles, fromPackages));
       setUnreadableCounts({
         courses: courseReport.unreadableCount,
         queue: queueReport.unreadableCount,
@@ -157,10 +184,15 @@ export function OfflineLibrary() {
     let active = true;
     void Promise.all([
       loadOfflineCoursesWithReport(unlocked.email, unlockedKey),
+      loadOfflineCirclesWithReport(unlocked.email, unlockedKey),
       loadSubmissionQueueWithReport(unlocked.email, unlockedKey),
-    ]).then(([courseReport, queueReport]) => {
+    ]).then(([courseReport, circleReport, queueReport]) => {
       if (!active) return;
       setCourses(courseReport.courses);
+      const fromPackages = courseReport.courses.flatMap(
+        (c) => c.studyCircles ?? [],
+      );
+      setSavedCircles(mergeOfflineCircles(circleReport.circles, fromPackages));
       setUnreadableCounts({
         courses: courseReport.unreadableCount,
         queue: queueReport.unreadableCount,
@@ -372,6 +404,8 @@ export function OfflineLibrary() {
     setUnlocked(null);
     setUnlockedKey(null);
     setCourses([]);
+    setSavedCircles([]);
+    setActiveCircleId(null);
     setUnreadableCounts({ courses: 0, queue: 0 });
     setPin("");
     setUnlockError(null);
@@ -932,6 +966,136 @@ export function OfflineLibrary() {
       )}
 
       <ReadAloudSettings isGuest />
+
+      {(() => {
+        const activeCircle = activeCircleId
+          ? savedCircles.find((c) => c.circleId === activeCircleId)
+          : undefined;
+        const { t: tCircle, lang: circleUiLang } = createCircleTranslator(
+          courses[0]?.preferredLanguage || courses[0]?.language || "en",
+        );
+        const localTz =
+          typeof Intl !== "undefined"
+            ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+            : "UTC";
+        const offlineReminders: UpcomingMeetupReminder[] = savedCircles
+          .flatMap((c): UpcomingMeetupReminder[] => {
+            if (!c.nextMeetup) return [];
+            const status = getMeetupReminderStatus(c.nextMeetup);
+            if (
+              !status.showReminder ||
+              (status.state !== "soon" && status.state !== "now")
+            ) {
+              return [];
+            }
+            return [
+              {
+                circleId: c.circleId,
+                circleName: c.name,
+                universityId: c.universityId,
+                courseId: c.courseId,
+                courseTitle: c.courseTitle,
+                startsAt: c.nextMeetup.startsAt,
+                mode: c.nextMeetup.mode,
+                note: c.nextMeetup.note,
+                state: status.state,
+                minutesUntilStart: status.minutesUntilStart,
+              },
+            ];
+          });
+
+        return (
+          <>
+            {offlineReminders.length > 0 && !activeCircle && (
+              <MeetupReminderBanner
+                reminders={offlineReminders}
+                languageTag={circleUiLang}
+                offlineMode
+                onSelectOfflineCircle={(id) => setActiveCircleId(id)}
+              />
+            )}
+
+            {activeCircle ? (
+              <StudyCircleView
+                offlineCircle={activeCircle}
+                ownerEmail={unlocked.email}
+                preferredLanguage={
+                  courses.find((c) => c.courseId === activeCircle.courseId)
+                    ?.preferredLanguage || activeCircle.language
+                }
+                offlineKey={unlockedKey}
+                onNotice={setNotice}
+                onBack={() => setActiveCircleId(null)}
+              />
+            ) : savedCircles.length > 0 ? (
+              <section className="panel space-y-3">
+                <div className="kicker">
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  {tCircle("savedCirclesHeading")} ({savedCircles.length})
+                </div>
+                <div className="space-y-2">
+                  {savedCircles.map((c) => {
+                    const nextFmt = c.nextMeetup
+                      ? formatMeetupInTimeZone(
+                          c.nextMeetup.startsAt,
+                          localTz,
+                          circleUiLang,
+                        )
+                      : null;
+                    return (
+                      <article
+                        key={c.circleId}
+                        className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-3 row between flow"
+                      >
+                        <div className="space-y-0.5 text-xs">
+                          <div className="kicker">
+                            {c.universityName} · {c.courseTitle}
+                          </div>
+                          <strong className="text-sm block">{c.name}</strong>
+                          <div>
+                            {tCircle("memberCount", {
+                              count: c.members.length,
+                              max: c.maxMembers,
+                            })}
+                            {nextFmt ? ` · ${nextFmt.formatted}` : ""}
+                          </div>
+                        </div>
+                        <div className="row flow">
+                          <button
+                            type="button"
+                            className="btn compact"
+                            onClick={() => setActiveCircleId(c.circleId)}
+                          >
+                            {tCircle("openCircle")}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-link text-xs"
+                            aria-label={`${tCircle("removePost")} ${c.name}`}
+                            onClick={async () => {
+                              await removeOfflineCircle(
+                                unlocked.email,
+                                c.circleId,
+                                unlockedKey ?? undefined,
+                              );
+                              await refreshUnlockedData(
+                                unlocked.email,
+                                unlockedKey!,
+                              );
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+          </>
+        );
+      })()}
 
       {courses.length === 0 ? (
         <section className="panel space-y-2">

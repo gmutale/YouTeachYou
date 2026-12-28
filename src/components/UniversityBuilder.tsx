@@ -25,6 +25,7 @@ import { EmailUpgradePanel } from "./EmailUpgradePanel";
 import { ReadAloudSettings } from "./ReadAloud";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
+import { UniversityCirclesOversight } from "./UniversityCirclesOversight";
 
 type Props = {
   university?: UniversityView;
@@ -173,6 +174,16 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
               max={32}
               name="minPinLength"
               defaultValue={uni.minPinLength ?? 6}
+            />
+          </label>
+          <label>
+            Study circle size cap (2–100 learners, default 8)
+            <input
+              type="number"
+              min={2}
+              max={100}
+              name="studyCircleMaxMembers"
+              defaultValue={uni.studyCircleMaxMembers ?? 8}
             />
           </label>
           <label>
@@ -826,12 +837,19 @@ export function UniversityBuilder({
               />
               {!guest && <EmailUpgradePanel onNotice={setNotice} />}
               {(uni.owner || uni.editor) && (
-                <StudentManager
-                  universityId={uni.id}
-                  isOwner={uni.owner}
-                  minPinLength={uni.minPinLength}
-                  onNotice={setNotice}
-                />
+                <>
+                  <StudentManager
+                    universityId={uni.id}
+                    isOwner={uni.owner}
+                    minPinLength={uni.minPinLength}
+                    onNotice={setNotice}
+                  />
+                  <UniversityCirclesOversight
+                    universityId={uni.id}
+                    languageTag={preferredLanguage}
+                    onNotice={setNotice}
+                  />
+                </>
               )}
               {uni.owner && (
                 <>

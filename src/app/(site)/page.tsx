@@ -14,14 +14,16 @@ import {
 } from "@/lib/branding";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
+import { getUpcomingMeetupRemindersForUser } from "@/lib/studyCircles";
 import { catalogue } from "@/lib/universities";
 import { canPublishUniversity, canViewStream } from "@/lib/vetting";
 import { CertificatesPanel } from "@/components/CertificatesPanel";
 import { CourseCover } from "@/components/CourseCover";
+import { MeetupReminderBanner } from "@/components/MeetupReminderBanner";
 import { ScheduleBadge } from "@/components/ScheduleControls";
 
 export default async function HomePage() {
-  const { email, isGuest } = await getSessionUser();
+  const { email, isGuest, preferredLanguage } = await getSessionUser();
   const db = readDb();
   const unis = catalogue(db.universities, email, (owner) =>
     canPublishUniversity(db, owner),
@@ -52,8 +54,17 @@ export default async function HomePage() {
       );
   const newcomer = !unis.some((u) => u.mine);
   const invitations = unis.filter((u) => u.invited && !u.mine);
+  const meetupReminders = isGuest
+    ? []
+    : getUpcomingMeetupRemindersForUser(db, { viewerEmail: email });
   return (
     <>
+      {meetupReminders.length > 0 && (
+        <MeetupReminderBanner
+          reminders={meetupReminders}
+          languageTag={preferredLanguage}
+        />
+      )}
       {invitations.map((u) => (
         <Link
           key={u.id}
