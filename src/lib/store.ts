@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { INITIAL_DB } from "./seed";
-import type { Database, GoalMilestone, UserPreferences } from "./types";
+import { INITIAL_DB } from "./seed.ts";
+import type { Database, GoalMilestone, UserPreferences } from "./types.ts";
 
 const DATA_DIR = process.env.YTY_DATA_DIR || path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "db.json");
