@@ -22,14 +22,13 @@ import {
   type AgentApiTransport,
 } from "@/lib/ai/runner";
 
-type RouteModule = Partial<
-  Record<
-    "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
-    (
-      req: Request,
-      context: { params: Promise<Record<string, string>> },
-    ) => Promise<Response>
-  >
+type RouteHandler<P extends Record<string, string>> = (
+  req: Request,
+  context: { params: Promise<P> },
+) => Promise<Response>;
+
+type RouteModule<P extends Record<string, string>> = Partial<
+  Record<"GET" | "POST" | "PATCH" | "PUT" | "DELETE", RouteHandler<P>>
 >;
 
 /**
@@ -60,9 +59,9 @@ export function createServerV1Transport(): AgentApiTransport {
       ...(init.body !== undefined ? { body: init.body } : {}),
     });
 
-    const invoke = async (
-      mod: RouteModule,
-      params: Record<string, string> = {},
+    const invoke = async <P extends Record<string, string>>(
+      mod: RouteModule<P>,
+      params: P,
     ): Promise<Response> => {
       const fn = mod[method];
       if (!fn) {
@@ -75,50 +74,69 @@ export function createServerV1Transport(): AgentApiTransport {
       return fn(req, { params: Promise.resolve(params) });
     };
 
+    const invokeStatic = async (
+      mod: Partial<
+        Record<
+          "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+          (req: Request) => Promise<Response>
+        >
+      >,
+    ): Promise<Response> => {
+      const fn = mod[method];
+      if (!fn) {
+        return apiErrorResponse(
+          405,
+          "METHOD_NOT_ALLOWED",
+          `Method ${method} is not allowed on ${pathname}.`,
+        );
+      }
+      return fn(req);
+    };
+
     if (pathname === "/api/v1/universities") {
-      return invoke(universitiesRoute as RouteModule);
+      return invokeStatic(universitiesRoute);
     }
     if (pathname === "/api/v1/uploads") {
-      return invoke(uploadsRoute as RouteModule);
+      return invokeStatic(uploadsRoute);
     }
     if (pathname === "/api/v1/learning-paths") {
-      return invoke(learningPathsRoute as RouteModule);
+      return invokeStatic(learningPathsRoute);
     }
 
     let m: RegExpExecArray | null;
 
     if ((m = /^\/api\/v1\/learning-paths\/([^/]+)$/.exec(pathname))) {
-      return invoke(learningPathsIdRoute as RouteModule, {
+      return invoke(learningPathsIdRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
     if ((m = /^\/api\/v1\/quizzes\/([^/]+)$/.exec(pathname))) {
-      return invoke(quizIdRoute as RouteModule, {
+      return invoke(quizIdRoute, {
         quizId: decodeURIComponent(m[1]),
       });
     }
     if ((m = /^\/api\/v1\/universities\/([^/]+)$/.exec(pathname))) {
-      return invoke(universityIdRoute as RouteModule, {
+      return invoke(universityIdRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
     if ((m = /^\/api\/v1\/universities\/([^/]+)\/publish$/.exec(pathname))) {
-      return invoke(publishRoute as RouteModule, {
+      return invoke(publishRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
     if ((m = /^\/api\/v1\/universities\/([^/]+)\/students$/.exec(pathname))) {
-      return invoke(studentsRoute as RouteModule, {
+      return invoke(studentsRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
     if ((m = /^\/api\/v1\/universities\/([^/]+)\/enrolments$/.exec(pathname))) {
-      return invoke(enrolmentsRoute as RouteModule, {
+      return invoke(enrolmentsRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
     if ((m = /^\/api\/v1\/universities\/([^/]+)\/courses$/.exec(pathname))) {
-      return invoke(coursesRoute as RouteModule, {
+      return invoke(coursesRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
@@ -127,7 +145,7 @@ export function createServerV1Transport(): AgentApiTransport {
         pathname,
       ))
     ) {
-      return invoke(coursesReorderRoute as RouteModule, {
+      return invoke(coursesReorderRoute, {
         id: decodeURIComponent(m[1]),
       });
     }
@@ -136,7 +154,7 @@ export function createServerV1Transport(): AgentApiTransport {
         pathname,
       ))
     ) {
-      return invoke(courseIdRoute as RouteModule, {
+      return invoke(courseIdRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
       });
@@ -146,7 +164,7 @@ export function createServerV1Transport(): AgentApiTransport {
         pathname,
       ))
     ) {
-      return invoke(itemsRoute as RouteModule, {
+      return invoke(itemsRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
       });
@@ -157,7 +175,7 @@ export function createServerV1Transport(): AgentApiTransport {
           pathname,
         ))
     ) {
-      return invoke(itemsReorderRoute as RouteModule, {
+      return invoke(itemsReorderRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
       });
@@ -168,7 +186,7 @@ export function createServerV1Transport(): AgentApiTransport {
           pathname,
         ))
     ) {
-      return invoke(itemIdRoute as RouteModule, {
+      return invoke(itemIdRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
         itemId: decodeURIComponent(m[3]),
@@ -179,7 +197,7 @@ export function createServerV1Transport(): AgentApiTransport {
         pathname,
       ))
     ) {
-      return invoke(quizzesRoute as RouteModule, {
+      return invoke(quizzesRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
       });
@@ -190,7 +208,7 @@ export function createServerV1Transport(): AgentApiTransport {
           pathname,
         ))
     ) {
-      return invoke(translationsRoute as RouteModule, {
+      return invoke(translationsRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
       });
@@ -201,7 +219,7 @@ export function createServerV1Transport(): AgentApiTransport {
           pathname,
         ))
     ) {
-      return invoke(courseDiscussionRoute as RouteModule, {
+      return invoke(courseDiscussionRoute, {
         id: decodeURIComponent(m[1]),
         courseId: decodeURIComponent(m[2]),
       });

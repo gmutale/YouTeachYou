@@ -159,11 +159,6 @@ export async function DELETE(
 
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
       const actorApproved = isApprovedCreator(ctx.db, ctx.user.email);
-      const langKey = String(data.language ?? "").trim();
-      const existingCourseBefore = uni.courses.find((c) => c.id === courseId);
-      const translationExistedBefore = Boolean(
-        langKey && existingCourseBefore?.translations?.[langKey],
-      );
 
       changeUniversity(
         uni,

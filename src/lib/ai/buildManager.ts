@@ -707,12 +707,13 @@ export async function executeApprovedBuild(params: {
   writeDb(initialDb);
   params.onProgress?.(sanitizeBuildForClient(initialBuild));
 
+  const buildId = initialBuild.id;
   const controller = new AbortController();
-  activeBuildControllers.set(initialBuild.id, controller);
+  activeBuildControllers.set(buildId, controller);
 
   function persistProgress(update: RunnerProgressUpdate) {
     const freshDb = readDb();
-    const rec = (freshDb.aiBuilds ?? []).find((b) => b.id === initialBuild.id);
+    const rec = (freshDb.aiBuilds ?? []).find((b) => b.id === buildId);
     if (!rec) return;
     rec.progress.completedSteps = update.completedSteps;
     rec.progress.totalSteps = update.totalSteps;
@@ -743,7 +744,7 @@ export async function executeApprovedBuild(params: {
   ) {
     const freshDb = readDb();
     recordAiUsage(freshDb, {
-      buildId: initialBuild.id,
+      buildId,
       userEmail: email,
       provider: usage.provider,
       model: usage.model,
@@ -763,7 +764,7 @@ export async function executeApprovedBuild(params: {
   function checkStopFlag(): boolean {
     if (controller.signal.aborted) return true;
     const freshDb = readDb();
-    const rec = (freshDb.aiBuilds ?? []).find((b) => b.id === initialBuild.id);
+    const rec = (freshDb.aiBuilds ?? []).find((b) => b.id === buildId);
     return Boolean(rec?.stopRequested);
   }
 
