@@ -42,7 +42,7 @@ function rightmostForwardedIp(headers: HeaderSource): string | null {
   const xff = readHeader(headers, "x-forwarded-for");
   if (!xff) return null;
   // Trusted reverse proxies (like Apache) append the real peer IP to the right;
-  // the leftmost value can be freely spoofed by any client.
+  // leftmost entries can be freely spoofed by any client.
   const parts = xff.split(",");
   for (let i = parts.length - 1; i >= 0; i--) {
     const ip = parseIp(parts[i]);
@@ -52,43 +52,34 @@ function rightmostForwardedIp(headers: HeaderSource): string | null {
 }
 
 /**
- * Extracts the client IP set by the trusted reverse proxy (Cloudflare or Apache)
- * and ignores client-supplied leftmost X-Forwarded-For values.
+ * Extracts the client IP set by the configured reverse proxy and ignores
+ * untrusted client-supplied headers.
  *
- * Configure YTY_TRUSTED_PROXY to "cloudflare", "apache", "none", or leave unset ("auto").
+ * - Default ("apache" or unset): uses only the rightmost X-Forwarded-For entry
+ *   appended by Apache; ignores CF-Connecting-IP, X-Real-IP, and leftmost XFF.
+ * - "cloudflare": uses CF-Connecting-IP (only safe when the origin accepts
+ *   traffic exclusively from Cloudflare), falling back to rightmost XFF.
+ * - "none": ignores all proxy headers and returns "local".
  */
 export function getTrustedClientIp(
   headers: HeaderSource,
   trustedProxy = process.env.YTY_TRUSTED_PROXY,
 ): string {
-  const mode = (trustedProxy || "auto").trim().toLowerCase();
+  const mode = (trustedProxy || "apache").trim().toLowerCase();
   if (mode === "none") return "local";
 
   if (mode === "cloudflare") {
     return (
       parseIp(readHeader(headers, "cf-connecting-ip")) ||
-      parseIp(readHeader(headers, "x-real-ip")) ||
       rightmostForwardedIp(headers) ||
       "local"
     );
   }
 
-  if (mode === "apache") {
-    return (
-      parseIp(readHeader(headers, "x-real-ip")) ||
-      rightmostForwardedIp(headers) ||
-      "local"
-    );
-  }
-
-  // Default "auto": prefer Cloudflare's CF-Connecting-IP when present, then
-  // Apache's X-Real-IP, then the rightmost X-Forwarded-For address appended by the proxy.
-  return (
-    parseIp(readHeader(headers, "cf-connecting-ip")) ||
-    parseIp(readHeader(headers, "x-real-ip")) ||
-    rightmostForwardedIp(headers) ||
-    "local"
-  );
+  // Safe default ("apache" or any unrecognised value): trust ONLY the rightmost
+  // X-Forwarded-For address set by the local reverse proxy. Never trust
+  // CF-Connecting-IP or X-Real-IP unless explicitly configured.
+  return rightmostForwardedIp(headers) || "local";
 }
 
 export function checkRateLimit(

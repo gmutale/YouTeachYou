@@ -28,48 +28,53 @@ function freshDb() {
   return JSON.parse(JSON.stringify(INITIAL_DB));
 }
 
-test("trusted proxy IP ignores client-supplied leftmost X-Forwarded-For", () => {
-  const spoofedApache = new Headers({
+test("trusted proxy IP defaults safely to rightmost X-Forwarded-For and only trusts CF-Connecting-IP when configured", () => {
+  const spoofedDirect = new Headers({
+    "cf-connecting-ip": "9.9.9.9",
+    "x-real-ip": "8.8.8.8",
     "x-forwarded-for": "1.2.3.4, 198.51.100.12",
   });
-  assert.equal(getTrustedClientIp(spoofedApache, "apache"), "198.51.100.12");
-  assert.equal(getTrustedClientIp(spoofedApache, "auto"), "198.51.100.12");
+  // Safe default (unset or "apache"): ignores forged CF-Connecting-IP, X-Real-IP, and leftmost XFF
+  assert.equal(getTrustedClientIp(spoofedDirect, ""), "198.51.100.12");
+  assert.equal(getTrustedClientIp(spoofedDirect, "apache"), "198.51.100.12");
+  assert.equal(getTrustedClientIp(spoofedDirect, "auto"), "198.51.100.12");
 
+  // Only trusts CF-Connecting-IP when YTY_TRUSTED_PROXY=cloudflare
   const cloudflareBehindApache = new Headers({
     "cf-connecting-ip": "203.0.113.44",
+    "x-real-ip": "8.8.8.8",
     "x-forwarded-for": "1.2.3.4, 203.0.113.44, 172.70.1.5",
   });
   assert.equal(
     getTrustedClientIp(cloudflareBehindApache, "cloudflare"),
     "203.0.113.44",
   );
+  // Without YTY_TRUSTED_PROXY=cloudflare, CF-Connecting-IP is ignored
   assert.equal(
-    getTrustedClientIp(cloudflareBehindApache, "auto"),
-    "203.0.113.44",
-  );
-
-  // In Apache-only mode, forged CF-Connecting-IP is ignored
-  assert.equal(
-    getTrustedClientIp(cloudflareBehindApache, "apache"),
+    getTrustedClientIp(cloudflareBehindApache, ""),
     "172.70.1.5",
   );
 
-  // Apache X-Real-IP takes precedence over X-Forwarded-For
-  const withRealIp = new Headers({
-    "x-real-ip": "198.51.100.99",
-    "x-forwarded-for": "9.9.9.9, 198.51.100.99",
+  // If CF-Connecting-IP is absent in cloudflare mode, falls back to rightmost XFF (never X-Real-IP)
+  const missingCfHeader = new Headers({
+    "x-real-ip": "8.8.8.8",
+    "x-forwarded-for": "1.2.3.4, 198.51.100.22",
   });
-  assert.equal(getTrustedClientIp(withRealIp, "apache"), "198.51.100.99");
+  assert.equal(
+    getTrustedClientIp(missingCfHeader, "cloudflare"),
+    "198.51.100.22",
+  );
 
   // None mode ignores all proxy headers
-  assert.equal(getTrustedClientIp(withRealIp, "none"), "local");
+  assert.equal(getTrustedClientIp(spoofedDirect, "none"), "local");
 
   // Invalid IP strings fall back cleanly
   const badHeaders = new Headers({
     "cf-connecting-ip": "not-an-ip",
     "x-forwarded-for": "spoofed, garbage",
   });
-  assert.equal(getTrustedClientIp(badHeaders, "auto"), "local");
+  assert.equal(getTrustedClientIp(badHeaders, "cloudflare"), "local");
+  assert.equal(getTrustedClientIp(badHeaders, ""), "local");
 });
 
 test("student sign-in rate limit, generic error, minPinLength, and throttled lastActiveAt", () => {
