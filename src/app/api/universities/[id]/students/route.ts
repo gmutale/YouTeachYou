@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getTeacherLearnerPathProgress } from "@/lib/learningPaths";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
@@ -86,6 +87,15 @@ export async function GET(
           })
       : null;
 
+    const learningPaths = bothAgreed
+      ? getTeacherLearnerPathProgress(db, {
+          universityId: id,
+          learnerEmail: ident,
+          actorEmail: user.email,
+          actorIsAdmin: user.isAdmin,
+        })
+      : null;
+
     return {
       ident,
       studentId: stu?.id,
@@ -98,6 +108,7 @@ export async function GET(
       learnerApprovedProgress: Boolean(sharing?.learnerApproved),
       progressByCourse,
       handIns,
+      learningPaths,
     };
   });
 

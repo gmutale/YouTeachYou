@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
 import {
+  applyPathMutationToGoal,
+  buildLearningPathView,
+  canEditGoalOrPath,
+  LearningPathError,
+  type PathCourseInput,
+} from "@/lib/learningPaths";
+import {
   effectiveScheduleWindow,
   evaluateSchedule,
   parseAllowPreview,
@@ -9,6 +16,7 @@ import {
 } from "@/lib/schedule";
 import { getSessionUser } from "@/lib/session";
 import { generateScaffoldedMilestones, readDb, writeDb } from "@/lib/store";
+import type { GoalTranslation } from "@/lib/types";
 import { isApprovedCreator } from "@/lib/vetting";
 
 export async function PATCH(
@@ -19,7 +27,11 @@ export async function PATCH(
   const user = await getSessionUser();
   if (user.isGuest)
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const body = (await req.json()) as {
+  const body = (await req.json().catch(() => ({}))) as {
+    title?: string;
+    description?: string;
+    discipline?: string;
+    translations?: Record<string, GoalTranslation>;
     scaffoldingLevel?: number;
     regenerateMilestones?: boolean;
     toggleMilestoneId?: string;
@@ -35,6 +47,17 @@ export async function PATCH(
     endsAt?: string | null;
     allowPreview?: boolean;
     isPublic?: boolean;
+    addPathCourse?: PathCourseInput;
+    removePathCourseStepId?: string;
+    movePathCourse?: { stepId: string; direction: "up" | "down" };
+    reorderPathCourseIds?: string[];
+    updatePathCourseStep?: {
+      stepId: string;
+      prerequisiteStepIds?: string[];
+      note?: string;
+    };
+    setPathCourses?: PathCourseInput[];
+    linkPathInOrder?: boolean;
   };
 
   const db = readDb();
@@ -43,11 +66,28 @@ export async function PATCH(
   if (!goal) {
     return NextResponse.json({ error: "Goal not found" }, { status: 404 });
   }
-  if (goal.ownerEmail !== user.email) {
+  if (!canEditGoalOrPath(db, goal, user.email, user.isAdmin)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {
+    const hasPathMutation =
+      body.title !== undefined ||
+      body.description !== undefined ||
+      body.discipline !== undefined ||
+      body.translations !== undefined ||
+      body.addPathCourse !== undefined ||
+      body.removePathCourseStepId !== undefined ||
+      body.movePathCourse !== undefined ||
+      body.reorderPathCourseIds !== undefined ||
+      body.updatePathCourseStep !== undefined ||
+      body.setPathCourses !== undefined ||
+      body.linkPathInOrder !== undefined;
+
+    if (hasPathMutation) {
+      applyPathMutationToGoal(db, goal, user.email, body);
+    }
+
     if (body.startsAt !== undefined || body.endsAt !== undefined) {
       const schedule = resolveUpdatedSchedule(goal, body);
       goal.startsAt = schedule.startsAt;
@@ -126,10 +166,13 @@ export async function PATCH(
     if (err instanceof ScheduleError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
+    if (err instanceof LearningPathError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     throw err;
   }
 
-  if (typeof body.isPublic === "boolean") {
+  if (typeof body.isPublic === "boolean" && !goal.suggestedByUniversityId) {
     if (body.isPublic && !isApprovedCreator(db, user.email)) {
       return NextResponse.json(
         {
@@ -143,7 +186,12 @@ export async function PATCH(
   }
 
   writeDb(db);
-  return NextResponse.json({ goal });
+  return NextResponse.json({
+    goal,
+    pathView: buildLearningPathView(db, goal, user.email, {
+      preferredLanguage: user.preferredLanguage,
+    }),
+  });
 }
 
 export async function DELETE(
@@ -160,7 +208,7 @@ export async function DELETE(
   if (!goal) {
     return NextResponse.json({ error: "Goal not found" }, { status: 404 });
   }
-  if (goal.ownerEmail !== user.email) {
+  if (!canEditGoalOrPath(db, goal, user.email, user.isAdmin)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
