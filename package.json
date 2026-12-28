@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "openapi:generate": "node --experimental-strip-types scripts/generate-openapi.mjs",
+    "docs:check": "node --experimental-strip-types scripts/check-api-docs.mjs",
     "migrate:uploads": "node scripts/migrate-uploads.mjs",
     "db:remove-demo": "node scripts/remove-demo-content.mjs"
   },
