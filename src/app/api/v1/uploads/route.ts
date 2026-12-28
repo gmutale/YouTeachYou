@@ -117,6 +117,7 @@ export async function POST(req: Request) {
         variant: "original",
         processingStatus: shouldProcessVariants ? "pending" : "none",
       };
+      ctx.recordBuildCreatedId(storedName);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "upload",

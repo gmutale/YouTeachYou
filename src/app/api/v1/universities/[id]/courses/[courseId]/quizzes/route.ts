@@ -104,6 +104,7 @@ export async function POST(
         actorIsAdmin: ctx.user.isAdmin,
       });
 
+      ctx.recordBuildCreatedId(quiz.id);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "quiz",

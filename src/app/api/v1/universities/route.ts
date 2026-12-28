@@ -88,13 +88,16 @@ export async function POST(req: Request) {
       }
 
       const approved = canPublishUniversity(ctx.db, ctx.user.email);
+      if (ctx.isBuildToken && data.collabMode !== undefined && data.collabMode !== "solo") {
+        ctx.assertBuildAllowed(false, "Build tokens cannot change collaboration settings.");
+      }
       const uni = createUniversity(
         ctx.user.email,
         ctx.user.name,
         {
           ...data,
           visibility: "private",
-          collabMode: data.collabMode ?? "solo",
+          collabMode: ctx.isBuildToken ? "solo" : (data.collabMode ?? "solo"),
         },
         approved,
       );
@@ -102,6 +105,7 @@ export async function POST(req: Request) {
       ctx.db.universities.unshift(uni);
       getOrCreatePreferences(ctx.db, ctx.user.email).activeUniversityId =
         uni.id;
+      ctx.recordBuildCreatedId(uni.id);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "university",

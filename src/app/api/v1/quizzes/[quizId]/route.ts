@@ -85,6 +85,7 @@ export async function DELETE(
     req,
     { route: "/api/v1/quizzes/{quizId}", requiredScope: "content:write" },
     (ctx) => {
+      ctx.assertBuildCanDelete(quizId, "quiz");
       deleteQuiz(ctx.db, {
         quizId,
         actorEmail: ctx.user.email,

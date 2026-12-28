@@ -85,6 +85,11 @@ export async function PUT(
 
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
       const actorApproved = isApprovedCreator(ctx.db, ctx.user.email);
+      const langKey = String(data.language ?? "").trim();
+      const existingCourseBefore = uni.courses.find((c) => c.id === courseId);
+      const translationExistedBefore = Boolean(
+        langKey && existingCourseBefore?.translations?.[langKey],
+      );
 
       changeUniversity(
         uni,
@@ -104,6 +109,9 @@ export async function PUT(
 
       const course = uni.courses.find((c) => c.id === courseId);
       const lang = String(data.language ?? "").trim();
+      if (!translationExistedBefore && lang) {
+        ctx.recordBuildCreatedId(`translation:${courseId}:${lang}`);
+      }
       ctx.markDirty();
       ctx.setAudit({
         targetType: "course",
@@ -143,6 +151,7 @@ export async function DELETE(
           "Pass ?language=<code> to choose which translation to delete.",
         );
       }
+      ctx.assertBuildCanDelete(`translation:${courseId}:${lang}`, "translation");
       const uni = ctx.db.universities.find((u) => u.id === id);
       if (!uni) {
         throw new ApiHttpError(404, "NOT_FOUND", "University not found.");
@@ -150,6 +159,11 @@ export async function DELETE(
 
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
       const actorApproved = isApprovedCreator(ctx.db, ctx.user.email);
+      const langKey = String(data.language ?? "").trim();
+      const existingCourseBefore = uni.courses.find((c) => c.id === courseId);
+      const translationExistedBefore = Boolean(
+        langKey && existingCourseBefore?.translations?.[langKey],
+      );
 
       changeUniversity(
         uni,

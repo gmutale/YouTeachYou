@@ -86,6 +86,21 @@ export async function POST(
         );
       }
 
+      if (ctx.isBuildToken) {
+        const paymentFields = [
+          "listingType",
+          "priceCents",
+          "priceDollars",
+          "priceCurrency",
+        ];
+        if (paymentFields.some((k) => data[k] !== undefined)) {
+          ctx.assertBuildAllowed(
+            false,
+            "Build tokens cannot configure course payments or pricing.",
+          );
+        }
+      }
+
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
       const actorApproved = isApprovedCreator(ctx.db, ctx.user.email);
 
@@ -116,6 +131,7 @@ export async function POST(
       const view = universityView(uni, ctx.user.email, ownerApproved);
       const courseView = view?.courses.find((c) => c.id === created?.id);
 
+      ctx.recordBuildCreatedId(created?.id);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "course",

@@ -1431,6 +1431,65 @@ paths:
           "$ref": "#/components/responses/Error404"
         "429":
           "$ref": "#/components/responses/Error429"
+    delete:
+      operationId: deleteUniversity
+      tags:
+        - Universities
+      summary: "Delete a university and its courses, quizzes, and suggested paths."
+      description: "Permanently removes the university and all courses, quizzes, suggested paths, and course records inside it. Owner (or site admin) only. Build tokens may only delete a university created in that same build."
+      security:
+        - bearerAuth:
+            - "content:write"
+      x-requiredScopes:
+        - "content:write"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: University ID.
+          schema:
+            type: string
+            example: uni-1
+      x-codeSamples:
+        - lang: curl
+          label: curl
+          source: |
+            curl -sS -X DELETE "$YTY_BASE_URL/api/v1/universities/${ID}" \
+              -H "Authorization: Bearer $YTY_TOKEN"
+        - lang: javascript
+          label: JavaScript (Node 22)
+          source: |
+            const res = await fetch(`${process.env.YTY_BASE_URL}/api/v1/universities/${process.env.ID}`, {
+              method: "DELETE",
+              headers: {
+                Authorization: `Bearer ${process.env.YTY_TOKEN}`,
+              },
+            });
+            console.log(res.status, await res.json());
+      responses:
+        "200":
+          description: University deleted.
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    description: True when removed.
+                    example: true
+                  universityId:
+                    type: string
+                    description: Deleted university ID.
+                    example: uni-1
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "404":
+          "$ref": "#/components/responses/Error404"
+        "429":
+          "$ref": "#/components/responses/Error429"
   "/api/v1/universities/{id}/publish":
     post:
       operationId: publishUniversity
@@ -2394,6 +2453,72 @@ paths:
                     "$ref": "#/components/schemas/Course"
         "400":
           "$ref": "#/components/responses/Error400"
+        "401":
+          "$ref": "#/components/responses/Error401"
+        "403":
+          "$ref": "#/components/responses/Error403"
+        "404":
+          "$ref": "#/components/responses/Error404"
+        "429":
+          "$ref": "#/components/responses/Error429"
+    delete:
+      operationId: deleteCourse
+      tags:
+        - Courses
+      summary: "Delete a course and its lessons, quizzes, and dependent records."
+      description: Removes a course from the university along with its quizzes and course-scoped records. Requires editor permission. Build tokens may only delete courses created in that same build.
+      security:
+        - bearerAuth:
+            - "content:write"
+      x-requiredScopes:
+        - "content:write"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: University ID.
+          schema:
+            type: string
+            example: uni-1
+        - name: courseId
+          in: path
+          required: true
+          description: Course ID.
+          schema:
+            type: string
+            example: course-1
+      x-codeSamples:
+        - lang: curl
+          label: curl
+          source: |
+            curl -sS -X DELETE "$YTY_BASE_URL/api/v1/universities/${ID}/courses/${COURSE_ID}" \
+              -H "Authorization: Bearer $YTY_TOKEN"
+        - lang: javascript
+          label: JavaScript (Node 22)
+          source: |
+            const res = await fetch(`${process.env.YTY_BASE_URL}/api/v1/universities/${process.env.ID}/courses/${process.env.COURSE_ID}`, {
+              method: "DELETE",
+              headers: {
+                Authorization: `Bearer ${process.env.YTY_TOKEN}`,
+              },
+            });
+            console.log(res.status, await res.json());
+      responses:
+        "200":
+          description: Course deleted.
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    description: True when removed.
+                    example: true
+                  courseId:
+                    type: string
+                    description: Deleted course ID.
+                    example: course-1
         "401":
           "$ref": "#/components/responses/Error401"
         "403":

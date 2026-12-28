@@ -43,6 +43,7 @@ export interface ApiTokenSummary {
   expiresAt: string;
   lastUsedAt?: string;
   revokedAt?: string;
+  buildId?: string;
   status: "active" | "expired" | "revoked";
 }
 
@@ -82,6 +83,7 @@ export function summarizeApiToken(
     expiresAt: record.expiresAt,
     ...(record.lastUsedAt ? { lastUsedAt: record.lastUsedAt } : {}),
     ...(record.revokedAt ? { revokedAt: record.revokedAt } : {}),
+    ...(record.buildId ? { buildId: record.buildId } : {}),
     status,
   };
 }
@@ -160,6 +162,7 @@ export function createApiToken(
   const activeCount = db.apiTokens.filter(
     (t) =>
       t.userEmail === email &&
+      !t.buildId &&
       !t.revokedAt &&
       Date.parse(t.expiresAt) > nowMs,
   ).length;
@@ -311,4 +314,84 @@ export function hasApiScope(
   scope: ApiScope,
 ): boolean {
   return token.scopes.includes(scope);
+}
+
+export const DEFAULT_BUILD_TOKEN_EXPIRY_MINUTES = 30;
+export const MAX_BUILD_TOKEN_EXPIRY_MINUTES = 120;
+
+/**
+ * Mints a short-lived API token strictly scoped to `content:write` for a
+ * single prompt-to-build run. It can never publish, manage students, invite
+ * people, change payments or non-content settings, or delete resources not
+ * created during that build.
+ */
+export function createBuildApiToken(
+  db: Database,
+  params: {
+    userEmail: string;
+    buildId: string;
+    buildName: string;
+    expiresInMinutes?: number;
+    nowMs?: number;
+  },
+): { rawToken: string; token: ApiTokenSummary } {
+  const email = params.userEmail.trim().toLowerCase();
+  if (!email) {
+    throw new ApiTokenError("Sign in first.", 401, "UNAUTHORIZED");
+  }
+  const buildId = params.buildId.trim();
+  if (!buildId) {
+    throw new ApiTokenError("Build ID is required.", 400);
+  }
+  const cleanName = params.buildName.trim().slice(0, 100) || `Build ${buildId}`;
+  const minutes = Math.max(
+    1,
+    Math.min(
+      MAX_BUILD_TOKEN_EXPIRY_MINUTES,
+      Math.round(params.expiresInMinutes ?? DEFAULT_BUILD_TOKEN_EXPIRY_MINUTES),
+    ),
+  );
+  const nowMs = params.nowMs ?? Date.now();
+  db.apiTokens ??= [];
+
+  const rawToken = generateRawApiToken();
+  const record: ApiTokenRecord = {
+    id: `btok_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+    userEmail: email,
+    name: cleanName,
+    tokenHash: hashApiToken(rawToken),
+    last4: rawToken.slice(-4),
+    scopes: ["content:write"],
+    createdAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + minutes * 60 * 1000).toISOString(),
+    buildId,
+    buildAllowedDeleteIds: [],
+  };
+
+  db.apiTokens.unshift(record);
+  return {
+    rawToken,
+    token: summarizeApiToken(record, nowMs),
+  };
+}
+
+export function allowBuildTokenDelete(
+  token: ApiTokenRecord,
+  resourceId: string,
+): void {
+  if (!token.buildId || !resourceId) return;
+  token.buildAllowedDeleteIds ??= [];
+  if (!token.buildAllowedDeleteIds.includes(resourceId)) {
+    token.buildAllowedDeleteIds.push(resourceId);
+  }
+}
+
+export function canBuildTokenDelete(
+  token: Pick<ApiTokenRecord, "buildId" | "buildAllowedDeleteIds">,
+  resourceId: string,
+): boolean {
+  if (!token.buildId) return true;
+  return Boolean(
+    resourceId && token.buildAllowedDeleteIds?.includes(resourceId),
+  );
 }

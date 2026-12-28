@@ -202,6 +202,7 @@ export async function DELETE(
       requiredScope: "content:write",
     },
     (ctx) => {
+      ctx.assertBuildCanDelete(itemId, "lesson item");
       const uni = ctx.db.universities.find((u) => u.id === id);
       if (!uni) {
         throw new ApiHttpError(404, "NOT_FOUND", "University not found.");

@@ -1504,3 +1504,126 @@ export function copyCourseToUniversity(
   targetUni.courses.push(copied);
   return copied;
 }
+
+/**
+ * Removes a course and its dependent course-scoped records (quizzes, attempts,
+ * submissions, discussions, study circles, teach-backs, reviews, path step links,
+ * and upload records) from a university. Requires editor permission (or admin).
+ */
+export function deleteCourseFromUniversity(
+  db: import("./types.ts").Database,
+  params: {
+    universityId: string;
+    courseId: string;
+    actorEmail: string;
+    actorIsAdmin?: boolean;
+  },
+): { courseId: string; title: string } {
+  const email = params.actorEmail.trim().toLowerCase();
+  requireAccess(!!email);
+  const uni = db.universities.find((u) => u.id === params.universityId);
+  if (!uni) throw new CourseError("University not found.", 404);
+  const isOwner = uni.ownerEmail.toLowerCase() === email;
+  const isEditor = isOwner || role(uni, email, true).editor;
+  if (!isEditor && !params.actorIsAdmin) {
+    throw new CourseError("Only editors can delete courses in this university.", 403);
+  }
+  const idx = uni.courses.findIndex((c) => c.id === params.courseId);
+  if (idx === -1) throw new CourseError("Course not found.", 404);
+  const [removed] = uni.courses.splice(idx, 1);
+  const cid = removed.id;
+  const uid = uni.id;
+
+  db.quizzes = (db.quizzes ?? []).filter(
+    (q) => !(q.universityId === uid && q.courseId === cid),
+  );
+  db.quizAttempts = (db.quizAttempts ?? []).filter(
+    (a) => !(a.universityId === uid && a.courseId === cid),
+  );
+  db.submissions = (db.submissions ?? []).filter(
+    (s) => !(s.universityId === uid && s.courseId === cid),
+  );
+  db.discussionPosts = (db.discussionPosts ?? []).filter(
+    (p) => !(p.universityId === uid && p.courseId === cid),
+  );
+  db.studyCircles = (db.studyCircles ?? []).filter(
+    (sc) => !(sc.universityId === uid && sc.courseId === cid),
+  );
+  db.studyCirclePosts = (db.studyCirclePosts ?? []).filter(
+    (p) => !(p.universityId === uid && p.courseId === cid),
+  );
+  db.teachBacks = (db.teachBacks ?? []).filter(
+    (tb) => !(tb.universityId === uid && tb.courseId === cid),
+  );
+  db.teachBackComments = (db.teachBackComments ?? []).filter(
+    (c) => !(c.universityId === uid && c.courseId === cid),
+  );
+  db.courseReviews = (db.courseReviews ?? []).filter(
+    (r) => !(r.universityId === uid && r.courseId === cid),
+  );
+  for (const goal of db.goals ?? []) {
+    if (goal.pathCourses && goal.pathCourses.length > 0) {
+      goal.pathCourses = goal.pathCourses.filter(
+        (step) => !(step.universityId === uid && step.courseId === cid),
+      );
+    }
+  }
+  if (db.uploads) {
+    for (const [key, rec] of Object.entries(db.uploads)) {
+      if (rec.universityId === uid && rec.courseId === cid) {
+        delete db.uploads[key];
+      }
+    }
+  }
+  return { courseId: cid, title: removed.title };
+}
+
+/**
+ * Deletes an entire university and its courses, quizzes, suggested paths,
+ * and university-scoped records. Owner (or site admin) only.
+ */
+export function deleteUniversityById(
+  db: import("./types.ts").Database,
+  params: {
+    universityId: string;
+    actorEmail: string;
+    actorIsAdmin?: boolean;
+  },
+): { universityId: string; name: string } {
+  const email = params.actorEmail.trim().toLowerCase();
+  requireAccess(!!email);
+  const idx = db.universities.findIndex((u) => u.id === params.universityId);
+  if (idx === -1) throw new CourseError("University not found.", 404);
+  const uni = db.universities[idx];
+  if (uni.ownerEmail.toLowerCase() !== email && !params.actorIsAdmin) {
+    throw new CourseError("Only the university owner can delete this university.", 403);
+  }
+  const uid = uni.id;
+  for (const course of [...uni.courses]) {
+    deleteCourseFromUniversity(db, {
+      universityId: uid,
+      courseId: course.id,
+      actorEmail: email,
+      actorIsAdmin: params.actorIsAdmin,
+    });
+  }
+  db.universities.splice(idx, 1);
+  db.goals = (db.goals ?? []).filter(
+    (g) => g.suggestedByUniversityId !== uid,
+  );
+  if (db.uploads) {
+    for (const [key, rec] of Object.entries(db.uploads)) {
+      if (rec.universityId === uid) {
+        delete db.uploads[key];
+      }
+    }
+  }
+  for (const pref of Object.values(db.preferences ?? {})) {
+    if (pref.activeUniversityId === uid) {
+      pref.activeUniversityId = db.universities.find(
+        (u) => u.ownerEmail.toLowerCase() === pref.email.toLowerCase(),
+      )?.id;
+    }
+  }
+  return { universityId: uid, name: uni.name };
+}

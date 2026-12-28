@@ -122,6 +122,7 @@ export async function POST(
         }
       }
 
+      ctx.recordBuildCreatedId(created?.id);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "item",

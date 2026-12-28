@@ -101,6 +101,7 @@ export async function POST(req: Request) {
           learnerEmail: ctx.user.email,
           title: typeof data.title === "string" ? data.title : undefined,
         });
+        ctx.recordBuildCreatedId(copied.id);
         ctx.markDirty();
         ctx.setAudit({
           targetType: "learningPath",
@@ -140,6 +141,7 @@ export async function POST(req: Request) {
             | undefined,
         });
         suggested.isPublic = false;
+        ctx.recordBuildCreatedId(suggested.id);
         ctx.markDirty();
         ctx.setAudit({
           targetType: "learningPath",
@@ -215,6 +217,7 @@ export async function POST(req: Request) {
       };
 
       ctx.db.goals.unshift(goal);
+      ctx.recordBuildCreatedId(goal.id);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "learningPath",

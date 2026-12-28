@@ -1,7 +1,11 @@
 import { ApiHttpError, handleApiV1 } from "@/lib/apiV1";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { attachRemixNoticesToUniversityView } from "@/lib/remix";
-import { changeUniversity, universityView } from "@/lib/universities";
+import {
+  changeUniversity,
+  deleteCourseFromUniversity,
+  universityView,
+} from "@/lib/universities";
 import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +75,21 @@ export async function PATCH(
         data.visibilityOverride !== existingCourse.visibilityOverride
       ) {
         ctx.requireScope("publish", "change course visibility from private");
+      }
+
+      if (ctx.isBuildToken) {
+        const paymentFields = [
+          "listingType",
+          "priceCents",
+          "priceDollars",
+          "priceCurrency",
+        ];
+        if (paymentFields.some((k) => data[k] !== undefined)) {
+          ctx.assertBuildAllowed(
+            false,
+            "Build tokens cannot configure course payments or pricing.",
+          );
+        }
       }
 
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
@@ -168,6 +187,39 @@ export async function PATCH(
       );
       const course = view?.courses.find((c) => c.id === courseId);
       return { status: 200, body: { course } };
+    },
+  );
+}
+
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string; courseId: string }> },
+) {
+  const { id, courseId } = await context.params;
+  return handleApiV1(
+    req,
+    {
+      route: "/api/v1/universities/{id}/courses/{courseId}",
+      requiredScope: "content:write",
+    },
+    (ctx) => {
+      ctx.assertBuildCanDelete(courseId, "course");
+      const removed = deleteCourseFromUniversity(ctx.db, {
+        universityId: id,
+        courseId,
+        actorEmail: ctx.user.email,
+        actorIsAdmin: ctx.user.isAdmin,
+      });
+      ctx.markDirty();
+      ctx.setAudit({
+        targetType: "course",
+        targetId: removed.courseId,
+        summary: `Deleted course "${removed.title}"`,
+      });
+      return {
+        status: 200,
+        body: { deleted: true, courseId: removed.courseId },
+      };
     },
   );
 }

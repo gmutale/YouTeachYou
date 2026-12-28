@@ -549,6 +549,30 @@ export function getOpenApiSpec(): OpenApiDocument {
           ...errRefs([400, 401, 403, 404, 429]),
         },
       },
+      delete: {
+        operationId: "deleteUniversity",
+        tags: ["Universities"],
+        summary: "Delete a university and its courses, quizzes, and suggested paths.",
+        description:
+          "Permanently removes the university and all courses, quizzes, suggested paths, and course records inside it. Owner (or site admin) only. Build tokens may only delete a university created in that same build.",
+        security: [{ bearerAuth: ["content:write"] }],
+        "x-requiredScopes": ["content:write"],
+        parameters: [pathParam("id", "University ID.", "uni-1")],
+        "x-codeSamples": makeCodeSamples("DELETE", "/api/v1/universities/{id}"),
+        responses: {
+          "200": {
+            description: "University deleted.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                deleted: { type: "boolean", description: "True when removed.", example: true },
+                universityId: { type: "string", description: "Deleted university ID.", example: "uni-1" },
+              },
+            }),
+          },
+          ...errRefs([401, 403, 404, 429]),
+        },
+      },
     },
 
     "/api/v1/universities/{id}/publish": {
@@ -1101,6 +1125,33 @@ export function getOpenApiSpec(): OpenApiDocument {
             }),
           },
           ...errRefs([400, 401, 403, 404, 429]),
+        },
+      },
+      delete: {
+        operationId: "deleteCourse",
+        tags: ["Courses"],
+        summary: "Delete a course and its lessons, quizzes, and dependent records.",
+        description:
+          "Removes a course from the university along with its quizzes and course-scoped records. Requires editor permission. Build tokens may only delete courses created in that same build.",
+        security: [{ bearerAuth: ["content:write"] }],
+        "x-requiredScopes": ["content:write"],
+        parameters: [
+          pathParam("id", "University ID.", "uni-1"),
+          pathParam("courseId", "Course ID.", "course-1"),
+        ],
+        "x-codeSamples": makeCodeSamples("DELETE", "/api/v1/universities/{id}/courses/{courseId}"),
+        responses: {
+          "200": {
+            description: "Course deleted.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                deleted: { type: "boolean", description: "True when removed.", example: true },
+                courseId: { type: "string", description: "Deleted course ID.", example: "course-1" },
+              },
+            }),
+          },
+          ...errRefs([401, 403, 404, 429]),
         },
       },
     },

@@ -6,6 +6,10 @@ import type { Database, GoalMilestone, UserPreferences } from "./types.ts";
 const DATA_DIR = process.env.YTY_DATA_DIR || path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "db.json");
 
+export function getDataDir(): string {
+  return process.env.YTY_DATA_DIR || DATA_DIR;
+}
+
 function cloneInitial(): Database {
   // In production, never seed demo universities, authors, lectures, or goals.
   if (process.env.NODE_ENV === "production" && process.env.YTY_SEED_DEMO !== "1") {
@@ -33,6 +37,8 @@ function cloneInitial(): Database {
       apiTokens: [],
       apiAuditLogs: [],
       apiIdempotency: {},
+      aiBuilds: [],
+      aiUsageLogs: [],
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -65,6 +71,8 @@ export function readDb(): Database {
   parsed.apiTokens ??= [];
   parsed.apiAuditLogs ??= [];
   parsed.apiIdempotency ??= {};
+  parsed.aiBuilds ??= [];
+  parsed.aiUsageLogs ??= [];
   return parsed;
 }
 

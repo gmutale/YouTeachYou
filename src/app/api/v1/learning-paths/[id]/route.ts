@@ -207,6 +207,7 @@ export async function DELETE(
     req,
     { route: "/api/v1/learning-paths/{id}", requiredScope: "content:write" },
     (ctx) => {
+      ctx.assertBuildCanDelete(id, "learning path");
       const goal = ctx.db.goals.find((g) => g.id === id);
       if (!goal) {
         throw new ApiHttpError(404, "NOT_FOUND", "Learning path not found.");

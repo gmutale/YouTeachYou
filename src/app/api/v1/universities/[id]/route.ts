@@ -2,7 +2,12 @@ import { ApiHttpError, handleApiV1 } from "@/lib/apiV1";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { studentIdentifier } from "@/lib/students";
-import { changeUniversity, CourseError, universityView } from "@/lib/universities";
+import {
+  changeUniversity,
+  CourseError,
+  deleteUniversityById,
+  universityView,
+} from "@/lib/universities";
 import { validateUniversityLogoUrl } from "@/lib/uploads";
 import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
 
@@ -84,6 +89,37 @@ export async function PATCH(
         data.visibility !== uni.visibility
       ) {
         ctx.requireScope("publish", "change university visibility from private");
+      }
+
+      if (ctx.isBuildToken) {
+        const forbiddenPeopleFields = [
+          "addCollaboratorEmail",
+          "removeCollaboratorEmail",
+          "inviteLearnerEmail",
+          "removeLearnerEmail",
+        ];
+        if (forbiddenPeopleFields.some((k) => data[k] !== undefined)) {
+          ctx.assertBuildAllowed(
+            false,
+            "Build tokens cannot invite or remove collaborators or learners.",
+          );
+        }
+        const forbiddenNonContentFields = [
+          "collabMode",
+          "clonePolicy",
+          "allowedCloners",
+          "minPinLength",
+          "studyCircleMaxMembers",
+          "reviewCompletionThresholdPercent",
+          "allowStudentPublicPortfolios",
+          "studentDisplayNameRule",
+        ];
+        if (forbiddenNonContentFields.some((k) => data[k] !== undefined)) {
+          ctx.assertBuildAllowed(
+            false,
+            "Build tokens cannot change university settings outside content.",
+          );
+        }
       }
 
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
@@ -172,6 +208,35 @@ export async function PATCH(
 
       const view = buildSafeUniversityView(ctx, uni);
       return { status: 200, body: { university: view } };
+    },
+  );
+}
+
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await context.params;
+  return handleApiV1(
+    req,
+    { route: "/api/v1/universities/{id}", requiredScope: "content:write" },
+    (ctx) => {
+      ctx.assertBuildCanDelete(id, "university");
+      const removed = deleteUniversityById(ctx.db, {
+        universityId: id,
+        actorEmail: ctx.user.email,
+        actorIsAdmin: ctx.user.isAdmin,
+      });
+      ctx.markDirty();
+      ctx.setAudit({
+        targetType: "university",
+        targetId: removed.universityId,
+        summary: `Deleted university "${removed.name}"`,
+      });
+      return {
+        status: 200,
+        body: { deleted: true, universityId: removed.universityId },
+      };
     },
   );
 }

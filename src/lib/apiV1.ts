@@ -7,7 +7,9 @@ import {
 } from "./apiIdempotency.ts";
 import { consumeApiRateLimit } from "./apiRateLimit.ts";
 import {
+  allowBuildTokenDelete,
   ApiTokenError,
+  canBuildTokenDelete,
   hasApiScope,
   verifyApiToken,
 } from "./apiTokens.ts";
@@ -112,8 +114,12 @@ export interface ApiV1Context {
   db: Database;
   user: ApiUserContext;
   token: ApiTokenRecord;
+  isBuildToken: boolean;
   hasScope: (scope: ApiScope) => boolean;
   requireScope: (scope: ApiScope, actionDescription?: string) => void;
+  assertBuildAllowed: (allowed: boolean, message: string) => void;
+  recordBuildCreatedId: (resourceId: string | undefined) => void;
+  assertBuildCanDelete: (resourceId: string, resourceLabel?: string) => void;
   setAudit: (info: {
     targetType?: string;
     targetId?: string;
@@ -376,6 +382,7 @@ export async function handleApiV1(
     db,
     user,
     token: verification.record,
+    isBuildToken: Boolean(verification.record.buildId),
     hasScope: (scope) => hasApiScope(verification.record, scope),
     requireScope: (scope, actionDescription) => {
       if (!hasApiScope(verification.record, scope)) {
@@ -387,6 +394,32 @@ export async function handleApiV1(
           "INSUFFICIENT_SCOPE",
           `This token does not have the "${scope}" scope required${suffix}.`,
           { requiredScope: scope },
+        );
+      }
+    },
+    assertBuildAllowed: (allowed, message) => {
+      if (verification.record.buildId && !allowed) {
+        throw new ApiHttpError(403, "BUILD_ACTION_FORBIDDEN", message, {
+          buildId: verification.record.buildId,
+        });
+      }
+    },
+    recordBuildCreatedId: (resourceId) => {
+      if (verification.record.buildId && resourceId) {
+        allowBuildTokenDelete(verification.record, resourceId);
+        dbDirty = true;
+      }
+    },
+    assertBuildCanDelete: (resourceId, resourceLabel = "item") => {
+      if (
+        verification.record.buildId &&
+        !canBuildTokenDelete(verification.record, resourceId)
+      ) {
+        throw new ApiHttpError(
+          403,
+          "BUILD_ACTION_FORBIDDEN",
+          `This build token cannot delete a ${resourceLabel} that was not created in this build.`,
+          { buildId: verification.record.buildId, resourceId },
         );
       }
     },

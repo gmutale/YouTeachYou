@@ -992,6 +992,150 @@ export interface ApiTokenRecord {
   expiresAt: string;
   lastUsedAt?: string;
   revokedAt?: string;
+  buildId?: string;
+  buildAllowedDeleteIds?: string[];
+}
+
+export type AiBuildStatus =
+  | "planned"
+  | "running"
+  | "completed"
+  | "stopped"
+  | "failed"
+  | "discarded";
+
+export type AiBuildResourceType =
+  | "university"
+  | "course"
+  | "item"
+  | "quiz"
+  | "translation"
+  | "learningPath"
+  | "upload";
+
+export interface AiBuildCreatedResource {
+  type: AiBuildResourceType;
+  id: string;
+  label: string;
+  universityId?: string;
+  courseId?: string;
+  itemId?: string;
+  language?: string;
+  existedBefore?: boolean;
+}
+
+export interface AiBuildProgressEvent {
+  timestamp: string;
+  label: string;
+  detail?: string;
+  kind: "info" | "step" | "refused" | "error" | "done";
+}
+
+export interface AiBuildPlanLesson {
+  type: "reading" | "lecture" | "note" | "project";
+  title: string;
+  summary: string;
+}
+
+export interface AiBuildPlanQuiz {
+  title: string;
+  questionCount: number;
+  attachedToLessonTitle?: string;
+  focus: string;
+}
+
+export interface AiBuildPlanCourse {
+  action: "create" | "update" | "translate";
+  existingCourseId?: string;
+  title: string;
+  department: string;
+  language: string;
+  targetTranslationLanguage?: string;
+  description: string;
+  lessons: AiBuildPlanLesson[];
+  quizzes: AiBuildPlanQuiz[];
+}
+
+export interface AiBuildPlanLearningPath {
+  title: string;
+  description: string;
+  courseTitles: string[];
+}
+
+export interface AiBuildPlan {
+  title: string;
+  summary: string;
+  language: string;
+  isChildrenUniversity: boolean;
+  targetUniversity?: {
+    action: "create" | "use-existing";
+    existingUniversityId?: string;
+    name: string;
+    motto: string;
+    manifesto: string;
+    defaultLowDataMode?: boolean;
+  };
+  courses: AiBuildPlanCourse[];
+  learningPaths: AiBuildPlanLearningPath[];
+  notes?: string[];
+}
+
+export interface AiBuildAttachmentMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  storedPath?: string;
+  textExcerpt?: string;
+}
+
+export interface AiBuildRecord {
+  id: string;
+  userEmail: string;
+  userName: string;
+  name: string;
+  prompt: string;
+  language: string;
+  targetUniversityId?: string;
+  targetCourseId?: string;
+  isChildrenUniversity: boolean;
+  status: AiBuildStatus;
+  plan: AiBuildPlan;
+  planRevision: number;
+  revisionHistory: string[];
+  attachments: AiBuildAttachmentMeta[];
+  tokenId?: string;
+  stopRequested?: boolean;
+  progress: {
+    completedSteps: number;
+    totalSteps: number;
+    currentStepLabel: string;
+    events: AiBuildProgressEvent[];
+  };
+  createdResources: AiBuildCreatedResource[];
+  publishedAt?: string;
+  discardedAt?: string;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiUsageLogEntry {
+  id: string;
+  timestamp: string;
+  buildId: string;
+  userEmail: string;
+  provider: string;
+  model: string;
+  phase: "plan" | "revise" | "step";
+  inputChars: number;
+  outputChars: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  latencyMs: number;
+  status: "ok" | "error";
+  errorCode?: string;
 }
 
 export interface ApiAuditEntry {
@@ -1046,4 +1190,6 @@ export interface Database {
   apiTokens?: ApiTokenRecord[];
   apiAuditLogs?: ApiAuditEntry[];
   apiIdempotency?: Record<string, ApiIdempotencyRecord>;
+  aiBuilds?: AiBuildRecord[];
+  aiUsageLogs?: AiUsageLogEntry[];
 }
