@@ -394,6 +394,90 @@ export interface OfflineStudyCircle {
   posts: OfflineStudyCirclePost[];
 }
 
+export type CourseRemixTerms =
+  | "not-remixable"
+  | "credit"
+  | "credit-noncommercial";
+
+export interface CourseRemixSettings {
+  terms: CourseRemixTerms;
+  allowFileCopy?: boolean;
+}
+
+export type CourseListingType = "free" | "paid";
+
+export interface CourseRemixAncestor {
+  courseId: string;
+  courseTitle: string;
+  authorName: string;
+  universityId: string;
+  universityName: string;
+  terms: Exclude<CourseRemixTerms, "not-remixable">;
+  remixedAt: string;
+}
+
+export interface CourseSourceSnapshotItem {
+  id: string;
+  title: string;
+  type: CuratedItem["type"];
+  signature: string;
+}
+
+export interface CourseSourceSnapshotQuiz {
+  id: string;
+  title: string;
+  signature: string;
+}
+
+export interface CourseSourceSnapshot {
+  contentHash: string;
+  capturedAt: string;
+  title: string;
+  department: string;
+  description: string;
+  language: string;
+  items: CourseSourceSnapshotItem[];
+  quizzes: CourseSourceSnapshotQuiz[];
+  translations: Record<string, string>;
+}
+
+export interface CourseRemixOrigin {
+  sourceCourseId: string;
+  sourceCourseTitle: string;
+  sourceAuthorName: string;
+  sourceUniversityId: string;
+  sourceUniversityName: string;
+  termsAtRemix: Exclude<CourseRemixTerms, "not-remixable">;
+  filesCopied: boolean;
+  remixedAt: string;
+  chain: CourseRemixAncestor[];
+  sourceSnapshot: CourseSourceSnapshot;
+  dismissedSourceHash?: string;
+  dismissedAt?: string;
+}
+
+export interface CourseRemixAttribution {
+  sourceCourseId: string;
+  sourceCourseTitle: string;
+  sourceAuthorName: string;
+  sourceUniversityId: string;
+  sourceUniversityName: string;
+  termsAtRemix: Exclude<CourseRemixTerms, "not-remixable">;
+  filesCopied: boolean;
+  remixedAt: string;
+  chain: CourseRemixAncestor[];
+  notForSale: boolean;
+}
+
+export interface CourseRemixChangeNotice {
+  sourceCourseId: string;
+  sourceUniversityId: string;
+  sourceCourseTitle: string;
+  sourceUniversityName: string;
+  sourceHash: string;
+  summary: string[];
+}
+
 export interface CourseModule {
   id: string;
   title: string;
@@ -411,6 +495,11 @@ export interface CourseModule {
     string,
     { locked: boolean; lockedBy?: string; lockedAt?: string }
   >;
+  remixSettings?: CourseRemixSettings;
+  remixOrigin?: CourseRemixOrigin;
+  listingType?: CourseListingType;
+  priceCents?: number;
+  priceCurrency?: string;
   items: CuratedItem[];
 }
 

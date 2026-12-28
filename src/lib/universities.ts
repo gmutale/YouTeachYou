@@ -1,5 +1,11 @@
 import type { MediaItemVariantsInfo } from "./mediaVariants.ts";
 import {
+  buildRemixAttribution,
+  isCourseNotForSale,
+  normalizeRemixSettings,
+  VALID_COURSE_REMIX_TERMS,
+} from "./remixShared.ts";
+import {
   effectiveScheduleWindow,
   evaluateSchedule,
   isScheduleActive,
@@ -12,7 +18,11 @@ import {
 import type {
   ClonePolicy,
   CollabMode,
+  CourseListingType,
   CourseModule,
+  CourseRemixChangeNotice,
+  CourseRemixSettings,
+  CourseRemixTerms,
   CourseTranslation,
   CourseTranslationItem,
   CuratedItem,
@@ -240,6 +250,20 @@ export function universityView(
       visibleItems.filter((i) => i.locked).map((i) => i.id),
     );
 
+    const remixSettings = normalizeRemixSettings(course.remixSettings);
+    const remixAttribution = buildRemixAttribution(course.remixOrigin);
+    const notForSale = isCourseNotForSale(course);
+    const listingType: CourseListingType =
+      course.listingType === "paid" && !notForSale ? "paid" : "free";
+    const isRemixable = Boolean(
+      ownerApproved &&
+        uni.visibility === "public" &&
+        course.visibilityOverride !== "private" &&
+        !rights.locked &&
+        rights.scheduleState === "active" &&
+        remixSettings.terms !== "not-remixable",
+    );
+
     return [
       {
         id: course.id,
@@ -251,6 +275,17 @@ export function universityView(
         startsAt: course.startsAt,
         endsAt: course.endsAt,
         allowPreview: Boolean(course.allowPreview),
+        remixSettings,
+        remixAttribution,
+        notForSale,
+        isRemixable,
+        listingType,
+        priceCents: listingType === "paid" ? course.priceCents : undefined,
+        priceCurrency:
+          listingType === "paid"
+            ? (course.priceCurrency ?? "USD")
+            : undefined,
+        originalChangeNotice: undefined as CourseRemixChangeNotice | undefined,
         translations: viewer.editor
           ? (course.translations ?? {})
           : rights.locked
@@ -370,6 +405,130 @@ const clonePolicyOption = (v: unknown) =>
   option<ClonePolicy>(v, ["none", "selected", "everyone"]);
 const studentDisplayNameRuleOption = (v: unknown) =>
   option<StudentDisplayNameRule>(v, ["learner-choice", "university-managed"]);
+const remixTermsOption = (v: unknown) =>
+  option<CourseRemixTerms>(v, VALID_COURSE_REMIX_TERMS);
+const listingTypeOption = (v: unknown) =>
+  option<CourseListingType>(v, ["free", "paid"]);
+
+function parseBoolFlag(v: unknown): boolean {
+  return v === true || v === "true" || v === "on" || v === "1";
+}
+
+function parseCourseRemixSettingsInput(
+  body: Input,
+  current?: CourseRemixSettings,
+  notForSale = false,
+): CourseRemixSettings | undefined {
+  const hasStructured = body.remixSettings !== undefined;
+  const hasFlat =
+    body.remixTerms !== undefined || body.remixAllowFileCopy !== undefined;
+  if (!hasStructured && !hasFlat) return undefined;
+
+  let rawTerms: unknown;
+  let rawAllowFiles: unknown;
+  if (hasStructured) {
+    const obj = input(body.remixSettings);
+    rawTerms = obj.terms;
+    rawAllowFiles = obj.allowFileCopy;
+  } else {
+    rawTerms = body.remixTerms;
+    rawAllowFiles = body.remixAllowFileCopy;
+  }
+
+  const prev = normalizeRemixSettings(current);
+  const terms =
+    rawTerms !== undefined ? remixTermsOption(rawTerms) : prev.terms;
+  if (notForSale && terms === "credit") {
+    throw new CourseError(
+      'Remixes of a "not for sale" course must keep the "not for sale" term when remixing is enabled.',
+      400,
+    );
+  }
+  const allowFileCopy =
+    terms === "not-remixable"
+      ? false
+      : rawAllowFiles !== undefined
+        ? parseBoolFlag(rawAllowFiles)
+        : prev.allowFileCopy;
+  return { terms, allowFileCopy };
+}
+
+function parseCoursePricingInput(
+  body: Input,
+  current: {
+    listingType?: CourseListingType;
+    priceCents?: number;
+    priceCurrency?: string;
+  },
+  notForSale = false,
+):
+  | {
+      listingType: CourseListingType;
+      priceCents?: number;
+      priceCurrency?: string;
+    }
+  | undefined {
+  const hasAny =
+    body.listingType !== undefined ||
+    body.priceCents !== undefined ||
+    body.priceDollars !== undefined ||
+    body.priceCurrency !== undefined;
+  if (!hasAny) return undefined;
+
+  const listingType =
+    body.listingType !== undefined
+      ? listingTypeOption(body.listingType)
+      : (current.listingType ?? "free");
+
+  if (listingType === "free") {
+    return {
+      listingType: "free",
+      priceCents: undefined,
+      priceCurrency: undefined,
+    };
+  }
+
+  if (notForSale) {
+    throw new CourseError(
+      'This remix comes from a "not for sale" course and cannot be listed as a paid course.',
+      403,
+    );
+  }
+
+  let priceCents = current.priceCents;
+  if (body.priceCents !== undefined && body.priceCents !== "") {
+    const parsed = Number(body.priceCents);
+    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 10_000_000) {
+      throw new CourseError(
+        "Enter a valid course price above zero (up to 100,000).",
+      );
+    }
+    priceCents = parsed;
+  } else if (body.priceDollars !== undefined && body.priceDollars !== "") {
+    const parsed = Number(body.priceDollars);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100_000) {
+      throw new CourseError(
+        "Enter a valid course price above zero (up to 100,000).",
+      );
+    }
+    priceCents = Math.round(parsed * 100);
+  }
+
+  let priceCurrency = current.priceCurrency ?? "USD";
+  if (body.priceCurrency !== undefined && body.priceCurrency !== "") {
+    const rawCur = text(body.priceCurrency, 10).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(rawCur)) {
+      throw new CourseError("Use a 3-letter currency code such as USD.");
+    }
+    priceCurrency = rawCur;
+  }
+
+  return {
+    listingType: "paid",
+    ...(priceCents !== undefined ? { priceCents } : {}),
+    priceCurrency,
+  };
+}
 
 function hexColor(value: unknown): string | undefined {
   const s = text(value, 20);
@@ -815,6 +974,12 @@ export function changeUniversity(
         parseScheduleWindow(body.startsAt, body.endsAt),
       );
       const allowPreview = parseAllowPreview(body.allowPreview);
+      const parsedRemix = owner
+        ? parseCourseRemixSettingsInput(body, undefined, false)
+        : undefined;
+      const parsedPricing = owner
+        ? parseCoursePricingInput(body, {}, false)
+        : undefined;
       uni.courses.push({
         id: crypto.randomUUID(),
         title: title(body.courseTitle),
@@ -822,6 +987,11 @@ export function changeUniversity(
         ...(text(body.language, 40) ? { language: text(body.language, 40) } : {}),
         description: text(body.description, 2000),
         visibilityOverride: nextOffer,
+        remixSettings: parsedRemix ?? {
+          terms: "not-remixable",
+          allowFileCopy: false,
+        },
+        ...(parsedPricing ? parsedPricing : { listingType: "free" }),
         startsAt: schedule.startsAt,
         endsAt: schedule.endsAt,
         ...(allowPreview ? { allowPreview: true } : {}),
@@ -841,7 +1011,7 @@ export function changeUniversity(
     return;
   }
   switch (action) {
-    case "updateCourse":
+    case "updateCourse": {
       requireAccess(editor);
       if (body.visibilityOverride !== undefined) {
         requireAccess(owner);
@@ -858,12 +1028,56 @@ export function changeUniversity(
         }
         course.visibilityOverride = nextOffer;
       }
-      course.title = title(body.courseTitle);
-      course.department = text(body.department) || "General studies";
+      const notForSale = isCourseNotForSale(course);
+      if (
+        body.remixSettings !== undefined ||
+        body.remixTerms !== undefined ||
+        body.remixAllowFileCopy !== undefined
+      ) {
+        requireAccess(owner);
+        const parsedRemix = parseCourseRemixSettingsInput(
+          body,
+          course.remixSettings,
+          notForSale,
+        );
+        if (parsedRemix) {
+          course.remixSettings = parsedRemix;
+        }
+      }
+      if (
+        body.listingType !== undefined ||
+        body.priceCents !== undefined ||
+        body.priceDollars !== undefined ||
+        body.priceCurrency !== undefined
+      ) {
+        requireAccess(owner);
+        const parsedPricing = parseCoursePricingInput(
+          body,
+          {
+            listingType: course.listingType,
+            priceCents: course.priceCents,
+            priceCurrency: course.priceCurrency,
+          },
+          notForSale,
+        );
+        if (parsedPricing) {
+          course.listingType = parsedPricing.listingType;
+          course.priceCents = parsedPricing.priceCents;
+          course.priceCurrency = parsedPricing.priceCurrency;
+        }
+      }
+      if (body.courseTitle !== undefined) {
+        course.title = title(body.courseTitle);
+      }
+      if (body.department !== undefined) {
+        course.department = text(body.department) || "General studies";
+      }
       if (body.language !== undefined) {
         course.language = text(body.language, 40) || undefined;
       }
-      course.description = text(body.description, 2000);
+      if (body.description !== undefined) {
+        course.description = text(body.description, 2000);
+      }
       if (body.startsAt !== undefined || body.endsAt !== undefined) {
         const schedule = parseScheduleOrCourseError(() =>
           resolveUpdatedSchedule(course, body),
@@ -876,7 +1090,31 @@ export function changeUniversity(
           ? true
           : undefined;
       }
+      // Note: course.remixOrigin is immutable and intentionally never modified here.
       return;
+    }
+    case "dismissRemixNotice": {
+      requireAccess(editor);
+      if (!course.remixOrigin) {
+        throw new CourseError("This course is not a remix.", 400);
+      }
+      const sourceHash = text(body.sourceHash, 128);
+      if (!sourceHash) {
+        throw new CourseError("Missing source version to dismiss.", 400);
+      }
+      course.remixOrigin.dismissedSourceHash = sourceHash;
+      course.remixOrigin.dismissedAt = new Date(now).toISOString();
+      return;
+    }
+    case "removeTranslation": {
+      requireAccess(editor);
+      const lang = text(body.language, 40);
+      if (!lang) throw new CourseError("Choose a translation to remove.");
+      if (course.translations && lang in course.translations) {
+        delete course.translations[lang];
+      }
+      return;
+    }
     case "setTranslation": {
       requireAccess(editor);
       const lang = text(body.language, 40);
