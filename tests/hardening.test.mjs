@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkRateLimit, clearRateLimitsForTest } from "../src/lib/rateLimit.ts";
+import {
+  checkRateLimit,
+  clearRateLimitsForTest,
+  getTrustedClientIp,
+} from "../src/lib/rateLimit.ts";
 import { INITIAL_DB } from "../src/lib/seed.ts";
 import {
   authenticateStudent,
@@ -23,6 +27,50 @@ import { canAccessUpload, isAllowedUploadType } from "../src/lib/uploads.ts";
 function freshDb() {
   return JSON.parse(JSON.stringify(INITIAL_DB));
 }
+
+test("trusted proxy IP ignores client-supplied leftmost X-Forwarded-For", () => {
+  const spoofedApache = new Headers({
+    "x-forwarded-for": "1.2.3.4, 198.51.100.12",
+  });
+  assert.equal(getTrustedClientIp(spoofedApache, "apache"), "198.51.100.12");
+  assert.equal(getTrustedClientIp(spoofedApache, "auto"), "198.51.100.12");
+
+  const cloudflareBehindApache = new Headers({
+    "cf-connecting-ip": "203.0.113.44",
+    "x-forwarded-for": "1.2.3.4, 203.0.113.44, 172.70.1.5",
+  });
+  assert.equal(
+    getTrustedClientIp(cloudflareBehindApache, "cloudflare"),
+    "203.0.113.44",
+  );
+  assert.equal(
+    getTrustedClientIp(cloudflareBehindApache, "auto"),
+    "203.0.113.44",
+  );
+
+  // In Apache-only mode, forged CF-Connecting-IP is ignored
+  assert.equal(
+    getTrustedClientIp(cloudflareBehindApache, "apache"),
+    "172.70.1.5",
+  );
+
+  // Apache X-Real-IP takes precedence over X-Forwarded-For
+  const withRealIp = new Headers({
+    "x-real-ip": "198.51.100.99",
+    "x-forwarded-for": "9.9.9.9, 198.51.100.99",
+  });
+  assert.equal(getTrustedClientIp(withRealIp, "apache"), "198.51.100.99");
+
+  // None mode ignores all proxy headers
+  assert.equal(getTrustedClientIp(withRealIp, "none"), "local");
+
+  // Invalid IP strings fall back cleanly
+  const badHeaders = new Headers({
+    "cf-connecting-ip": "not-an-ip",
+    "x-forwarded-for": "spoofed, garbage",
+  });
+  assert.equal(getTrustedClientIp(badHeaders, "auto"), "local");
+});
 
 test("student sign-in rate limit, generic error, minPinLength, and throttled lastActiveAt", () => {
   clearRateLimitsForTest();

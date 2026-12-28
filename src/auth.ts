@@ -2,7 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import { readDb, writeDb } from "./lib/store";
-import { checkRateLimit } from "./lib/rateLimit";
+import { checkRateLimit, getTrustedClientIp } from "./lib/rateLimit";
 import { authenticateStudent, studentIdentifier } from "./lib/students";
 
 const googleClientId =
@@ -41,10 +41,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
         pin: { label: "PIN or password", type: "password" },
       },
       async authorize(credentials, req) {
-        const ip =
-          req?.headers?.get?.("x-forwarded-for")?.split(",")[0]?.trim() ||
-          req?.headers?.get?.("x-real-ip") ||
-          "local";
+        const ip = getTrustedClientIp(req?.headers);
         if (!checkRateLimit(`student-pin:${ip}`).allowed) {
           throw new Error("Invalid Student ID or PIN.");
         }
