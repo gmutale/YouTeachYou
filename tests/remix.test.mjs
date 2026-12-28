@@ -660,6 +660,7 @@ test("remix copies lessons, assignments, quizzes, and translations while NEVER c
   assert.equal(copiedCourseQuiz.universityId, benUni.id);
   assert.equal(copiedCourseQuiz.courseId, remix.id);
   assert.notEqual(copiedCourseQuiz.id, courseQuiz.id);
+  assert.notEqual(copiedItemQuiz.id, itemQuiz.id);
   assert.equal(copiedItemQuiz.itemId, remix.items[0].id);
 
   // Verify translations copied with remapped item and quiz IDs
@@ -842,6 +843,7 @@ test("attribution shows original course, author, university, full multi-step cha
   );
 
   const viewD = universityView(uniD, DAVE, true);
+  assert.equal(viewD.courses[0].id, courseD.id);
   assert.equal(viewD.courses[0].remixAttribution.chain.length, 3);
   assert.deepEqual(
     viewD.courses[0].remixAttribution.chain.map((s) => s.universityName),
