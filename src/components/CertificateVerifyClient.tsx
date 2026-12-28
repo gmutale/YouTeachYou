@@ -19,6 +19,7 @@ interface LookupResponse {
     universityName?: string;
     completionDate?: string;
     summary?: string;
+    teachBacks?: Array<{ id: string; itemId: string; title: string; publishedAt: string }>;
   };
   branding?: {
     logoUrl?: string;
@@ -164,6 +165,19 @@ export function CertificateVerifyClient({
               <p className="text-sm whitespace-pre-wrap">
                 {result.fields.summary}
               </p>
+            </div>
+          )}
+
+          {result.fields?.teachBacks && result.fields.teachBacks.length > 0 && (
+            <div>
+              <div className="text-xs opacity-75">
+                Published teach-back lessons
+              </div>
+              <ul className="list-disc pl-5 text-sm space-y-0.5 mt-1">
+                {result.fields.teachBacks.map((tb) => (
+                  <li key={tb.id}>{tb.title}</li>
+                ))}
+              </ul>
             </div>
           )}
 

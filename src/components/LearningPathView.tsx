@@ -443,6 +443,16 @@ export function LearningPathView({
                       {t("suggestedAfter", { courses: prereqsText })}
                     </div>
                   )}
+                  {step.creditedTeachBacks &&
+                    step.creditedTeachBacks.length > 0 && (
+                      <div className="mt-1 truncate border-t border-current/15 pt-1 text-[10px] font-semibold text-[#174b41]">
+                        {t("teachBacksShared", {
+                          titles: step.creditedTeachBacks
+                            .map((tb) => tb.title)
+                            .join(", "),
+                        })}
+                      </div>
+                    )}
                   {offlineMode && (
                     <div className="mt-0.5 text-[10px] font-semibold">
                       {isDownloaded
@@ -557,6 +567,17 @@ export function LearningPathView({
                     {step.note && (
                       <p className="text-xs italic opacity-90">{step.note}</p>
                     )}
+
+                    {step.creditedTeachBacks &&
+                      step.creditedTeachBacks.length > 0 && (
+                        <div className="text-xs font-medium text-[#174b41]">
+                          {t("teachBacksShared", {
+                            titles: step.creditedTeachBacks
+                              .map((tb) => tb.title)
+                              .join(", "),
+                          })}
+                        </div>
+                      )}
                   </div>
 
                   <div className="shrink-0 self-center">

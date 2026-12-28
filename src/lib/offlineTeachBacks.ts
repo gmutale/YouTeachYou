@@ -243,8 +243,9 @@ export async function loadOfflineTeachBackDraftsWithReport(
   const unreadableKeys: string[] = [];
 
   for (const record of mine) {
+    const storageKey = record.storageKey;
     if (!isEncryptedEnvelope(record)) {
-      unreadableKeys.push(record.storageKey);
+      unreadableKeys.push(storageKey);
       continue;
     }
     try {
@@ -252,9 +253,9 @@ export async function loadOfflineTeachBackDraftsWithReport(
         activeKey,
         record,
       );
-      drafts.push(deserializeDraft(payload, norm, record.storageKey));
+      drafts.push(deserializeDraft(payload, norm, storageKey));
     } catch {
-      unreadableKeys.push(record.storageKey);
+      unreadableKeys.push(storageKey);
     }
   }
 

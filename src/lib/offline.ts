@@ -48,6 +48,7 @@ export interface OfflineCourseItem {
   }>;
   teacherAudio?: OfflineTeacherAudio;
   teacherAudioByLang?: Record<string, OfflineTeacherAudio>;
+  teachBackTask?: { enabled: boolean; prompt?: string };
 }
 
 export interface OfflineCoursePackage {

@@ -35,6 +35,7 @@ export function TranslationEditor({
         title: string;
         notes: string;
         transcript: string;
+        teachBackPrompt: string;
         teacherAudio?: TeacherAudioRecording | null;
       }
     >
@@ -85,6 +86,7 @@ export function TranslationEditor({
       title: string;
       notes: string;
       transcript: string;
+      teachBackPrompt: string;
       teacherAudio?: TeacherAudioRecording | null;
     },
     e: React.ChangeEvent<HTMLInputElement>,
@@ -150,15 +152,25 @@ export function TranslationEditor({
             const trText = edited
               ? edited.transcript
               : (existingItem?.transcript ?? "");
+            const tbPrompt = edited
+              ? edited.teachBackPrompt
+              : (existingItem?.teachBackPrompt ?? "");
             const trAudio =
               edited && edited.teacherAudio !== undefined
                 ? edited.teacherAudio
                 : existingItem?.teacherAudio;
-            if (t.trim() || n.trim() || trText.trim() || trAudio?.fileUrl) {
+            if (
+              t.trim() ||
+              n.trim() ||
+              trText.trim() ||
+              tbPrompt.trim() ||
+              trAudio?.fileUrl
+            ) {
               items[item.id] = {
                 ...(t.trim() ? { title: t } : {}),
                 ...(n.trim() ? { notes: n } : {}),
                 ...(trText.trim() ? { transcript: trText } : {}),
+                ...(tbPrompt.trim() ? { teachBackPrompt: tbPrompt } : {}),
                 ...(trAudio?.fileUrl ? { teacherAudio: trAudio } : {}),
               };
             }
@@ -271,6 +283,7 @@ export function TranslationEditor({
             title: existing?.title ?? "",
             notes: existing?.notes ?? "",
             transcript: existing?.transcript ?? "",
+            teachBackPrompt: existing?.teachBackPrompt ?? "",
             teacherAudio: existing?.teacherAudio ?? null,
           };
           const hasTranscript =
@@ -302,6 +315,19 @@ export function TranslationEditor({
                     }))
                   }
                   placeholder={`Translated notes for "${item.title}"`}
+                />
+              )}
+              {item.teachBackTask?.enabled && item.teachBackTask.prompt && (
+                <textarea
+                  rows={2}
+                  value={val.teachBackPrompt}
+                  onChange={(e) =>
+                    setItemEdits((prev) => ({
+                      ...prev,
+                      [item.id]: { ...val, teachBackPrompt: e.target.value },
+                    }))
+                  }
+                  placeholder={`Translated teach-back task prompt for "${item.title}"`}
                 />
               )}
               {hasTranscript && (

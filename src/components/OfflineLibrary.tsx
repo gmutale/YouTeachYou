@@ -87,6 +87,7 @@ import { DiscussionPanel } from "./DiscussionPanel";
 import { LearningPathView } from "./LearningPathView";
 import { MeetupReminderBanner } from "./MeetupReminderBanner";
 import { QuizPanel } from "./QuizPanel";
+import { TeachBackPanel } from "./TeachBackPanel";
 import { StudyCircleView } from "./StudyCircleView";
 import {
   ReadAloudBlock,
@@ -1719,6 +1720,28 @@ export function OfflineLibrary() {
                                   offlineQuizzes={pkg.quizzes ?? []}
                                   isEditor={false}
                                   translation={tr}
+                                  languageTag={activeLangTag}
+                                  availableLanguages={courseLangOptions}
+                                  onSelectLanguage={selectCourseLang}
+                                  onNotice={setNotice}
+                                />
+                                <TeachBackPanel
+                                  universityId={pkg.universityId}
+                                  courseId={pkg.courseId}
+                                  itemId={item.id}
+                                  ownerEmail={unlocked.email}
+                                  offlineKey={unlockedKey}
+                                  taskEnabled={Boolean(
+                                    item.teachBackTask?.enabled,
+                                  )}
+                                  taskPrompt={
+                                    trItem?.teachBackPrompt ||
+                                    item.teachBackTask?.prompt
+                                  }
+                                  offlineTeachBacks={
+                                    pkg.teachBacks?.[item.id] ?? []
+                                  }
+                                  isEditor={false}
                                   languageTag={activeLangTag}
                                   availableLanguages={courseLangOptions}
                                   onSelectLanguage={selectCourseLang}

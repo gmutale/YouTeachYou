@@ -263,6 +263,9 @@ export function buildOfflineCoursePackage(params: {
         ...(Object.keys(teacherAudioByLang).length > 0
           ? { teacherAudioByLang }
           : {}),
+        ...(item.teachBackTask?.enabled
+          ? { teachBackTask: { ...item.teachBackTask } }
+          : {}),
       };
     });
 

@@ -714,14 +714,15 @@ export async function flushSubmissionQueue(
         let uploadedAudio:
           | { fileUrl: string; fileName: string; durationSeconds?: number }
           | undefined;
-        if (currentItem.teachBackAudio) {
-          let audioUrl = currentItem.teachBackAudio.fileUrl;
-          if (!audioUrl && currentItem.teachBackAudio.file) {
+        const audioEntry = currentItem.teachBackAudio;
+        if (audioEntry) {
+          let audioUrl = audioEntry.fileUrl;
+          if (!audioUrl && audioEntry.file) {
             const fd = new FormData();
             fd.append(
               "file",
-              currentItem.teachBackAudio.file,
-              currentItem.teachBackAudio.fileName || "teach-back-audio.webm",
+              audioEntry.file,
+              audioEntry.fileName || "teach-back-audio.webm",
             );
             fd.append("scope", "teachback");
             fd.append("universityId", item.universityId);
@@ -742,7 +743,7 @@ export async function flushSubmissionQueue(
               };
               droppedErrors.push(
                 err.error ||
-                  `Teach-back audio "${currentItem.teachBackAudio.fileName}" was rejected.`,
+                  `Teach-back audio "${audioEntry.fileName}" was rejected.`,
               );
               await idbDelete("queue", item.localId);
               continue;
@@ -752,7 +753,7 @@ export async function flushSubmissionQueue(
             currentItem = {
               ...currentItem,
               teachBackAudio: {
-                ...currentItem.teachBackAudio,
+                ...audioEntry,
                 fileUrl: audioUrl,
                 file: undefined,
               },
@@ -762,8 +763,8 @@ export async function flushSubmissionQueue(
           if (audioUrl) {
             uploadedAudio = {
               fileUrl: audioUrl,
-              fileName: currentItem.teachBackAudio.fileName,
-              durationSeconds: currentItem.teachBackAudio.durationSeconds,
+              fileName: audioEntry.fileName,
+              durationSeconds: audioEntry.durationSeconds,
             };
           }
         }

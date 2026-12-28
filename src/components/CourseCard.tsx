@@ -39,6 +39,7 @@ import { CourseCirclesPanel } from "./CourseCirclesPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { MediaItemPlayer } from "./MediaItemPlayer";
 import { QuizPanel } from "./QuizPanel";
+import { TeachBackPanel } from "./TeachBackPanel";
 import {
   ReadAloudBlock,
   type ReadAloudLanguageOption,
@@ -189,6 +190,12 @@ function MaterialForm({
   );
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [teachBackTaskEnabled, setTeachBackTaskEnabled] = useState(
+    Boolean(item?.teachBackTask?.enabled),
+  );
+  const [teachBackTaskPrompt, setTeachBackTaskPrompt] = useState(
+    item?.teachBackTask?.prompt ?? "",
+  );
 
   async function handleTeacherAudioUpload(
     e: React.ChangeEvent<HTMLInputElement>,
@@ -286,6 +293,14 @@ function MaterialForm({
               ...Object.fromEntries(new FormData(form)),
               ...uploaded,
               teacherAudio,
+              teachBackTask: teachBackTaskEnabled
+                ? {
+                    enabled: true,
+                    ...(teachBackTaskPrompt.trim()
+                      ? { prompt: teachBackTaskPrompt.trim() }
+                      : {}),
+                  }
+                : null,
             },
           },
           form,
@@ -408,6 +423,33 @@ function MaterialForm({
           defaultValue={item?.notes}
         />
       </label>
+      <div className="w-full rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-2.5 space-y-2">
+        <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold">
+          <input
+            type="checkbox"
+            checked={teachBackTaskEnabled}
+            onChange={(e) => setTeachBackTaskEnabled(e.target.checked)}
+          />
+          <span>Add optional teach-back task on this item</span>
+        </label>
+        <small className="block">
+          Learners can turn what they learned into a short lesson and submit it
+          through the same review flow as hand-ins (submitted, returned,
+          reviewed).
+        </small>
+        {teachBackTaskEnabled && (
+          <label>
+            Optional teach-back prompt
+            <textarea
+              rows={2}
+              maxLength={1000}
+              value={teachBackTaskPrompt}
+              onChange={(e) => setTeachBackTaskPrompt(e.target.value)}
+              placeholder="e.g. Explain this concept in 3 steps with a photo or short audio clip."
+            />
+          </label>
+        )}
+      </div>
       <ScheduleFields
         startsAt={item?.startsAt}
         endsAt={item?.endsAt}
@@ -1032,6 +1074,23 @@ export function CourseCard({
                   ownerEmail={ownerEmail}
                   isEditor={uni.editor}
                   translation={activeTranslation}
+                  languageTag={activeLanguageTag}
+                  availableLanguages={courseLanguageOptions}
+                  onSelectLanguage={(k) => void handleSelectLanguage(k)}
+                  onNotice={onNotice}
+                />
+              )}
+              {(c.study || uni.editor) && !item.locked && (
+                <TeachBackPanel
+                  universityId={uni.id}
+                  courseId={c.id}
+                  itemId={item.id}
+                  ownerEmail={ownerEmail}
+                  isEditor={uni.editor}
+                  taskEnabled={Boolean(item.teachBackTask?.enabled)}
+                  taskPrompt={
+                    trItem?.teachBackPrompt || item.teachBackTask?.prompt
+                  }
                   languageTag={activeLanguageTag}
                   availableLanguages={courseLanguageOptions}
                   onSelectLanguage={(k) => void handleSelectLanguage(k)}

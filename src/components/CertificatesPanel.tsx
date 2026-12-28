@@ -32,6 +32,7 @@ export function CertificatesPanel({
     payload: {
       publicVerificationEnabled?: boolean;
       publicFields?: Partial<CertificatePublicFields>;
+      showTeachBacks?: boolean;
       withdraw?: boolean;
     },
     successMsg: string,
@@ -123,6 +124,46 @@ export function CertificatesPanel({
             </div>
 
             <p className="whitespace-pre-wrap opacity-90">{cert.summary}</p>
+
+            {cert.creditedTeachBacks && cert.creditedTeachBacks.length > 0 && (
+              <div className="rounded border border-[#d9ded6] bg-[#faf9f4] p-2 space-y-1">
+                <div className="font-semibold text-[#174b41]">
+                  Published teach-back lessons ({cert.creditedTeachBacks.length})
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {cert.creditedTeachBacks.map((tb) => (
+                    <li key={tb.id}>{tb.title}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {!offlineMode && !canManageUniversityControlled && !cert.withdrawnAt && (
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={busyId === cert.id}
+                  checked={Boolean(
+                    cert.showTeachBacks ||
+                      (cert.creditedTeachBacks &&
+                        cert.creditedTeachBacks.length > 0),
+                  )}
+                  onChange={(e) =>
+                    void updateCert(
+                      cert.id,
+                      { showTeachBacks: e.target.checked },
+                      e.target.checked
+                        ? "Listed your published teach-backs on this certificate."
+                        : "Hid teach-backs from this certificate.",
+                    )
+                  }
+                />
+                <span>
+                  Show my published teach-backs on this certificate (off by
+                  default)
+                </span>
+              </label>
+            )}
 
             <div className="row flow items-center">
               <button
@@ -246,6 +287,11 @@ export function CertificatesPanel({
                               ["universityName", "University & branding"],
                               ["completionDate", "Completion date"],
                               ["summary", "What was built/done"],
+                              ...(!cert.isUniversityManagedStudent
+                                ? ([
+                                    ["teachBacks", "Published teach-backs"],
+                                  ] as const)
+                                : []),
                             ] as const
                           ).map(([fieldKey, label]) => (
                             <label
@@ -254,7 +300,7 @@ export function CertificatesPanel({
                             >
                               <input
                                 type="checkbox"
-                                checked={cert.publicFields[fieldKey]}
+                                checked={Boolean(cert.publicFields[fieldKey])}
                                 onChange={(e) =>
                                   void updateCert(
                                     cert.id,
