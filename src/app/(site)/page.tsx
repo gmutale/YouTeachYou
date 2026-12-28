@@ -300,6 +300,14 @@ export default async function HomePage() {
             </>
           ) : (
             <>
+              <Link href="/portfolio" className="panel block mb-4">
+                <div className="kicker">Learner portfolio</div>
+                <h3>My portfolio</h3>
+                <p>
+                  Collect projects, hand-ins, teach-backs, and certificates —
+                  private by default, shareable by link or PDF.
+                </p>
+              </Link>
               <div className="section-head">
                 <h2>My goals</h2>
                 <Link href="/goals">

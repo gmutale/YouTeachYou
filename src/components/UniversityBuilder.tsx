@@ -30,6 +30,7 @@ import { ReadAloudSettings } from "./ReadAloud";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
 import { UniversityCirclesOversight } from "./UniversityCirclesOversight";
+import { UniversityPortfoliosPanel } from "./UniversityPortfoliosPanel";
 import { UniversitySuggestedPaths } from "./UniversitySuggestedPaths";
 
 type Props = {
@@ -192,6 +193,39 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
               name="studyCircleMaxMembers"
               defaultValue={uni.studyCircleMaxMembers ?? 8}
             />
+          </label>
+          <label>
+            Public portfolios for university-made student accounts
+            <select
+              name="allowStudentPublicPortfolios"
+              defaultValue={uni.allowStudentPublicPortfolios ? "true" : "false"}
+            >
+              <option value="false">
+                Off (default · private &amp; inside university only)
+              </option>
+              <option value="true">
+                On (students may choose to publish a public link)
+              </option>
+            </select>
+          </label>
+          <small>
+            Turning this off immediately hides every public portfolio belonging
+            to university-made student accounts. Students can still build their
+            portfolio, export a PDF, and share it inside your university.
+          </small>
+          <label>
+            Student portfolio display name rule
+            <select
+              name="studentDisplayNameRule"
+              defaultValue={uni.studentDisplayNameRule ?? "learner-choice"}
+            >
+              <option value="learner-choice">
+                Students may choose their own display name (no email or ID)
+              </option>
+              <option value="university-managed">
+                Use the display name set by the university only
+              </option>
+            </select>
           </label>
           <label>
             Default media quality for courses
@@ -749,6 +783,11 @@ export function UniversityBuilder({
                 guest={guest}
                 languageTag={preferredLanguage}
                 onNotice={setNotice}
+              />
+              <UniversityPortfoliosPanel
+                universityId={uni.id}
+                languageTag={preferredLanguage}
+                guest={guest}
               />
             </section>
             <aside>

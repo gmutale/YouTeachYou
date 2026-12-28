@@ -8,6 +8,7 @@ import {
   Compass,
   Download,
   FileText,
+  FolderKanban,
   KeyRound,
   Lock,
   LogOut,
@@ -31,6 +32,16 @@ import {
   syncOfflineLearningPaths,
 } from "@/lib/offlinePaths";
 import {
+  loadOfflinePortfolioWithReport,
+  saveOfflinePortfolio,
+} from "@/lib/offlinePortfolio";
+import { createPortfolioTranslator } from "@/lib/portfolioI18n";
+import { downloadPortfolioPdfInBrowser } from "@/lib/portfolioPdf";
+import {
+  type LearnerPortfolioView,
+  portfolioViewToOfflineSnapshot,
+} from "@/lib/portfoliosShared";
+import {
   createPathTranslator,
   SUPPORTED_PATH_UI_LANGUAGES,
 } from "@/lib/pathI18n";
@@ -53,7 +64,11 @@ import {
   getMeetupReminderStatus,
   type UpcomingMeetupReminder,
 } from "@/lib/studyCirclesShared";
-import type { OfflineLearningPath, OfflineStudyCircle } from "@/lib/types";
+import type {
+  OfflineLearningPath,
+  OfflinePortfolioSnapshot,
+  OfflineStudyCircle,
+} from "@/lib/types";
 import {
   changeOfflinePin,
   listOfflineAccounts,
@@ -115,8 +130,11 @@ export function OfflineLibrary() {
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
   const [savedCircles, setSavedCircles] = useState<OfflineStudyCircle[]>([]);
   const [savedPaths, setSavedPaths] = useState<OfflineLearningPath[]>([]);
+  const [savedPortfolio, setSavedPortfolio] =
+    useState<OfflinePortfolioSnapshot | null>(null);
   const [offlinePathLang, setOfflinePathLang] = useState<string>("en");
   const [syncingPaths, setSyncingPaths] = useState(false);
+  const [syncingPortfolio, setSyncingPortfolio] = useState(false);
   const [activeCircleId, setActiveCircleId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const match = window.location.pathname.match(/\/circles\/([^/?#]+)/);
@@ -170,11 +188,12 @@ export function OfflineLibrary() {
 
   const refreshUnlockedData = useCallback(
     async (email: string, key: CryptoKey) => {
-      const [courseReport, circleReport, pathReport, queueReport] =
+      const [courseReport, circleReport, pathReport, portfolioReport, queueReport] =
         await Promise.all([
           loadOfflineCoursesWithReport(email, key),
           loadOfflineCirclesWithReport(email, key),
           loadOfflineLearningPathsWithReport(email, key),
+          loadOfflinePortfolioWithReport(email, key),
           loadSubmissionQueueWithReport(email, key),
         ]);
       setCourses(courseReport.courses);
@@ -183,6 +202,7 @@ export function OfflineLibrary() {
       );
       setSavedCircles(mergeOfflineCircles(circleReport.circles, fromPackages));
       setSavedPaths(pathReport.paths);
+      setSavedPortfolio(portfolioReport.portfolio);
       const preferred =
         courseReport.courses[0]?.preferredLanguage ||
         courseReport.courses[0]?.language;
@@ -214,8 +234,9 @@ export function OfflineLibrary() {
       loadOfflineCoursesWithReport(unlocked.email, unlockedKey),
       loadOfflineCirclesWithReport(unlocked.email, unlockedKey),
       loadOfflineLearningPathsWithReport(unlocked.email, unlockedKey),
+      loadOfflinePortfolioWithReport(unlocked.email, unlockedKey),
       loadSubmissionQueueWithReport(unlocked.email, unlockedKey),
-    ]).then(([courseReport, circleReport, pathReport, queueReport]) => {
+    ]).then(([courseReport, circleReport, pathReport, portfolioReport, queueReport]) => {
       if (!active) return;
       setCourses(courseReport.courses);
       const fromPackages = courseReport.courses.flatMap(
@@ -223,6 +244,7 @@ export function OfflineLibrary() {
       );
       setSavedCircles(mergeOfflineCircles(circleReport.circles, fromPackages));
       setSavedPaths(pathReport.paths);
+      setSavedPortfolio(portfolioReport.portfolio);
       const preferred =
         courseReport.courses[0]?.preferredLanguage ||
         courseReport.courses[0]?.language;
@@ -264,6 +286,34 @@ export function OfflineLibrary() {
       setSyncingPaths(false);
     }
   }, [unlocked, unlockedKey]);
+
+  const handleSyncOfflinePortfolioFromServer = useCallback(async () => {
+    if (!unlocked?.email || !unlockedKey) return;
+    setSyncingPortfolio(true);
+    try {
+      const res = await fetch("/api/portfolio", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        portfolio?: LearnerPortfolioView;
+      };
+      if (!data.portfolio) return;
+      const snapshot = portfolioViewToOfflineSnapshot(
+        data.portfolio,
+        offlinePathLang,
+      );
+      const saved = await saveOfflinePortfolio(
+        snapshot,
+        unlocked.email,
+        unlockedKey,
+      );
+      setSavedPortfolio(saved);
+      setNotice("Saved encrypted portfolio copy for offline viewing.");
+    } catch {
+      // Offline — keep existing encrypted IndexedDB snapshot
+    } finally {
+      setSyncingPortfolio(false);
+    }
+  }, [unlocked, unlockedKey, offlinePathLang]);
 
   function clearResetFlow() {
     setResetPlan(null);
@@ -468,6 +518,7 @@ export function OfflineLibrary() {
     setCourses([]);
     setSavedCircles([]);
     setSavedPaths([]);
+    setSavedPortfolio(null);
     setActiveCircleId(null);
     setUnreadableCounts({ courses: 0, queue: 0 });
     setPin("");
@@ -1148,6 +1199,159 @@ export function OfflineLibrary() {
                     </article>
                   );
                 })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
+      {(() => {
+        const { t: tPortfolio } = createPortfolioTranslator(
+          savedPortfolio?.language || offlinePathLang,
+        );
+        return (
+          <section
+            className="panel space-y-3"
+            aria-labelledby="offline-portfolio-heading"
+          >
+            <div className="row between flow">
+              <div className="kicker">
+                <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+                <span id="offline-portfolio-heading">
+                  {tPortfolio("savedPortfolioOfflineHeading")}
+                </span>
+              </div>
+              <div className="row flow">
+                {savedPortfolio && (
+                  <button
+                    type="button"
+                    className="btn compact pale"
+                    onClick={() =>
+                      downloadPortfolioPdfInBrowser({
+                        displayName: savedPortfolio.displayName,
+                        bio: savedPortfolio.bio,
+                        items: savedPortfolio.items,
+                      })
+                    }
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    {tPortfolio("downloadPublicPdf")}
+                  </button>
+                )}
+                {onlineProfile?.signedIn && (
+                  <button
+                    type="button"
+                    className="btn compact pale"
+                    disabled={syncingPortfolio}
+                    onClick={() => void handleSyncOfflinePortfolioFromServer()}
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${syncingPortfolio ? "animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                    {tPortfolio("syncOfflineButton")}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!savedPortfolio ? (
+              <p className="m-0 text-xs">
+                {tPortfolio("savedPortfolioOfflineEmpty")}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-3 space-y-1">
+                  <div className="font-semibold text-base text-[#172f31]">
+                    {savedPortfolio.displayName}
+                  </div>
+                  {savedPortfolio.bio && (
+                    <p className="m-0 text-xs text-[#39504d]">
+                      {savedPortfolio.bio}
+                    </p>
+                  )}
+                  <small className="block">
+                    {savedPortfolio.items.length}{" "}
+                    {savedPortfolio.items.length === 1 ? "item" : "items"} ·
+                    Saved {savedPortfolio.savedAt.slice(0, 10)}
+                  </small>
+                </div>
+
+                {savedPortfolio.items.length === 0 ? (
+                  <p className="m-0 text-xs">{tPortfolio("emptyItemsNotice")}</p>
+                ) : (
+                  <ol className="list-none space-y-2 p-0 m-0">
+                    {savedPortfolio.items.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-lg border border-[#d9ded6] bg-[#fffefa] p-3 space-y-1.5"
+                      >
+                        <div className="row between flow text-xs">
+                          <span className="font-semibold uppercase tracking-wide text-[#164a43]">
+                            {item.kind === "project"
+                              ? tPortfolio("kindProject")
+                              : item.kind === "submission"
+                                ? tPortfolio("kindSubmission")
+                                : item.kind === "teachback"
+                                  ? tPortfolio("kindTeachBack")
+                                  : tPortfolio("kindCertificate")}
+                          </span>
+                          <span className="text-[#506763]">
+                            {item.isPublic
+                              ? tPortfolio("itemShownBadge")
+                              : tPortfolio("itemPrivateBadge")}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-sm text-[#172f31]">
+                          {item.title}
+                        </div>
+                        {item.note && (
+                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
+                            {item.note}
+                          </p>
+                        )}
+                        {item.projectSummary && (
+                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
+                            {item.projectSummary}
+                          </p>
+                        )}
+                        {item.answerText && (
+                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
+                            {item.answerText}
+                          </p>
+                        )}
+                        {item.teachBackBody && (
+                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
+                            {item.teachBackBody}
+                          </p>
+                        )}
+                        {item.teachBackTranscript && (
+                          <p className="m-0 text-xs text-[#506763]">
+                            {item.teachBackTranscript}
+                          </p>
+                        )}
+                        {item.certificateId && (
+                          <div className="row between flow pt-1 border-t border-[#ecefe8] text-xs">
+                            <span>
+                              {tPortfolio("certificateIdLabel")}:{" "}
+                              <code className="font-mono font-semibold text-[#164a43]">
+                                {item.certificateId}
+                              </code>
+                            </span>
+                            {item.verifyPath && (
+                              <Link
+                                href={item.verifyPath}
+                                className="text-link text-xs"
+                              >
+                                {tPortfolio("verifyCertificateLink")}
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
             )}
           </section>

@@ -136,6 +136,18 @@ export interface LearnerPortfolioView {
   updatedAt: string;
 }
 
+const IMAGE_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+export function isPortfolioImageMime(mimeType: string | undefined): boolean {
+  if (!mimeType) return false;
+  return IMAGE_MIMES.has(mimeType.split(";")[0].trim().toLowerCase());
+}
+
 export function appendPortfolioTokenToUrl(
   url: string | undefined,
   token: string | undefined,

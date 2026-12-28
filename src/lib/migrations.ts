@@ -58,6 +58,7 @@ export function migrateLegacyUploads(
     submission: 0,
     ngo: 0,
     teachback: 0,
+    portfolio: 0,
   };
   const filenames: string[] = [];
 

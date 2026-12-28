@@ -16,6 +16,7 @@ const destinations = [
   ["/streams", "Lectures"],
   ["/discover", "Discover"],
   ["/goals", "Goals"],
+  ["/portfolio", "Portfolio"],
 ];
 
 export function AppShell({
