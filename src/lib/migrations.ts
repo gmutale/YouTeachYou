@@ -57,6 +57,7 @@ export function migrateLegacyUploads(
     logo: 0,
     submission: 0,
     ngo: 0,
+    teachback: 0,
   };
   const filenames: string[] = [];
 
@@ -156,6 +157,31 @@ export function migrateLegacyUploads(
       courseId: sub.courseId,
       createdAt: sub.createdAt,
     });
+  }
+
+  for (const tb of db.teachBacks ?? []) {
+    for (const photo of tb.photos ?? []) {
+      addRecord(photo.fileUrl, {
+        ownerEmail: tb.authorEmail,
+        scope: "teachback",
+        universityId: tb.universityId,
+        courseId: tb.courseId,
+        mimeType: photo.mimeType,
+        size: photo.fileSize,
+        createdAt: tb.createdAt,
+      });
+    }
+    if (tb.audio?.fileUrl) {
+      addRecord(tb.audio.fileUrl, {
+        ownerEmail: tb.authorEmail,
+        scope: "teachback",
+        universityId: tb.universityId,
+        courseId: tb.courseId,
+        mimeType: tb.audio.mimeType,
+        size: tb.audio.fileSize,
+        createdAt: tb.createdAt,
+      });
+    }
   }
 
   for (const acc of Object.values(db.accounts ?? {})) {

@@ -17,6 +17,7 @@ import type {
   CourseTranslationItem,
   CuratedItem,
   Offer,
+  TeachBackTaskConfig,
   TeacherAudioRecording,
   University,
   Visibility,
@@ -529,6 +530,38 @@ function parseTeacherAudio(
   };
 }
 
+function parseTeachBackTask(
+  value: unknown,
+  rawEnabled?: unknown,
+  rawPrompt?: unknown,
+): TeachBackTaskConfig | undefined | null {
+  if (value !== undefined) {
+    if (value === null || value === false || value === "") return null;
+    if (typeof value === "object" && !Array.isArray(value)) {
+      const obj = value as Record<string, unknown>;
+      const enabled =
+        obj.enabled === true ||
+        obj.enabled === "true" ||
+        obj.enabled === "on" ||
+        obj.enabled === "1";
+      if (!enabled) return null;
+      const prompt = text(obj.prompt, 1000) || undefined;
+      return { enabled: true, ...(prompt ? { prompt } : {}) };
+    }
+  }
+  if (rawEnabled !== undefined) {
+    const enabled =
+      rawEnabled === true ||
+      rawEnabled === "true" ||
+      rawEnabled === "on" ||
+      rawEnabled === "1";
+    if (!enabled) return null;
+    const prompt = text(rawPrompt, 1000) || undefined;
+    return { enabled: true, ...(prompt ? { prompt } : {}) };
+  }
+  return undefined;
+}
+
 function material(value: unknown, current?: ScheduleWindow) {
   const item = input(value);
   const type = option<CuratedItem["type"]>(item.type, [
@@ -553,6 +586,11 @@ function material(value: unknown, current?: ScheduleWindow) {
   const allowPreview =
     parsedPreview !== undefined ? parsedPreview : current?.allowPreview;
   const parsedTeacherAudio = parseTeacherAudio(item.teacherAudio);
+  const parsedTeachBackTask = parseTeachBackTask(
+    item.teachBackTask,
+    item.teachBackTaskEnabled,
+    item.teachBackTaskPrompt,
+  );
   return {
     type,
     title: title(item.title),
@@ -570,6 +608,9 @@ function material(value: unknown, current?: ScheduleWindow) {
       : {}),
     ...(parsedTeacherAudio !== undefined
       ? { teacherAudio: parsedTeacherAudio ?? undefined }
+      : {}),
+    ...(parsedTeachBackTask !== undefined
+      ? { teachBackTask: parsedTeachBackTask ?? undefined }
       : {}),
     startsAt: schedule.startsAt,
     endsAt: schedule.endsAt,
@@ -836,12 +877,14 @@ export function changeUniversity(
             const n = text(v.notes, 10000);
             const trText = text(v.transcript, 50000);
             const trAudio = parseTeacherAudio(v.teacherAudio);
-            if (t || n || trText || trAudio) {
+            const tbPrompt = text(v.teachBackPrompt, 1000);
+            if (t || n || trText || trAudio || tbPrompt) {
               translatedItems[itemId] = {
                 ...(t ? { title: t } : {}),
                 ...(n ? { notes: n } : {}),
                 ...(trText ? { transcript: trText } : {}),
                 ...(trAudio ? { teacherAudio: trAudio } : {}),
+                ...(tbPrompt ? { teachBackPrompt: tbPrompt } : {}),
               };
             }
           }
@@ -1030,6 +1073,9 @@ function cloneCourseModule(
       sourceStreamId: item.sourceStreamId,
       notes: item.notes,
       transcript: item.transcript,
+      ...(item.teachBackTask?.enabled
+        ? { teachBackTask: { ...item.teachBackTask } }
+        : {}),
       url: item.url,
       startsAt: item.startsAt,
       endsAt: item.endsAt,

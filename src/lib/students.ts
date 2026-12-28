@@ -446,6 +446,40 @@ function migrateIdentityRecords(
     }
   }
 
+  for (const tb of db.teachBacks ?? []) {
+    if (tb.authorEmail === oldIdent) {
+      tb.authorEmail = newIdent;
+    }
+    if (tb.approvedBy === oldIdent) {
+      tb.approvedBy = newIdent;
+    }
+    if (tb.moderatedBy === oldIdent) {
+      tb.moderatedBy = newIdent;
+    }
+    if (tb.reviewedBy === oldIdent) {
+      tb.reviewedBy = newIdent;
+    }
+    for (const rep of tb.reports ?? []) {
+      if (rep.reporterEmail === oldIdent) {
+        rep.reporterEmail = newIdent;
+      }
+    }
+  }
+
+  for (const comment of db.teachBackComments ?? []) {
+    if (comment.authorEmail === oldIdent) {
+      comment.authorEmail = newIdent;
+    }
+    if (comment.moderatedBy === oldIdent) {
+      comment.moderatedBy = newIdent;
+    }
+    for (const rep of comment.reports ?? []) {
+      if (rep.reporterEmail === oldIdent) {
+        rep.reporterEmail = newIdent;
+      }
+    }
+  }
+
   for (const goal of db.goals ?? []) {
     if (goal.ownerEmail === oldIdent) {
       goal.ownerEmail = newIdent;

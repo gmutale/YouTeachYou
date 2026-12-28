@@ -510,6 +510,8 @@ export const INITIAL_DB: Database = {
   discussionPosts: [],
   studyCircles: [],
   studyCirclePosts: [],
+  teachBacks: [],
+  teachBackComments: [],
   uploads: {},
   emailUpgrades: {},
 };

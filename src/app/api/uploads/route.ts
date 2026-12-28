@@ -10,6 +10,7 @@ import {
   isAllowedUploadType,
   isVideoMime,
   maxUploadBytesForMime,
+  normalizeMimeType,
   validateUploadRequest,
 } from "@/lib/uploads";
 
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const mimeType = (file.type || "").toLowerCase();
+  const mimeType = normalizeMimeType(file.type || "");
   if (!isAllowedUploadType(mimeType)) {
     return NextResponse.json(
       {

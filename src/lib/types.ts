@@ -6,7 +6,7 @@ export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PublisherPlan = "monthly" | "annual" | "ngo-free";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
-export type UploadScope = "course" | "submission" | "ngo" | "logo";
+export type UploadScope = "course" | "submission" | "ngo" | "logo" | "teachback";
 export type DataModePreference = "auto" | "light" | "full";
 export type MediaVariantKind =
   | "original"
@@ -121,6 +121,7 @@ export interface CourseTranslationItem {
   notes?: string;
   transcript?: string;
   teacherAudio?: TeacherAudioRecording;
+  teachBackPrompt?: string;
 }
 
 export interface CourseTranslation {
@@ -212,6 +213,11 @@ export interface AssignmentSubmission {
 export type Offer =
   "inherit" | "public" | "private" | "university" | "standalone";
 
+export interface TeachBackTaskConfig {
+  enabled: boolean;
+  prompt?: string;
+}
+
 export interface CuratedItem {
   id: string;
   type: "lecture" | "reading" | "note" | "project";
@@ -226,6 +232,7 @@ export interface CuratedItem {
   mimeType?: string;
   transcript?: string;
   teacherAudio?: TeacherAudioRecording;
+  teachBackTask?: TeachBackTaskConfig;
   startsAt?: string;
   endsAt?: string;
   allowPreview?: boolean;
@@ -524,6 +531,142 @@ export interface Goal {
   updatedAt?: string;
 }
 
+export type TeachBackVisibility = "class" | "university" | "public";
+export type TeachBackStatus =
+  | "published"
+  | "pending-approval"
+  | "held"
+  | "hidden"
+  | "removed";
+export type TeachBackReviewStatus = "submitted" | "returned" | "reviewed";
+
+export interface TeachBackPhoto {
+  fileUrl: string;
+  fileName?: string;
+  altText?: string;
+  fileSize?: number;
+  mimeType?: string;
+}
+
+export interface TeachBackAudio {
+  fileUrl: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
+  durationSeconds?: number;
+}
+
+export interface TeachBackTranslation {
+  title?: string;
+  body?: string;
+  audioTranscript?: string;
+}
+
+export interface TeachBack {
+  id: string;
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  authorEmail: string;
+  authorDisplayName: string;
+  title: string;
+  body: string;
+  language?: string;
+  photos: TeachBackPhoto[];
+  audio?: TeachBackAudio;
+  audioTranscript?: string; // Required whenever audio is attached
+  translations?: Record<string, TeachBackTranslation>;
+  visibility: TeachBackVisibility;
+  requiresTeacherApproval: boolean;
+  status: TeachBackStatus;
+  heldReason?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  reports: DiscussionReport[];
+  // Optional teacher-assigned teach-back task review flow (matches hand-ins):
+  submittedForReview?: boolean;
+  reviewStatus?: TeachBackReviewStatus;
+  teacherComment?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  // Opt-in credit (OFF by default):
+  creditOnCertificate?: boolean;
+  creditOnLearningPath?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeachBackComment {
+  id: string;
+  teachBackId: string;
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  parentCommentId?: string;
+  authorEmail: string;
+  authorDisplayName: string;
+  isTeacherAnswer: boolean;
+  body: string;
+  status: "visible" | "held" | "hidden" | "removed";
+  heldReason?: string;
+  pinned?: boolean;
+  reports: DiscussionReport[];
+  moderatedBy?: string;
+  moderatedAt?: string;
+  createdAt: string;
+}
+
+export interface CreditedTeachBackRef {
+  id: string;
+  itemId: string;
+  title: string;
+  publishedAt: string;
+}
+
+export interface OfflineTeachBackPhoto {
+  dataUrl: string;
+  fileName?: string;
+  altText?: string;
+  mimeType?: string;
+  size?: number;
+}
+
+export interface OfflineTeachBackAudio {
+  dataUrl: string;
+  fileName?: string;
+  mimeType?: string;
+  size?: number;
+  durationSeconds?: number;
+}
+
+export interface OfflineTeachBackComment {
+  id: string;
+  parentCommentId?: string;
+  authorDisplayName: string;
+  isTeacherAnswer: boolean;
+  body: string;
+  pinned?: boolean;
+  createdAt: string;
+}
+
+export interface OfflineTeachBack {
+  id: string;
+  itemId: string;
+  authorDisplayName: string;
+  title: string;
+  body: string;
+  language?: string;
+  photos: OfflineTeachBackPhoto[];
+  audio?: OfflineTeachBackAudio;
+  audioTranscript?: string;
+  translations?: Record<string, TeachBackTranslation>;
+  visibility: TeachBackVisibility;
+  createdAt: string;
+  comments: OfflineTeachBackComment[];
+}
+
 export interface OfflineLearningPathStep {
   id: string;
   universityId: string;
@@ -538,6 +681,7 @@ export interface OfflineLearningPathStep {
   completedCount: number;
   totalCount: number;
   isCompleted: boolean;
+  creditedTeachBacks?: CreditedTeachBackRef[];
 }
 
 export interface OfflineLearningPath {
@@ -569,6 +713,7 @@ export interface CertificatePublicFields {
   universityName: boolean;
   completionDate: boolean;
   summary: boolean;
+  teachBacks?: boolean;
 }
 
 export interface Certificate {
@@ -591,6 +736,8 @@ export interface Certificate {
   issuedAt: string;
   publicVerificationEnabled: boolean;
   publicFields: CertificatePublicFields;
+  showTeachBacks?: boolean; // Learner opt-in to list published teach-backs on certificate (off by default)
+  creditedTeachBacks?: CreditedTeachBackRef[];
   withdrawnAt?: string;
   withdrawnBy?: string;
 }
@@ -610,6 +757,8 @@ export interface Database {
   discussionPosts: DiscussionPost[];
   studyCircles: StudyCircle[];
   studyCirclePosts: StudyCirclePost[];
+  teachBacks: TeachBack[];
+  teachBackComments: TeachBackComment[];
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
 }

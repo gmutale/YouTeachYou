@@ -3,6 +3,7 @@ import {
   evaluateSchedule,
   isScheduleActive,
 } from "./schedule.ts";
+import { canViewTeachBack } from "./teachBackAccess.ts";
 import type { Database, UploadRecord, UploadScope } from "./types.ts";
 import { universityView } from "./universities.ts";
 import { canPublishUniversity, isApprovedCreator } from "./vetting.ts";
@@ -66,16 +67,24 @@ export function getMaxVideoUploadBytes(
 
 export const MAX_VIDEO_UPLOAD_BYTES = getMaxVideoUploadBytes();
 
+export function normalizeMimeType(mimeType: string | undefined): string {
+  if (!mimeType) return "";
+  return mimeType.split(";")[0].trim().toLowerCase();
+}
+
 export function isVideoMime(mimeType: string | undefined): boolean {
-  return Boolean(mimeType && VIDEO_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase()));
+  const m = normalizeMimeType(mimeType);
+  return Boolean(m && VIDEO_UPLOAD_MIME_TYPES.has(m));
 }
 
 export function isAudioMime(mimeType: string | undefined): boolean {
-  return Boolean(mimeType && AUDIO_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase()));
+  const m = normalizeMimeType(mimeType);
+  return Boolean(m && AUDIO_UPLOAD_MIME_TYPES.has(m));
 }
 
 export function isImageMime(mimeType: string | undefined): boolean {
-  return Boolean(mimeType && IMAGE_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase()));
+  const m = normalizeMimeType(mimeType);
+  return Boolean(m && IMAGE_UPLOAD_MIME_TYPES.has(m));
 }
 
 export function getMediaCategory(
@@ -97,15 +106,15 @@ export function maxUploadBytesForMime(
 }
 
 export function isAllowedUploadType(mimeType: string): boolean {
-  return ALLOWED_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase());
+  return ALLOWED_UPLOAD_MIME_TYPES.has(normalizeMimeType(mimeType));
 }
 
 export function isAllowedLogoType(mimeType: string): boolean {
-  return ALLOWED_LOGO_MIME_TYPES.has(mimeType.toLowerCase());
+  return ALLOWED_LOGO_MIME_TYPES.has(normalizeMimeType(mimeType));
 }
 
 export function isInlineSafeMime(mimeType: string): boolean {
-  const m = mimeType.toLowerCase();
+  const m = normalizeMimeType(mimeType);
   return (
     m === "application/pdf" ||
     m === "text/plain" ||
@@ -313,6 +322,79 @@ export function validateUploadRequest(
     };
   }
 
+  if (rawScope === "teachback") {
+    if (!isImageMime(params.mimeType) && !isAudioMime(params.mimeType)) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          "Teach-back uploads must be a photo (PNG, JPEG, WebP, GIF) or audio recording (MP3, M4A, WAV, OGG, WebM).",
+      };
+    }
+    const universityId = params.universityId?.trim();
+    const courseId = params.courseId?.trim();
+    if (!universityId || !courseId) {
+      return {
+        ok: false,
+        status: 400,
+        error: "universityId and courseId are required for teach-back uploads.",
+      };
+    }
+    const uni = db.universities.find((u) => u.id === universityId);
+    if (!uni) {
+      return { ok: false, status: 404, error: "University not found." };
+    }
+    const view = universityView(
+      uni,
+      email,
+      canPublishUniversity(db, uni.ownerEmail),
+      now,
+    );
+    const course = view?.courses.find((c) => c.id === courseId);
+    const isModerator = Boolean(view?.editor || isAdmin);
+    if (!isModerator && (!view || !course || !course.study)) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Enrol in this course before uploading teach-back media.",
+      };
+    }
+    if (!isModerator && uni.pausedDiscussionLearners?.[email]) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          "Your posting is currently paused by a teacher in this university.",
+      };
+    }
+    const itemId = params.itemId?.trim();
+    if (itemId && !isModerator) {
+      const rawCourse = uni.courses.find((c) => c.id === courseId);
+      const targetItem = rawCourse?.items.find((i) => i.id === itemId);
+      if (targetItem) {
+        const status = evaluateSchedule(
+          effectiveScheduleWindow(uni, rawCourse, targetItem),
+          now,
+        );
+        if (!status.active) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              status.reason ||
+              "This lesson is outside its scheduled availability window.",
+          };
+        }
+      }
+    }
+    return {
+      ok: true,
+      scope: "teachback",
+      universityId: uni.id,
+      courseId,
+    };
+  }
+
   return { ok: false, status: 400, error: "Invalid upload scope." };
 }
 
@@ -417,6 +499,85 @@ export function validateCourseAudioUrl(
   return { ok: true };
 }
 
+export function validateTeachBackPhotoUrl(
+  db: Database,
+  authorEmail: string,
+  universityId: string,
+  courseId: string,
+  photoUrl: string | undefined,
+): { ok: true; record: UploadRecord } | { ok: false; status: number; error: string } {
+  const filename = extractUploadFilename(photoUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Teach-back photos must be uploaded directly to You Teach You.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "teachback" ||
+    record.ownerEmail.toLowerCase() !== authorEmail.toLowerCase() ||
+    record.universityId !== universityId ||
+    record.courseId !== courseId
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Photo must be a teach-back image you uploaded for this course.",
+    };
+  }
+  if (!isImageMime(record.mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Teach-back photos must be PNG, JPEG, WebP, or GIF images.",
+    };
+  }
+  return { ok: true, record };
+}
+
+export function validateTeachBackAudioUrl(
+  db: Database,
+  authorEmail: string,
+  universityId: string,
+  courseId: string,
+  audioUrl: string | undefined,
+): { ok: true; record: UploadRecord } | { ok: false; status: number; error: string } {
+  const filename = extractUploadFilename(audioUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Teach-back audio must be uploaded directly to You Teach You.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "teachback" ||
+    record.ownerEmail.toLowerCase() !== authorEmail.toLowerCase() ||
+    record.universityId !== universityId ||
+    record.courseId !== courseId
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Audio must be a teach-back recording you uploaded for this course.",
+    };
+  }
+  if (!isAudioMime(record.mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Teach-back recording must be an audio file (MP3, M4A, WAV, OGG, or WebM).",
+    };
+  }
+  return { ok: true, record };
+}
+
 export function validateUniversityLogoUrl(
   db: Database,
   universityId: string,
@@ -469,6 +630,35 @@ export function canAccessUpload(
         canPublishUniversity(db, uni.ownerEmail),
         now,
       ) !== null
+    );
+  }
+
+  if (record.scope === "teachback") {
+    if (!record.universityId) return false;
+    const uni = db.universities.find((u) => u.id === record.universityId);
+    if (!uni) return false;
+    if (email) {
+      const isOwner = uni.ownerEmail === email;
+      const isEditor =
+        isOwner ||
+        (uni.collabMode !== "solo" && uni.collaborators.includes(email));
+      if (isEditor) return true;
+    }
+    const targetNames = new Set<string>([record.filename]);
+    if (record.originalFilename) targetNames.add(record.originalFilename);
+    const matchingTeachBacks = (db.teachBacks ?? []).filter((tb) => {
+      if (tb.universityId !== record.universityId) return false;
+      if (record.courseId && tb.courseId !== record.courseId) return false;
+      const hasPhoto = (tb.photos ?? []).some((p) => {
+        const fn = extractUploadFilename(p.fileUrl);
+        return Boolean(fn && targetNames.has(fn));
+      });
+      if (hasPhoto) return true;
+      const audioFn = extractUploadFilename(tb.audio?.fileUrl);
+      return Boolean(audioFn && targetNames.has(audioFn));
+    });
+    return matchingTeachBacks.some((tb) =>
+      canViewTeachBack(db, tb, email, viewerIsAdmin, now),
     );
   }
 
