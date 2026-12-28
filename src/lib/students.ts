@@ -529,6 +529,18 @@ function migrateIdentityRecords(
     db.portfolios[newIdent] = { ...oldPortfolio, ownerEmail: newIdent };
     delete db.portfolios[oldIdent];
   }
+
+  for (const token of db.apiTokens ?? []) {
+    if (token.userEmail === oldIdent) {
+      token.userEmail = newIdent;
+    }
+  }
+
+  for (const entry of db.apiAuditLogs ?? []) {
+    if (entry.userEmail === oldIdent) {
+      entry.userEmail = newIdent;
+    }
+  }
 }
 
 export function requestEmailUpgrade(

@@ -975,6 +975,53 @@ export interface CourseReview {
   updatedAt: string;
 }
 
+export type ApiScope =
+  | "read"
+  | "content:write"
+  | "publish"
+  | "students:write";
+
+export interface ApiTokenRecord {
+  id: string;
+  userEmail: string;
+  name: string;
+  tokenHash: string;
+  last4: string;
+  scopes: ApiScope[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt?: string;
+  revokedAt?: string;
+}
+
+export interface ApiAuditEntry {
+  id: string;
+  timestamp: string;
+  userEmail: string;
+  tokenId: string;
+  tokenName: string;
+  tokenLast4: string;
+  method: string;
+  route: string;
+  path: string;
+  targetType?: string;
+  targetId?: string;
+  status: number;
+  summary?: string;
+}
+
+export interface ApiIdempotencyRecord {
+  key: string;
+  userEmail: string;
+  method: string;
+  path: string;
+  requestHash: string;
+  status: number;
+  body: unknown;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -996,4 +1043,7 @@ export interface Database {
   portfolios: Record<string, Portfolio>;
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
+  apiTokens?: ApiTokenRecord[];
+  apiAuditLogs?: ApiAuditEntry[];
+  apiIdempotency?: Record<string, ApiIdempotencyRecord>;
 }

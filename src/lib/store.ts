@@ -30,6 +30,9 @@ function cloneInitial(): Database {
       portfolios: {},
       uploads: {},
       emailUpgrades: {},
+      apiTokens: [],
+      apiAuditLogs: [],
+      apiIdempotency: {},
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -59,6 +62,9 @@ export function readDb(): Database {
   parsed.portfolios ??= {};
   parsed.uploads ??= {};
   parsed.emailUpgrades ??= {};
+  parsed.apiTokens ??= [];
+  parsed.apiAuditLogs ??= [];
+  parsed.apiIdempotency ??= {};
   return parsed;
 }
 

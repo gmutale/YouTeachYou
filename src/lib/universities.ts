@@ -1012,6 +1012,31 @@ export function changeUniversity(
       });
       return;
     }
+    case "reorderCourses": {
+      requireAccess(editor);
+      const ids = body.courseIds;
+      if (!Array.isArray(ids) || ids.length !== uni.courses.length) {
+        throw new CourseError(
+          "Provide every course ID in this university to reorder courses.",
+        );
+      }
+      const byId = new Map(uni.courses.map((c) => [c.id, c]));
+      const nextOrder: CourseModule[] = [];
+      const seen = new Set<string>();
+      for (const rawId of ids) {
+        const cid = typeof rawId === "string" ? rawId : "";
+        const found = byId.get(cid);
+        if (!found || seen.has(cid)) {
+          throw new CourseError(
+            "Course reorder list must include each course ID exactly once.",
+          );
+        }
+        seen.add(cid);
+        nextOrder.push(found);
+      }
+      uni.courses = nextOrder;
+      return;
+    }
   }
 
   const course = uni.courses.find((c) => c.id === body.courseId);
@@ -1021,6 +1046,31 @@ export function changeUniversity(
   if (action === "moveCourse") {
     requireAccess(editor);
     move(uni.courses, uni.courses.indexOf(course), body.direction);
+    return;
+  }
+  if (action === "reorderItems") {
+    requireAccess(editor);
+    const ids = body.itemIds;
+    if (!Array.isArray(ids) || ids.length !== course.items.length) {
+      throw new CourseError(
+        "Provide every item ID in this course to reorder items.",
+      );
+    }
+    const byId = new Map(course.items.map((i) => [i.id, i]));
+    const nextOrder: CuratedItem[] = [];
+    const seen = new Set<string>();
+    for (const rawId of ids) {
+      const iid = typeof rawId === "string" ? rawId : "";
+      const found = byId.get(iid);
+      if (!found || seen.has(iid)) {
+        throw new CourseError(
+          "Item reorder list must include each item ID exactly once.",
+        );
+      }
+      seen.add(iid);
+      nextOrder.push(found);
+    }
+    course.items = nextOrder;
     return;
   }
   switch (action) {
