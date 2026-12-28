@@ -323,3 +323,16 @@ When a limit is reached, the API returns HTTP `429 Too Many Requests` with a `Re
 
 ### Safe retries (`Idempotency-Key`)
 All create endpoints (`POST`) accept an optional `Idempotency-Key` header (1 to 128 characters, no spaces). Retrying the same request with the same key and body replays the original response (`Idempotency-Replayed: true`) without creating a duplicate. Reusing the same key with a different request body returns `409 IDEMPOTENCY_CONFLICT`.
+
+---
+
+## 7. Built-in Prompt-to-Build and short-lived build tokens
+
+You Teach You's built-in **Prompt-to-build** feature (on the creator dashboard and inside any university you can edit) uses this exact `/api/v1` API rather than touching the database directly:
+
+- For each approved build, the server mints a short-lived API token scoped strictly to `content:write` and named after that build (for example `Build: Youth Architecture Studio`).
+- Every change made by the build appears in your **API activity** audit log on `/account` under that build's name.
+- Build tokens are additionally restricted at the API boundary so they can never publish content, create or modify student accounts, invite people, change course pricing/payments or non-content university settings, or delete resources (`DELETE /api/v1/universities/{id}`, `DELETE /api/v1/universities/{id}/courses/{courseId}`, items, quizzes, translations, or learning paths) that were not created during that same build.
+- As soon as the build completes, stops, or errors, the build token is revoked immediately (`401 TOKEN_REVOKED` on any later call).
+- Publishing remains a creator action using the university's dry-run and one-step publish flow (`POST /api/v1/universities/{id}/publish?dryRun=true` then `POST /api/v1/universities/{id}/publish`), still requiring creator vetting and an active Publisher Pass.
+- To configure or swap the AI provider behind Prompt-to-build, see [Swappable AI provider layer](../ai-providers.md).
