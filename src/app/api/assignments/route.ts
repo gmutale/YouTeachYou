@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import type { AssignmentSubmission } from "@/lib/types";
 import { universityView } from "@/lib/universities";
+import { validateAssignmentAttachmentUrl } from "@/lib/uploads";
 import { canPublishUniversity } from "@/lib/vetting";
 
 export async function GET(req: Request) {
@@ -54,7 +55,21 @@ export async function POST(req: Request) {
     answerText?: string;
     attachmentName?: string;
     attachmentUrl?: string;
+    expectedOwnerEmail?: string;
   } | null;
+
+  if (
+    body?.expectedOwnerEmail &&
+    body.expectedOwnerEmail.trim().toLowerCase() !== user.email.toLowerCase()
+  ) {
+    return NextResponse.json(
+      {
+        error: "Sign in as the matching account to sync this hand-in.",
+        code: "ACCOUNT_MISMATCH",
+      },
+      { status: 401 },
+    );
+  }
 
   if (!body?.universityId || !body?.courseId || !body?.itemId) {
     return NextResponse.json(
@@ -83,8 +98,25 @@ export async function POST(req: Request) {
   const course = view?.courses.find((c) => c.id === body.courseId);
   if (!course || !course.study) {
     return NextResponse.json(
-      { error: "Enrol in this course before handing in work." },
+      {
+        error: "Enrol in this course before handing in work.",
+        code: "NOT_ENROLLED",
+      },
       { status: 403 },
+    );
+  }
+
+  const attachmentCheck = validateAssignmentAttachmentUrl(
+    db,
+    user.email,
+    body.universityId,
+    body.courseId,
+    body.attachmentUrl,
+  );
+  if (!attachmentCheck.ok) {
+    return NextResponse.json(
+      { error: attachmentCheck.error },
+      { status: attachmentCheck.status },
     );
   }
 

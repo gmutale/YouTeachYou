@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
+import { validateNgoProofUrl } from "@/lib/uploads";
 import { ensureAccount } from "@/lib/vetting";
 
 export async function POST(req: Request) {
@@ -25,6 +26,11 @@ export async function POST(req: Request) {
   }
 
   const db = readDb();
+  const check = validateNgoProofUrl(db, user.email, proofUrl);
+  if (!check.ok) {
+    return NextResponse.json({ error: check.error }, { status: check.status });
+  }
+
   const { account } = ensureAccount(db, user.email, user.name);
   account.ngoStatus = "pending";
   account.ngoOrgName = orgName;

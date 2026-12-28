@@ -1,4 +1,6 @@
-import type { Database, UploadRecord } from "./types";
+import type { Database, UploadRecord, UploadScope } from "./types.ts";
+import { universityView } from "./universities.ts";
+import { canPublishUniversity, isApprovedCreator } from "./vetting.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -20,8 +22,19 @@ export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ]);
 
+export const ALLOWED_LOGO_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
 export function isAllowedUploadType(mimeType: string): boolean {
   return ALLOWED_UPLOAD_MIME_TYPES.has(mimeType.toLowerCase());
+}
+
+export function isAllowedLogoType(mimeType: string): boolean {
+  return ALLOWED_LOGO_MIME_TYPES.has(mimeType.toLowerCase());
 }
 
 export function isInlineSafeMime(mimeType: string): boolean {
@@ -35,16 +48,295 @@ export function isInlineSafeMime(mimeType: string): boolean {
   );
 }
 
+/**
+ * Extracts a safe stored filename from an internal `/api/uploads/<name>` URL.
+ * Returns null for external URLs, query strings, fragments, or path traversal.
+ */
+export function extractUploadFilename(url: string | undefined): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith("/api/uploads/")) return null;
+  const raw = trimmed.slice("/api/uploads/".length);
+  if (!raw || raw.includes("?") || raw.includes("#") || raw.includes("/")) {
+    return null;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (
+    !decoded ||
+    decoded === "." ||
+    decoded === ".." ||
+    decoded.includes("/") ||
+    decoded.includes("\\")
+  ) {
+    return null;
+  }
+  return decoded;
+}
+
+export type UploadValidationResult =
+  | {
+      ok: true;
+      scope: UploadScope;
+      universityId?: string;
+      courseId?: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+    };
+
+/**
+ * Validates that the signed-in uploader is authorised to upload a file with
+ * the requested scope, universityId, and courseId before writing bytes to disk.
+ */
+export function validateUploadRequest(
+  db: Database,
+  params: {
+    uploaderEmail: string;
+    uploaderIsAdmin?: boolean;
+    rawScope?: string;
+    universityId?: string;
+    courseId?: string;
+    mimeType: string;
+  },
+): UploadValidationResult {
+  const email = params.uploaderEmail.trim().toLowerCase();
+  if (!email) {
+    return { ok: false, status: 401, error: "Sign in first." };
+  }
+  const isAdmin = Boolean(params.uploaderIsAdmin);
+  const rawScope = (params.rawScope || "course").trim();
+
+  if (rawScope === "ngo") {
+    return { ok: true, scope: "ngo" };
+  }
+
+  if (rawScope === "logo") {
+    if (!isAllowedLogoType(params.mimeType)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "University logo must be a PNG, JPEG, WebP, or GIF image.",
+      };
+    }
+    const universityId = params.universityId?.trim();
+    if (!universityId) {
+      return {
+        ok: false,
+        status: 400,
+        error: "universityId is required for a university logo.",
+      };
+    }
+    const uni = db.universities.find((u) => u.id === universityId);
+    if (!uni) {
+      return { ok: false, status: 404, error: "University not found." };
+    }
+    if (uni.ownerEmail !== email && !isAdmin) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Only the university owner can upload a university logo.",
+      };
+    }
+    return { ok: true, scope: "logo", universityId: uni.id };
+  }
+
+  if (rawScope === "course") {
+    const universityId = params.universityId?.trim();
+    const courseId = params.courseId?.trim();
+    if (!universityId || !courseId) {
+      return {
+        ok: false,
+        status: 400,
+        error: "universityId and courseId are required for course files.",
+      };
+    }
+    const uni = db.universities.find((u) => u.id === universityId);
+    if (!uni) {
+      return { ok: false, status: 404, error: "University not found." };
+    }
+    const view = universityView(
+      uni,
+      email,
+      canPublishUniversity(db, uni.ownerEmail),
+    );
+    const course = view?.courses.find((c) => c.id === courseId);
+    if (!course || !course.contribute) {
+      return {
+        ok: false,
+        status: 403,
+        error: "You do not have permission to upload files to this course.",
+      };
+    }
+    const isOwner = uni.ownerEmail === email;
+    if (!isOwner && !isAdmin && !isApprovedCreator(db, email)) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          "Your account must be vetted and approved before contributing files to another university's course.",
+      };
+    }
+    return { ok: true, scope: "course", universityId: uni.id, courseId: course.id };
+  }
+
+  if (rawScope === "submission") {
+    const universityId = params.universityId?.trim();
+    const courseId = params.courseId?.trim();
+    if (!universityId || !courseId) {
+      return {
+        ok: false,
+        status: 400,
+        error: "universityId and courseId are required for assignment uploads.",
+      };
+    }
+    const uni = db.universities.find((u) => u.id === universityId);
+    if (!uni) {
+      return { ok: false, status: 404, error: "University not found." };
+    }
+    const view = universityView(
+      uni,
+      email,
+      canPublishUniversity(db, uni.ownerEmail),
+    );
+    const course = view?.courses.find((c) => c.id === courseId);
+    if (!course || !course.study) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Enrol in this course before uploading an assignment file.",
+      };
+    }
+    return {
+      ok: true,
+      scope: "submission",
+      universityId: uni.id,
+      courseId: course.id,
+    };
+  }
+
+  return { ok: false, status: 400, error: "Invalid upload scope." };
+}
+
+export function validateNgoProofUrl(
+  db: Database,
+  applicantEmail: string,
+  proofUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  const filename = extractUploadFilename(proofUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Upload your not-for-profit proof document directly to You Teach You.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "ngo" ||
+    record.ownerEmail.toLowerCase() !== applicantEmail.toLowerCase()
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Proof document must be an NGO upload belonging to your account.",
+    };
+  }
+  return { ok: true };
+}
+
+export function validateAssignmentAttachmentUrl(
+  db: Database,
+  learnerEmail: string,
+  universityId: string,
+  courseId: string,
+  attachmentUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  if (!attachmentUrl) return { ok: true };
+  const filename = extractUploadFilename(attachmentUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Attachment must be an uploaded file from this course.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "submission" ||
+    record.ownerEmail.toLowerCase() !== learnerEmail.toLowerCase() ||
+    record.universityId !== universityId ||
+    record.courseId !== courseId
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Attachment must be a submission file you uploaded for this course.",
+    };
+  }
+  return { ok: true };
+}
+
+export function validateUniversityLogoUrl(
+  db: Database,
+  universityId: string,
+  logoUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  if (!logoUrl) return { ok: true };
+  const filename = extractUploadFilename(logoUrl);
+  if (!filename) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Upload a logo image instead of using an outside link.",
+    };
+  }
+  const record = db.uploads?.[filename];
+  if (
+    !record ||
+    record.scope !== "logo" ||
+    record.universityId !== universityId
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Logo must be an image uploaded for this university.",
+    };
+  }
+  return { ok: true };
+}
+
 export function canAccessUpload(
   db: Database,
   record: UploadRecord | undefined,
   viewerEmail: string,
   viewerIsAdmin = false,
 ): boolean {
-  if (!record || !viewerEmail) return false;
-  const email = viewerEmail.toLowerCase();
+  if (!record) return false;
+  const email = viewerEmail.trim().toLowerCase();
   if (viewerIsAdmin) return true;
-  if (record.ownerEmail.toLowerCase() === email) return true;
+  if (email && record.ownerEmail.toLowerCase() === email) return true;
+
+  if (record.scope === "logo") {
+    if (!record.universityId) return false;
+    const uni = db.universities.find((u) => u.id === record.universityId);
+    if (!uni) return false;
+    return (
+      universityView(uni, email, canPublishUniversity(db, uni.ownerEmail)) !==
+      null
+    );
+  }
+
+  if (!email) return false;
 
   if (record.scope === "ngo") {
     return false;
@@ -65,17 +357,12 @@ export function canAccessUpload(
 
   if (record.scope === "course") {
     if (isEditor) return true;
-    const isEnrolledUni = Boolean(uni.learners?.includes(email));
-    if (!record.courseId) return isEnrolledUni;
-    const course = uni.courses.find((c) => c.id === record.courseId);
-    if (!course) return false;
-    const offer = course.visibilityOverride;
-    const included =
-      offer === "public" || offer === "inherit" || offer === "university";
-    const separate =
-      offer === "public" || offer === "inherit" || offer === "standalone";
-    const direct = Boolean(course.learners?.includes(email));
-    return (included && isEnrolledUni) || (separate && direct);
+    const ownerApproved = canPublishUniversity(db, uni.ownerEmail);
+    const view = universityView(uni, email, ownerApproved);
+    if (!view) return false;
+    if (!record.courseId) return view.enrolled;
+    const course = view.courses.find((c) => c.id === record.courseId);
+    return Boolean(course?.study);
   }
 
   return false;

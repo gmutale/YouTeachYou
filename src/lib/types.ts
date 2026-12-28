@@ -6,7 +6,7 @@ export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PublisherPlan = "monthly" | "annual" | "ngo-free";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
-export type UploadScope = "course" | "submission" | "ngo";
+export type UploadScope = "course" | "submission" | "ngo" | "logo";
 
 export interface UploadRecord {
   filename: string;

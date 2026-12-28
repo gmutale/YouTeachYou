@@ -40,6 +40,7 @@ export function AssignmentPanel({
   const [answerText, setAnswerText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [commentById, setCommentById] = useState<Record<string, string>>({});
 
@@ -77,7 +78,9 @@ export function AssignmentPanel({
         );
       }
       if (result.droppedErrors.length > 0) {
-        onNotice?.(result.droppedErrors.join(" "));
+        const msg = result.droppedErrors.join(" ");
+        setSyncError(msg);
+        onNotice?.(msg);
       }
       void refresh();
     };
@@ -128,11 +131,13 @@ export function AssignmentPanel({
             if (up.ok) {
               const upData = (await up.json()) as { url: string };
               attachmentUrl = upData.url;
-            } else if (up.status === 400) {
+            } else if (up.status === 400 || up.status === 403) {
               const err = (await up.json().catch(() => ({}))) as {
                 error?: string;
               };
-              setFileError(err.error || "Unsupported file.");
+              const msg = err.error || "Could not upload attachment.";
+              setFileError(msg);
+              onNotice?.(msg);
               return;
             }
           } catch {
@@ -174,7 +179,7 @@ export function AssignmentPanel({
         }),
       });
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403 || res.status >= 500) {
+        if (res.status === 401 || res.status >= 500) {
           await enqueueSubmission({
             ownerEmail,
             universityId,
@@ -194,9 +199,12 @@ export function AssignmentPanel({
           return;
         }
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        onNotice?.(err.error || "Could not submit hand-in.");
+        const msg = err.error || "Could not submit hand-in.";
+        setSyncError(msg);
+        onNotice?.(msg);
         return;
       }
+      setSyncError(null);
       setAnswerText("");
       setFile(null);
       await refresh();
@@ -249,6 +257,11 @@ export function AssignmentPanel({
       </summary>
 
       <div className="mt-2 space-y-3 border-l pl-3">
+        {syncError && (
+          <div className="panel text-xs text-[#8A1F11]" role="alert">
+            {syncError}
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="fields">
           <label>
             Your answer
@@ -295,7 +308,14 @@ export function AssignmentPanel({
                 onClick={async () => {
                   const res = await flushSubmissionQueue(ownerEmail);
                   if (res.droppedErrors.length) {
-                    onNotice?.(res.droppedErrors.join(" "));
+                    const msg = res.droppedErrors.join(" ");
+                    setSyncError(msg);
+                    onNotice?.(msg);
+                  } else if (res.sent > 0) {
+                    setSyncError(null);
+                    onNotice?.(
+                      `Uploaded ${res.sent} queued assignment hand-in${res.sent === 1 ? "" : "s"}.`,
+                    );
                   }
                   await refresh();
                 }}

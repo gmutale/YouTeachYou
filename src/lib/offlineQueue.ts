@@ -76,13 +76,14 @@ export async function flushSubmissionQueue(
         fd.append("scope", "submission");
         fd.append("universityId", item.universityId);
         fd.append("courseId", item.courseId);
+        fd.append("expectedOwnerEmail", norm);
 
         const upRes = await fetcher("/api/uploads", {
           method: "POST",
           body: fd,
         });
-        if (upRes.status === 401 || upRes.status === 403 || upRes.status >= 500) {
-          continue; // Keep in queue for retry
+        if (upRes.status === 401 || upRes.status >= 500) {
+          continue; // Keep in queue until signed in as matching owner or server recovers
         }
         if (!upRes.ok) {
           const err = (await upRes.json().catch(() => ({}))) as {
@@ -114,24 +115,21 @@ export async function flushSubmissionQueue(
           answerText: item.answerText,
           attachmentName,
           attachmentUrl,
+          expectedOwnerEmail: norm,
         }),
       });
 
       if (res.ok) {
         sent += 1;
         await idbDelete("queue", item.localId);
-      } else if (
-        res.status === 401 ||
-        res.status === 403 ||
-        res.status >= 500
-      ) {
-        // Keep queued: 401/403 means wait for owner session; 5xx means transient
+      } else if (res.status === 401 || res.status >= 500) {
+        // Keep queued: 401 means not signed in / wrong account on shared device; 5xx is transient
         continue;
       } else {
-        // Permanent 4xx (400, 404, etc.): drop and tell the learner
+        // 403 (e.g. not enrolled) or permanent 4xx: remove from queue and tell the learner
         const err = (await res.json().catch(() => ({}))) as { error?: string };
         droppedErrors.push(
-          err.error || "A queued hand-in could not be submitted.",
+          err.error || "A queued hand-in was refused and removed from your queue.",
         );
         await idbDelete("queue", item.localId);
       }
