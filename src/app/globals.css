@@ -421,6 +421,54 @@ details.panel > summary {
   object-fit: cover;
   flex: none;
 }
+.read-aloud-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #b6c5bd;
+  background: #fffefa;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.read-aloud-trigger.compact {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.read-aloud-trigger:hover {
+  background: #eef4ec;
+  border-color: var(--green);
+}
+.read-aloud-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #b6c5bd;
+  background: #f4f7f2;
+  width: 100%;
+}
+.read-aloud-sentence-active {
+  background: #f6e7b2;
+  color: #172f31;
+  border-radius: 4px;
+  padding: 1px 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  border-bottom: 2px solid #b6421e;
+}
+.read-aloud-word-active {
+  background: #df6131;
+  color: #ffffff;
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}
 footer {
   border-top: 1px solid var(--line);
   padding-block: 18px;
