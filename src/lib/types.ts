@@ -189,6 +189,54 @@ export interface CuratedItem {
   addedAt: string;
 }
 
+export type DiscussionVisibility = "class" | "university" | "public";
+
+export interface CourseDiscussionSettings {
+  visibility: DiscussionVisibility;
+  allowStudentLinks?: boolean;
+  allowStudentImages?: boolean;
+  blockedWords?: string[];
+}
+
+export interface DiscussionReport {
+  id: string;
+  reporterEmail: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface DiscussionPost {
+  id: string;
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  parentPostId?: string;
+  authorEmail: string;
+  authorDisplayName: string;
+  isTeacherAnswer: boolean;
+  body: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  status: "visible" | "held" | "hidden" | "removed";
+  heldReason?: string;
+  pinned?: boolean;
+  reports: DiscussionReport[];
+  moderatedBy?: string;
+  moderatedAt?: string;
+  createdAt: string;
+}
+
+export interface OfflineDiscussionPost {
+  id: string;
+  itemId: string;
+  parentPostId?: string;
+  authorDisplayName: string;
+  isTeacherAnswer: boolean;
+  body: string;
+  pinned?: boolean;
+  createdAt: string;
+}
+
 export interface CourseModule {
   id: string;
   title: string;
@@ -200,6 +248,11 @@ export interface CourseModule {
   allowPreview?: boolean;
   learners?: string[];
   translations?: Record<string, CourseTranslation>;
+  discussionSettings?: CourseDiscussionSettings;
+  lockedDiscussionItems?: Record<
+    string,
+    { locked: boolean; lockedBy?: string; lockedAt?: string }
+  >;
   items: CuratedItem[];
 }
 
@@ -230,6 +283,10 @@ export interface University {
   progressSharing?: Record<
     string,
     { teacherRequested?: boolean; learnerApproved?: boolean }
+  >;
+  pausedDiscussionLearners?: Record<
+    string,
+    { pausedAt: string; pausedBy: string; reason?: string }
   >;
   collaborators: string[];
   courses: CourseModule[];
@@ -354,6 +411,7 @@ export interface Database {
   quizzes: Quiz[];
   quizAttempts: QuizAttempt[];
   certificates: Certificate[];
+  discussionPosts: DiscussionPost[];
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
 }

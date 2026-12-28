@@ -507,6 +507,7 @@ export const INITIAL_DB: Database = {
   quizzes: [],
   quizAttempts: [],
   certificates: [],
+  discussionPosts: [],
   uploads: {},
   emailUpgrades: {},
 };

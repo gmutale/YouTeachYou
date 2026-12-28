@@ -47,6 +47,7 @@ import {
 import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { CertificatesPanel } from "./CertificatesPanel";
+import { DiscussionPanel } from "./DiscussionPanel";
 import { QuizPanel } from "./QuizPanel";
 import { ScheduleBadge } from "./ScheduleControls";
 
@@ -1118,6 +1119,16 @@ export function OfflineLibrary() {
                                   offlineQuizzes={pkg.quizzes ?? []}
                                   isEditor={false}
                                   translation={tr}
+                                  onNotice={setNotice}
+                                />
+                                <DiscussionPanel
+                                  universityId={pkg.universityId}
+                                  courseId={pkg.courseId}
+                                  itemId={item.id}
+                                  ownerEmail={unlocked.email}
+                                  offlineKey={unlockedKey}
+                                  offlinePosts={pkg.discussions?.[item.id] ?? []}
+                                  isEditor={false}
                                   onNotice={setNotice}
                                 />
                               </>

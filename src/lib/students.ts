@@ -351,6 +351,11 @@ function migrateIdentityRecords(
       uni.progressSharing[newIdent] = uni.progressSharing[oldIdent];
       delete uni.progressSharing[oldIdent];
     }
+    if (uni.pausedDiscussionLearners?.[oldIdent]) {
+      uni.pausedDiscussionLearners[newIdent] =
+        uni.pausedDiscussionLearners[oldIdent];
+      delete uni.pausedDiscussionLearners[oldIdent];
+    }
   }
 
   for (const sub of db.submissions ?? []) {
@@ -368,6 +373,17 @@ function migrateIdentityRecords(
   for (const cert of db.certificates ?? []) {
     if (cert.learnerEmail === oldIdent) {
       cert.learnerEmail = newIdent;
+    }
+  }
+
+  for (const post of db.discussionPosts ?? []) {
+    if (post.authorEmail === oldIdent) {
+      post.authorEmail = newIdent;
+    }
+    for (const rep of post.reports ?? []) {
+      if (rep.reporterEmail === oldIdent) {
+        rep.reporterEmail = newIdent;
+      }
     }
   }
 

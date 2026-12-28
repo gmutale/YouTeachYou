@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { getOfflineDiscussionSnapshot } from "@/lib/discussions";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { universityView } from "@/lib/universities";
@@ -94,6 +95,14 @@ export async function GET(
       cert.learnerEmail.toLowerCase() === user.email.toLowerCase(),
   );
 
+  const discussions = getOfflineDiscussionSnapshot(db, {
+    universityId: uni.id,
+    courseId: rawCourse.id,
+    activeItemIds,
+    viewerEmail: user.email,
+    viewerIsAdmin: user.isAdmin,
+  });
+
   const pkg = {
     format: "youteachyou-course-v1",
     exportedAt: new Date().toISOString(),
@@ -115,6 +124,7 @@ export async function GET(
     translations: rawCourse.translations ?? {},
     quizzes,
     certificates,
+    discussions,
     omittedFiles,
     items,
   };
