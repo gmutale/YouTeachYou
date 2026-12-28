@@ -11,6 +11,7 @@ import type {
   CourseTranslation,
   MediaVariantKind,
   OfflineDiscussionPost,
+  OfflineStudyCircle,
   Quiz,
 } from "./types";
 
@@ -76,6 +77,7 @@ export interface OfflineCoursePackage {
   quizzes?: Quiz[];
   certificates?: Certificate[];
   discussions?: Record<string, OfflineDiscussionPost[]>;
+  studyCircles?: OfflineStudyCircle[];
   omittedFiles?: Array<{ fileName: string; reason: string }>;
   items: OfflineCourseItem[];
 }
@@ -227,6 +229,7 @@ export async function shareOrDownloadCoursePackage(pkg: OfflineCoursePackage) {
     storageKey: undefined,
     ownerEmail: undefined,
     certificates: undefined,
+    studyCircles: undefined,
   };
   const filename = `${pkg.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "course"}.yty-course.json`;
   const json = JSON.stringify(cleanPkg);

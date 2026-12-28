@@ -9,7 +9,11 @@ import {
   isEncryptedEnvelope,
 } from "./offlineAuth.ts";
 
-export type QueuedEntryKind = "assignment" | "quiz" | "discussion";
+export type QueuedEntryKind =
+  | "assignment"
+  | "quiz"
+  | "discussion"
+  | "circle-post";
 
 export interface QueuedQuizResponseInput {
   questionId: string;
@@ -40,6 +44,10 @@ export interface QueuedSubmission {
   // Discussion fields (when kind === "discussion"):
   postBody?: string;
   parentPostId?: string;
+  // Study circle post fields (when kind === "circle-post"):
+  circleId?: string;
+  circleName?: string;
+  postKind?: "message" | "nudge";
   queuedAt: string;
 }
 
@@ -71,6 +79,9 @@ interface SerializedQueuedSubmission {
   quizResponses?: SerializedQueuedQuizResponse[];
   postBody?: string;
   parentPostId?: string;
+  circleId?: string;
+  circleName?: string;
+  postKind?: "message" | "nudge";
   queuedAt: string;
 }
 
@@ -144,6 +155,9 @@ async function serializeSubmission(
     quizResponses,
     postBody: record.postBody,
     parentPostId: record.parentPostId,
+    circleId: record.circleId,
+    circleName: record.circleName,
+    postKind: record.postKind,
     queuedAt: record.queuedAt,
   };
 }
@@ -194,6 +208,9 @@ function deserializeSubmission(
     quizResponses,
     postBody: payload.postBody,
     parentPostId: payload.parentPostId,
+    circleId: payload.circleId,
+    circleName: payload.circleName,
+    postKind: payload.postKind,
     queuedAt: payload.queuedAt,
   };
 }
@@ -435,6 +452,44 @@ export async function flushSubmissionQueue(
           droppedErrors.push(
             err.error ||
               "A queued quiz answer was refused and removed from your queue.",
+          );
+          await idbDelete("queue", item.localId);
+        }
+        continue;
+      }
+
+      if (kind === "circle-post") {
+        if (!item.circleId) {
+          droppedErrors.push(
+            "A queued study circle post was missing its circle ID and was removed.",
+          );
+          await idbDelete("queue", item.localId);
+          continue;
+        }
+        const res = await fetcher(
+          `/api/circles/${encodeURIComponent(item.circleId)}/posts`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              body: item.postBody,
+              kind: item.postKind ?? "message",
+              expectedOwnerEmail: norm,
+            }),
+          },
+        );
+        if (res.ok) {
+          sent += 1;
+          await idbDelete("queue", item.localId);
+        } else if (res.status === 401 || res.status >= 500) {
+          continue;
+        } else {
+          const err = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          droppedErrors.push(
+            err.error ||
+              "A queued study circle post was refused and removed from your queue.",
           );
           await idbDelete("queue", item.localId);
         }

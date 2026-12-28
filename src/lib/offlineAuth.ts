@@ -320,11 +320,17 @@ export async function registerOfflineAccount(params: {
   const orphanCourses = (
     await idbGetAll<StoredEncryptedCourse>("courses")
   ).filter((c) => c.ownerEmail?.toLowerCase() === email);
+  const orphanCircles = (
+    await idbGetAll<StoredEncryptedCourse>("circles")
+  ).filter((c) => c.ownerEmail?.toLowerCase() === email);
   const orphanQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
   for (const c of orphanCourses) {
     await idbDelete("courses", c.storageKey);
+  }
+  for (const c of orphanCircles) {
+    await idbDelete("circles", c.storageKey);
   }
   for (const q of orphanQueue) {
     await idbDelete("queue", q.localId);
@@ -482,11 +488,42 @@ export async function changeOfflinePin(params: {
     }
   }
 
+  const allCircles = await idbGetAll<StoredEncryptedCourse>("circles");
+  const myCircles = allCircles.filter(
+    (c) => c.ownerEmail?.toLowerCase() === email,
+  );
+  const nextCircles: StoredEncryptedCourse[] = [];
+  const unreadableCircleKeys: string[] = [];
+
+  for (const record of myCircles) {
+    if (!isEncryptedEnvelope(record)) {
+      unreadableCircleKeys.push(record.storageKey);
+      continue;
+    }
+    try {
+      const payload = await decryptJsonPayload<unknown>(oldKey, record);
+      const envelope = await encryptJsonPayload(newKey, payload);
+      nextCircles.push({
+        storageKey: record.storageKey,
+        ownerEmail: email,
+        ...envelope,
+      });
+    } catch {
+      unreadableCircleKeys.push(record.storageKey);
+    }
+  }
+
   for (const c of nextCourses) {
     await idbPut("courses", c);
   }
   for (const badKey of unreadableCourseKeys) {
     await idbDelete("courses", badKey);
+  }
+  for (const c of nextCircles) {
+    await idbPut("circles", c);
+  }
+  for (const badKey of unreadableCircleKeys) {
+    await idbDelete("circles", badKey);
   }
   for (const q of nextQueue) {
     await idbPut("queue", q);
@@ -561,12 +598,18 @@ export async function resetOfflineAccountPin(params: {
   const myCourses = (
     await idbGetAll<StoredEncryptedCourse>("courses")
   ).filter((c) => c.ownerEmail?.toLowerCase() === email);
+  const myCircles = (
+    await idbGetAll<StoredEncryptedCourse>("circles")
+  ).filter((c) => c.ownerEmail?.toLowerCase() === email);
   const myQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
 
   for (const c of myCourses) {
     await idbDelete("courses", c.storageKey);
+  }
+  for (const c of myCircles) {
+    await idbDelete("circles", c.storageKey);
   }
   for (const q of myQueue) {
     await idbDelete("queue", q.localId);
@@ -633,6 +676,24 @@ export async function removeUnreadableOfflineRecords(
     if (!ok) {
       await idbDelete("courses", record.storageKey);
       removedCourses += 1;
+    }
+  }
+
+  const circles = (await idbGetAll<StoredEncryptedCourse>("circles")).filter(
+    (c) => c.ownerEmail?.toLowerCase() === email,
+  );
+  for (const record of circles) {
+    let ok = false;
+    if (isEncryptedEnvelope(record)) {
+      try {
+        await decryptJsonPayload<unknown>(activeKey, record);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      await idbDelete("circles", record.storageKey);
     }
   }
 
@@ -784,6 +845,29 @@ export async function migrateOfflineIdentity(
       });
       if (oldKey !== nextKey) {
         await idbDelete("courses", oldKey);
+      }
+    }
+  }
+
+  const circles = await idbGetAll<{
+    storageKey: string;
+    ownerEmail?: string;
+    [k: string]: unknown;
+  }>("circles");
+  for (const c of circles) {
+    if (c.ownerEmail?.toLowerCase() === oldEmail) {
+      const oldKey = c.storageKey;
+      const suffix = oldKey.startsWith(`${oldEmail}::`)
+        ? oldKey.slice(oldEmail.length + 2)
+        : oldKey;
+      const nextKey = `${newEmail}::${suffix}`;
+      await idbPut("circles", {
+        ...c,
+        ownerEmail: newEmail,
+        storageKey: nextKey,
+      });
+      if (oldKey !== nextKey) {
+        await idbDelete("circles", oldKey);
       }
     }
   }

@@ -6,6 +6,7 @@ import {
   pickPackageVariantForItem,
 } from "./coursePackageSizes.ts";
 import { getOfflineDiscussionSnapshot } from "./discussions.ts";
+import { getOfflineStudyCirclesSnapshot } from "./studyCircles.ts";
 import {
   buildMediaInfoForFile,
   getUploadDir,
@@ -286,6 +287,14 @@ export function buildOfflineCoursePackage(params: {
     viewerIsAdmin: Boolean(params.viewerIsAdmin),
   });
 
+  const studyCircles = getOfflineStudyCirclesSnapshot(db, {
+    universityId: uni.id,
+    courseId: rawCourse.id,
+    viewerEmail,
+    viewerIsAdmin: Boolean(params.viewerIsAdmin),
+    now,
+  });
+
   return {
     format: "youteachyou-course-v1",
     exportedAt: new Date(now).toISOString(),
@@ -312,6 +321,7 @@ export function buildOfflineCoursePackage(params: {
     quizzes,
     certificates,
     discussions,
+    ...(studyCircles.length > 0 ? { studyCircles } : {}),
     omittedFiles,
     items,
   };
