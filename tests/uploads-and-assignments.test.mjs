@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { useMemoryIdbForTest } from "../src/lib/idb.ts";
 import {
+  lockAllOfflineKeys,
+  registerOfflineAccount,
+} from "../src/lib/offlineAuth.ts";
+import {
   enqueueSubmission,
   flushSubmissionQueue,
 } from "../src/lib/offlineQueue.ts";
@@ -346,42 +350,58 @@ test("logo uploads are visible on public listings and private otherwise, and ext
 
 test("queued hand-in refused with 403 (not enrolled) is dropped and reported, while 401 stays queued", async () => {
   useMemoryIdbForTest(true);
+  lockAllOfflineKeys();
   try {
     const learner = "student:stu-777";
-    await enqueueSubmission({
-      ownerEmail: learner,
-      universityId: "uni-1",
-      courseId: "course-1",
-      itemId: "item-1",
-      answerText: "My essay",
+    const { key } = await registerOfflineAccount({
+      email: learner,
+      displayName: "Learner 777",
+      offlinePin: "maple-creek-7777",
     });
+    await enqueueSubmission(
+      {
+        ownerEmail: learner,
+        universityId: "uni-1",
+        courseId: "course-1",
+        itemId: "item-1",
+        answerText: "My essay",
+      },
+      key,
+    );
 
     // 401 (signed out / wrong account) keeps the hand-in queued
-    const unauth = await flushSubmissionQueue(learner, async () => {
-      return new Response(
-        JSON.stringify({ error: "Sign in first." }),
-        { status: 401, headers: { "Content-Type": "application/json" } },
-      );
-    });
+    const unauth = await flushSubmissionQueue(
+      learner,
+      async () =>
+        new Response(JSON.stringify({ error: "Sign in first." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      key,
+    );
     assert.equal(unauth.sent, 0);
     assert.equal(unauth.remaining.length, 1);
     assert.equal(unauth.droppedErrors.length, 0);
 
     // 403 (not enrolled) removes from queue and reports the reason to the learner
-    const refused = await flushSubmissionQueue(learner, async () => {
-      return new Response(
-        JSON.stringify({
-          error: "Enrol in this course before handing in work.",
-          code: "NOT_ENROLLED",
-        }),
-        { status: 403, headers: { "Content-Type": "application/json" } },
-      );
-    });
+    const refused = await flushSubmissionQueue(
+      learner,
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: "Enrol in this course before handing in work.",
+            code: "NOT_ENROLLED",
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        ),
+      key,
+    );
     assert.equal(refused.sent, 0);
     assert.equal(refused.remaining.length, 0);
     assert.equal(refused.droppedErrors.length, 1);
     assert.match(refused.droppedErrors[0], /Enrol in this course/i);
   } finally {
+    lockAllOfflineKeys();
     useMemoryIdbForTest(false);
   }
 });

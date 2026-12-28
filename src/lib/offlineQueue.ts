@@ -1,4 +1,13 @@
 import { idbDelete, idbGetAll, idbPut } from "./idb.ts";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  decryptJsonPayload,
+  type EncryptedEnvelope,
+  encryptJsonPayload,
+  getUnlockedOfflineKey,
+  isEncryptedEnvelope,
+} from "./offlineAuth.ts";
 
 export interface QueuedSubmission {
   localId: string;
@@ -13,48 +22,164 @@ export interface QueuedSubmission {
   queuedAt: string;
 }
 
+interface SerializedQueuedSubmission {
+  localId: string;
+  ownerEmail: string;
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  answerText?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  attachmentDataBase64?: string;
+  attachmentMimeType?: string;
+  queuedAt: string;
+}
+
+export interface EncryptedQueueRecord extends EncryptedEnvelope {
+  localId: string;
+  ownerEmail: string;
+}
+
 export const MAX_OFFLINE_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+
+async function serializeSubmission(
+  record: QueuedSubmission,
+): Promise<SerializedQueuedSubmission> {
+  let attachmentDataBase64: string | undefined;
+  let attachmentMimeType: string | undefined;
+  if (record.attachmentFile) {
+    const ab = await record.attachmentFile.arrayBuffer();
+    attachmentDataBase64 = bytesToBase64(new Uint8Array(ab));
+    attachmentMimeType = record.attachmentFile.type || "application/octet-stream";
+  }
+  return {
+    localId: record.localId,
+    ownerEmail: record.ownerEmail,
+    universityId: record.universityId,
+    courseId: record.courseId,
+    itemId: record.itemId,
+    answerText: record.answerText,
+    attachmentName: record.attachmentName,
+    attachmentUrl: record.attachmentUrl,
+    attachmentDataBase64,
+    attachmentMimeType,
+    queuedAt: record.queuedAt,
+  };
+}
+
+function deserializeSubmission(
+  payload: SerializedQueuedSubmission,
+  ownerEmail: string,
+  localId: string,
+): QueuedSubmission {
+  let attachmentFile: Blob | undefined;
+  if (payload.attachmentDataBase64) {
+    const bytes = base64ToBytes(payload.attachmentDataBase64);
+    attachmentFile = new Blob([bytes], {
+      type: payload.attachmentMimeType || "application/octet-stream",
+    });
+  }
+  return {
+    localId,
+    ownerEmail,
+    universityId: payload.universityId,
+    courseId: payload.courseId,
+    itemId: payload.itemId,
+    answerText: payload.answerText,
+    attachmentName: payload.attachmentName,
+    attachmentUrl: payload.attachmentUrl,
+    attachmentFile,
+    queuedAt: payload.queuedAt,
+  };
+}
+
+async function putEncryptedSubmission(
+  record: QueuedSubmission,
+  key: CryptoKey,
+): Promise<void> {
+  const serialized = await serializeSubmission(record);
+  const envelope = await encryptJsonPayload(key, serialized);
+  const stored: EncryptedQueueRecord = {
+    localId: record.localId,
+    ownerEmail: record.ownerEmail,
+    ...envelope,
+  };
+  await idbPut("queue", stored);
+}
 
 export async function loadSubmissionQueue(
   ownerEmail: string,
+  key?: CryptoKey,
 ): Promise<QueuedSubmission[]> {
   if (!ownerEmail) return [];
   const norm = ownerEmail.toLowerCase();
-  const all = await idbGetAll<QueuedSubmission>("queue");
-  return all
-    .filter((q) => q.ownerEmail?.toLowerCase() === norm)
-    .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+  const activeKey = key ?? getUnlockedOfflineKey(norm);
+  if (!activeKey) return [];
+
+  const all = await idbGetAll<EncryptedQueueRecord>("queue");
+  const mine = all.filter((q) => q.ownerEmail?.toLowerCase() === norm);
+  const decrypted: QueuedSubmission[] = [];
+
+  for (const record of mine) {
+    if (!isEncryptedEnvelope(record)) continue;
+    try {
+      const payload = await decryptJsonPayload<SerializedQueuedSubmission>(
+        activeKey,
+        record,
+      );
+      decrypted.push(deserializeSubmission(payload, norm, record.localId));
+    } catch {
+      // Wrong key or tampered ciphertext — never expose unreadable data
+    }
+  }
+
+  return decrypted.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
 }
 
 export async function enqueueSubmission(
   entry: Omit<QueuedSubmission, "localId" | "queuedAt">,
+  key?: CryptoKey,
 ): Promise<QueuedSubmission[]> {
   const norm = entry.ownerEmail.toLowerCase();
+  const activeKey = key ?? getUnlockedOfflineKey(norm);
+  if (!activeKey) {
+    throw new Error(
+      "Unlock your separate device offline PIN before queueing hand-ins offline.",
+    );
+  }
   const record: QueuedSubmission = {
     ...entry,
     ownerEmail: norm,
     localId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     queuedAt: new Date().toISOString(),
   };
-  await idbPut("queue", record);
-  return loadSubmissionQueue(norm);
+  await putEncryptedSubmission(record, activeKey);
+  return loadSubmissionQueue(norm, activeKey);
 }
 
 export interface FlushResult {
   sent: number;
   remaining: QueuedSubmission[];
   droppedErrors: string[];
+  locked?: boolean;
 }
 
 export async function flushSubmissionQueue(
   currentOwnerEmail: string,
   fetcher: typeof fetch = fetch,
+  key?: CryptoKey,
 ): Promise<FlushResult> {
   if (!currentOwnerEmail) {
     return { sent: 0, remaining: [], droppedErrors: [] };
   }
   const norm = currentOwnerEmail.toLowerCase();
-  const mine = await loadSubmissionQueue(norm);
+  const activeKey = key ?? getUnlockedOfflineKey(norm);
+  if (!activeKey) {
+    return { sent: 0, remaining: [], droppedErrors: [], locked: true };
+  }
+
+  const mine = await loadSubmissionQueue(norm, activeKey);
   if (!mine.length) return { sent: 0, remaining: [], droppedErrors: [] };
 
   let sent = 0;
@@ -97,12 +222,15 @@ export async function flushSubmissionQueue(
         }
         const upData = (await upRes.json()) as { url: string };
         attachmentUrl = upData.url;
-        // Persist uploaded URL immediately so we never re-upload on retry
-        await idbPut("queue", {
-          ...item,
-          attachmentUrl,
-          attachmentFile: undefined,
-        });
+        // Persist uploaded URL (encrypted) immediately so we never re-upload on retry
+        await putEncryptedSubmission(
+          {
+            ...item,
+            attachmentUrl,
+            attachmentFile: undefined,
+          },
+          activeKey,
+        );
       }
 
       const res = await fetcher("/api/assignments", {
@@ -129,7 +257,8 @@ export async function flushSubmissionQueue(
         // 403 (e.g. not enrolled) or permanent 4xx: remove from queue and tell the learner
         const err = (await res.json().catch(() => ({}))) as { error?: string };
         droppedErrors.push(
-          err.error || "A queued hand-in was refused and removed from your queue.",
+          err.error ||
+            "A queued hand-in was refused and removed from your queue.",
         );
         await idbDelete("queue", item.localId);
       }
@@ -139,6 +268,6 @@ export async function flushSubmissionQueue(
     }
   }
 
-  const remaining = await loadSubmissionQueue(norm);
+  const remaining = await loadSubmissionQueue(norm, activeKey);
   return { sent, remaining, droppedErrors };
 }

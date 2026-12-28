@@ -147,6 +147,11 @@ export function StudentManager({
                 placeholder="••••••"
               />
             </label>
+            <small>
+              Encourage a longer PIN or short passphrase (8–10+ characters) for
+              students who study offline on shared devices; offline study uses a
+              separate device PIN.
+            </small>
             <label>
               Email (optional — student can add one later)
               <input

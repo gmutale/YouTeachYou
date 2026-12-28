@@ -1,4 +1,11 @@
 import { idbDelete, idbGetAll, idbPut } from "./idb.ts";
+import {
+  decryptJsonPayload,
+  type EncryptedEnvelope,
+  encryptJsonPayload,
+  getUnlockedOfflineKey,
+  isEncryptedEnvelope,
+} from "./offlineAuth.ts";
 import type { CourseTranslation } from "./types";
 
 export interface OfflineCourseItem {
@@ -31,6 +38,11 @@ export interface OfflineCoursePackage {
   items: OfflineCourseItem[];
 }
 
+export interface EncryptedCourseRecord extends EncryptedEnvelope {
+  storageKey: string;
+  ownerEmail: string;
+}
+
 export function courseStorageKey(
   ownerEmail: string,
   universityId: string,
@@ -55,37 +67,74 @@ export function formatBytes(bytes: number): string {
 
 export async function loadOfflineCourses(
   ownerEmail: string,
+  key?: CryptoKey,
 ): Promise<OfflineCoursePackage[]> {
   if (!ownerEmail) return [];
   const norm = ownerEmail.toLowerCase();
-  const all = await idbGetAll<OfflineCoursePackage>("courses");
-  return all
-    .filter((c) => c.ownerEmail?.toLowerCase() === norm)
-    .sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
+  const activeKey = key ?? getUnlockedOfflineKey(norm);
+  if (!activeKey) return [];
+
+  const all = await idbGetAll<EncryptedCourseRecord>("courses");
+  const mine = all.filter((c) => c.ownerEmail?.toLowerCase() === norm);
+  const decrypted: OfflineCoursePackage[] = [];
+
+  for (const record of mine) {
+    if (!isEncryptedEnvelope(record)) continue;
+    try {
+      const pkg = await decryptJsonPayload<OfflineCoursePackage>(
+        activeKey,
+        record,
+      );
+      decrypted.push({
+        ...pkg,
+        ownerEmail: norm,
+        storageKey: record.storageKey,
+      });
+    } catch {
+      // Wrong key or tampered ciphertext — never expose unreadable data
+    }
+  }
+
+  return decrypted.sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
 }
 
 export async function saveOfflineCourse(
   pkg: OfflineCoursePackage,
   ownerEmail: string,
+  key?: CryptoKey,
 ): Promise<OfflineCoursePackage[]> {
   const norm = ownerEmail.toLowerCase();
-  const entry: OfflineCoursePackage = {
+  const activeKey = key ?? getUnlockedOfflineKey(norm);
+  if (!activeKey) {
+    throw new Error(
+      "Unlock your separate device offline PIN before saving courses offline.",
+    );
+  }
+  const storageKey = courseStorageKey(norm, pkg.universityId, pkg.courseId);
+  const cleanPayload: OfflineCoursePackage = {
     ...pkg,
     ownerEmail: norm,
-    storageKey: courseStorageKey(norm, pkg.universityId, pkg.courseId),
+    storageKey,
   };
-  await idbPut("courses", entry);
-  return loadOfflineCourses(norm);
+  const envelope = await encryptJsonPayload(activeKey, cleanPayload);
+  const stored: EncryptedCourseRecord = {
+    storageKey,
+    ownerEmail: norm,
+    ...envelope,
+  };
+  await idbPut("courses", stored);
+  return loadOfflineCourses(norm, activeKey);
 }
 
 export async function removeOfflineCourse(
   ownerEmail: string,
   universityId: string,
   courseId: string,
+  key?: CryptoKey,
 ): Promise<OfflineCoursePackage[]> {
   const norm = ownerEmail.toLowerCase();
   await idbDelete("courses", courseStorageKey(norm, universityId, courseId));
-  return loadOfflineCourses(norm);
+  return loadOfflineCourses(norm, key);
 }
 
 export async function shareOrDownloadCoursePackage(pkg: OfflineCoursePackage) {

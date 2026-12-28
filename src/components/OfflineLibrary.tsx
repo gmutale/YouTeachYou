@@ -23,7 +23,9 @@ import {
 } from "@/lib/offline";
 import {
   listOfflineAccounts,
+  lockAllOfflineKeys,
   OFFLINE_MIN_PIN_LENGTH,
+  OFFLINE_RECOMMENDED_PIN_LENGTH,
   type OfflineAccountSummary,
   registerOfflineAccount,
   unlockOfflineAccount,
@@ -45,16 +47,18 @@ export function OfflineLibrary() {
   const [unlocking, setUnlocking] = useState(false);
 
   const [unlocked, setUnlocked] = useState<OfflineAccountSummary | null>(null);
+  const [unlockedKey, setUnlockedKey] = useState<CryptoKey | null>(null);
   const [courses, setCourses] = useState<OfflineCoursePackage[]>([]);
   const [langByCourse, setLangByCourse] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Optional online-only check so a user who signed in with Google (no PIN)
-  // can set a device offline PIN to unlock their downloaded courses offline.
+  // Online-only check so a signed-in user can choose a SEPARATE device offline PIN
+  // (never reusing their online sign-in PIN) to encrypt and unlock offline records.
   const [onlineProfile, setOnlineProfile] = useState<OnlineProfile | null>(
     null,
   );
   const [setupPin, setSetupPin] = useState("");
+  const [setupConfirmPin, setSetupConfirmPin] = useState("");
   const [setupError, setSetupError] = useState<string | null>(null);
 
   const refreshAccounts = useCallback(async () => {
@@ -78,20 +82,20 @@ export function OfflineLibrary() {
   }, [refreshAccounts]);
 
   useEffect(() => {
-    if (!unlocked?.email) return;
+    if (!unlocked?.email || !unlockedKey) return;
     let active = true;
-    void loadOfflineCourses(unlocked.email).then((list) => {
+    void loadOfflineCourses(unlocked.email, unlockedKey).then((list) => {
       if (active) setCourses(list);
     });
     return () => {
       active = false;
     };
-  }, [unlocked]);
+  }, [unlocked, unlockedKey]);
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedEmail || !pin.trim()) {
-      setUnlockError("Choose your account and enter your PIN.");
+      setUnlockError("Choose your account and enter your device offline PIN.");
       return;
     }
     setUnlocking(true);
@@ -105,6 +109,7 @@ export function OfflineLibrary() {
         return;
       }
       setUnlocked(result.account);
+      setUnlockedKey(result.key);
       setPin("");
       setNotice(null);
     } finally {
@@ -116,18 +121,25 @@ export function OfflineLibrary() {
     e.preventDefault();
     if (!onlineProfile?.signedIn || !onlineProfile.email) return;
     setSetupError(null);
+    if (setupPin.trim() !== setupConfirmPin.trim()) {
+      setSetupError("The two offline PIN entries do not match.");
+      return;
+    }
     try {
-      const saved = await registerOfflineAccount({
+      const { account, key } = await registerOfflineAccount({
         email: onlineProfile.email,
         displayName: onlineProfile.displayName || onlineProfile.email,
         studentId: onlineProfile.studentId,
-        pin: setupPin,
+        offlinePin: setupPin,
       });
       setSetupPin("");
+      setSetupConfirmPin("");
       await refreshAccounts();
-      setSelectedEmail(saved.email);
+      setSelectedEmail(account.email);
+      setUnlocked(account);
+      setUnlockedKey(key);
       setNotice(
-        `Offline PIN saved on this device for ${saved.displayName}. Pick your account and enter your PIN to unlock.`,
+        `Device offline PIN saved for ${account.displayName}. Your offline courses and hand-ins on this device are encrypted with this separate PIN.`,
       );
     } catch (err) {
       setSetupError(
@@ -137,7 +149,9 @@ export function OfflineLibrary() {
   }
 
   function handleSwitchUser() {
+    lockAllOfflineKeys();
     setUnlocked(null);
+    setUnlockedKey(null);
     setCourses([]);
     setPin("");
     setUnlockError(null);
@@ -147,7 +161,7 @@ export function OfflineLibrary() {
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !unlocked?.email) return;
+    if (!file || !unlocked?.email || !unlockedKey) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as OfflineCoursePackage;
@@ -155,9 +169,9 @@ export function OfflineLibrary() {
         setNotice("Not a valid You Teach You course package.");
         return;
       }
-      const next = await saveOfflineCourse(parsed, unlocked.email);
+      const next = await saveOfflineCourse(parsed, unlocked.email, unlockedKey);
       setCourses(next);
-      setNotice(`Imported “${parsed.title}” for offline study.`);
+      setNotice(`Imported and encrypted “${parsed.title}” for offline study.`);
     } catch {
       setNotice("Could not read that course package file.");
     } finally {
@@ -167,11 +181,9 @@ export function OfflineLibrary() {
 
   const needsOnlinePinSetup =
     Boolean(onlineProfile?.signedIn && onlineProfile.email) &&
-    !accounts.some(
-      (a) => a.email === onlineProfile?.email?.toLowerCase(),
-    );
+    !accounts.some((a) => a.email === onlineProfile?.email?.toLowerCase());
 
-  if (!unlocked) {
+  if (!unlocked || !unlockedKey) {
     return (
       <div className="space-y-6 max-w-xl">
         <section className="panel space-y-4">
@@ -182,7 +194,8 @@ export function OfflineLibrary() {
           <h1>Unlock your offline courses</h1>
           <p className="text-sm opacity-85">
             On shared devices, each person&apos;s downloaded courses and queued
-            hand-ins stay private until unlocked with their own PIN.
+            hand-ins are encrypted in browser storage with their own separate
+            device offline PIN.
           </p>
 
           {notice && (
@@ -229,14 +242,14 @@ export function OfflineLibrary() {
               </div>
 
               <label>
-                Enter your PIN
+                Enter your device offline PIN
                 <input
                   type="password"
                   required
-                  autoComplete="current-password"
+                  autoComplete="off"
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
-                  placeholder="Your PIN or password"
+                  placeholder="Your separate device offline PIN"
                 />
               </label>
 
@@ -252,19 +265,21 @@ export function OfflineLibrary() {
                 className="btn compact"
               >
                 <Lock className="h-3.5 w-3.5" />
-                {unlocking ? "Checking PIN..." : "Unlock offline library"}
+                {unlocking ? "Unlocking..." : "Unlock offline library"}
               </button>
             </form>
           ) : (
             <div className="space-y-3">
               <p className="text-sm opacity-85">
-                No accounts have been unlocked for offline study on this device
-                yet. Sign in while online with your Student ID and PIN to save
-                courses for offline use.
+                No accounts have set up offline storage on this device yet. Sign
+                in while online, then choose a separate offline PIN for this
+                device to encrypt and save courses for offline study.
               </p>
-              <Link className="btn compact" href="/signin?next=/offline">
-                Sign in
-              </Link>
+              {!needsOnlinePinSetup && (
+                <Link className="btn compact" href="/signin?next=/offline">
+                  Sign in
+                </Link>
+              )}
             </div>
           )}
 
@@ -274,39 +289,64 @@ export function OfflineLibrary() {
               <Link className="underline" href="/signin?next=/offline">
                 Sign in online
               </Link>{" "}
-              to add your account to this device.
+              and set a separate offline PIN for this device.
             </div>
           )}
         </section>
 
         {needsOnlinePinSetup && onlineProfile && (
           <section className="panel space-y-3">
-            <div className="kicker">Set an offline PIN for this device</div>
+            <div className="kicker">Set a separate offline PIN for this device</div>
             <p className="text-xs opacity-85">
               Signed in online as <strong>{onlineProfile.displayName}</strong>.
-              Set a PIN (at least {OFFLINE_MIN_PIN_LENGTH} characters) to unlock
-              your saved courses on this device when offline. Only a salted hash
-              is stored on the device.
+              Choose a <strong>separate offline PIN or passphrase</strong> just
+              for this device — <strong>do not reuse your online sign-in PIN</strong>.
+              Use at least {OFFLINE_MIN_PIN_LENGTH} characters (
+              {OFFLINE_RECOMMENDED_PIN_LENGTH}+ characters or a short passphrase
+              is recommended on shared devices). Your offline courses and queued
+              hand-ins are encrypted with a key derived from this PIN.
             </p>
             <form onSubmit={handleSetupDevicePin} className="fields">
               <label>
-                Device offline PIN
+                New device offline PIN or passphrase (min {OFFLINE_MIN_PIN_LENGTH}{" "}
+                chars, {OFFLINE_RECOMMENDED_PIN_LENGTH}+ recommended)
                 <input
                   type="password"
                   required
+                  autoComplete="new-password"
                   minLength={OFFLINE_MIN_PIN_LENGTH}
                   value={setupPin}
                   onChange={(e) => setSetupPin(e.target.value)}
-                  placeholder="Choose a PIN"
+                  placeholder="Different from your online sign-in PIN"
                 />
               </label>
+              <label>
+                Confirm device offline PIN
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  minLength={OFFLINE_MIN_PIN_LENGTH}
+                  value={setupConfirmPin}
+                  onChange={(e) => setSetupConfirmPin(e.target.value)}
+                  placeholder="Re-enter your device offline PIN"
+                />
+              </label>
+              {setupPin.length >= OFFLINE_MIN_PIN_LENGTH &&
+                setupPin.length < OFFLINE_RECOMMENDED_PIN_LENGTH && (
+                  <small>
+                    Tip: using {OFFLINE_RECOMMENDED_PIN_LENGTH}+ characters or a
+                    short passphrase makes your encrypted offline files much
+                    stronger on a shared device.
+                  </small>
+                )}
               {setupError && (
                 <div className="text-xs text-[#8A1F11]" role="alert">
                   {setupError}
                 </div>
               )}
-              <button type="submit" className="btn compact pale">
-                Save device offline PIN
+              <button type="submit" className="btn compact">
+                Save separate device offline PIN
               </button>
             </form>
           </section>
@@ -377,7 +417,8 @@ export function OfflineLibrary() {
           <h2>No offline courses saved yet</h2>
           <p className="text-sm opacity-85">
             Open any enrolled course and tap <strong>Download course</strong> to
-            save its syllabus, notes, translations, and files for offline use.
+            save its syllabus, notes, translations, and files encrypted for
+            offline use.
           </p>
         </section>
       ) : (
@@ -446,6 +487,7 @@ export function OfflineLibrary() {
                             unlocked.email,
                             pkg.universityId,
                             pkg.courseId,
+                            unlockedKey,
                           ),
                         )
                       }
@@ -492,6 +534,7 @@ export function OfflineLibrary() {
                         {item.type === "project" && (
                           <AssignmentPanel
                             ownerEmail={unlocked.email}
+                            offlineKey={unlockedKey}
                             universityId={pkg.universityId}
                             courseId={pkg.courseId}
                             itemId={item.id}

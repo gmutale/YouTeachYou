@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { Menu, X, LogOut } from "lucide-react";
 import { useState } from "react";
+import { lockAllOfflineKeys } from "@/lib/offlineAuth";
 import type { SessionUser } from "@/lib/session";
 
 const destinations = [
@@ -74,7 +75,10 @@ export function AppShell({
                 <button
                   type="button"
                   className="text-link text-xs"
-                  onClick={() => signOut({ redirectTo: "/signin" })}
+                  onClick={() => {
+                    lockAllOfflineKeys();
+                    void signOut({ redirectTo: "/signin" });
+                  }}
                   title="Fast sign out & switch user"
                 >
                   Switch user
@@ -82,7 +86,10 @@ export function AppShell({
                 <button
                   aria-label="Sign out"
                   title="Sign out"
-                  onClick={() => signOut({ redirectTo: "/" })}
+                  onClick={() => {
+                    lockAllOfflineKeys();
+                    void signOut({ redirectTo: "/" });
+                  }}
                 >
                   <LogOut size={18} />
                 </button>

@@ -23,6 +23,14 @@ import {
   saveOfflineCourse,
   shareOrDownloadCoursePackage,
 } from "@/lib/offline";
+import {
+  getUnlockedOfflineKey,
+  hasOfflineAccount,
+  OFFLINE_MIN_PIN_LENGTH,
+  OFFLINE_RECOMMENDED_PIN_LENGTH,
+  registerOfflineAccount,
+  unlockOfflineAccount,
+} from "@/lib/offlineAuth";
 import type { CuratedItem } from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
@@ -283,6 +291,12 @@ export function CourseCard({
   const [downloading, setDownloading] = useState(false);
   const [downloadedPkg, setDownloadedPkg] =
     useState<OfflineCoursePackage | null>(null);
+  const [pinPromptMode, setPinPromptMode] = useState<"setup" | "unlock" | null>(
+    null,
+  );
+  const [offlinePin, setOfflinePin] = useState("");
+  const [offlinePinConfirm, setOfflinePinConfirm] = useState("");
+  const [offlinePinError, setOfflinePinError] = useState<string | null>(null);
   const availableLanguages = Object.keys(c.translations ?? {});
   const [selectedLang, setSelectedLang] = useState<string>(
     preferredLanguage && availableLanguages.includes(preferredLanguage)
@@ -295,11 +309,7 @@ export function CourseCard({
   const displayTitle = activeTranslation?.title || c.title;
   const displayDescription = activeTranslation?.description || c.description;
 
-  async function handleDownloadCourse() {
-    if (!ownerEmail) {
-      onNotice?.("Sign in to download courses for offline study.");
-      return;
-    }
+  async function downloadAndEncrypt(key: CryptoKey) {
     setDownloading(true);
     try {
       const res = await fetch(
@@ -310,17 +320,81 @@ export function CourseCard({
         return;
       }
       const pkg = (await res.json()) as OfflineCoursePackage;
-      await saveOfflineCourse(pkg, ownerEmail);
+      await saveOfflineCourse(pkg, ownerEmail, key);
       setDownloadedPkg(pkg);
+      setPinPromptMode(null);
+      setOfflinePin("");
+      setOfflinePinConfirm("");
+      setOfflinePinError(null);
       const omittedMsg = pkg.omittedFiles?.length
         ? ` Note: ${pkg.omittedFiles.length} large file(s) were left out (${pkg.omittedFiles.map((f) => f.fileName).join(", ")}).`
         : "";
       onNotice?.(
-        `Saved “${pkg.title}” for offline study. Open it anytime at /offline.${omittedMsg}`,
+        `Saved and encrypted “${pkg.title}” for offline study. Open it anytime at /offline.${omittedMsg}`,
       );
     } finally {
       setDownloading(false);
     }
+  }
+
+  async function handleDownloadCourse() {
+    if (!ownerEmail) {
+      onNotice?.("Sign in to download courses for offline study.");
+      return;
+    }
+    const cachedKey = getUnlockedOfflineKey(ownerEmail);
+    if (cachedKey) {
+      await downloadAndEncrypt(cachedKey);
+      return;
+    }
+    const exists = await hasOfflineAccount(ownerEmail);
+    setOfflinePinError(null);
+    setOfflinePin("");
+    setOfflinePinConfirm("");
+    setPinPromptMode(exists ? "unlock" : "setup");
+  }
+
+  async function handleOfflinePinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ownerEmail || !pinPromptMode) return;
+    setOfflinePinError(null);
+    if (pinPromptMode === "setup") {
+      if (offlinePin.trim() !== offlinePinConfirm.trim()) {
+        setOfflinePinError("The two offline PIN entries do not match.");
+        return;
+      }
+      try {
+        const profileRes = await fetch("/api/account/offline-profile", {
+          cache: "no-store",
+        });
+        const profile = profileRes.ok
+          ? ((await profileRes.json()) as {
+              displayName?: string;
+              studentId?: string;
+            })
+          : {};
+        const { key } = await registerOfflineAccount({
+          email: ownerEmail,
+          displayName: profile.displayName || ownerEmail,
+          studentId: profile.studentId,
+          offlinePin,
+        });
+        await downloadAndEncrypt(key);
+      } catch (err) {
+        setOfflinePinError(
+          err instanceof Error ? err.message : "Could not save offline PIN.",
+        );
+      }
+      return;
+    }
+
+    const res = await unlockOfflineAccount(ownerEmail, offlinePin);
+    if (!res.ok) {
+      setOfflinePinError(res.error);
+      setOfflinePin("");
+      return;
+    }
+    await downloadAndEncrypt(res.key);
   }
 
   async function handleCopyCourse() {
@@ -458,6 +532,72 @@ export function CourseCard({
               </>
             )}
           </div>
+        )}
+        {c.study && pinPromptMode && (
+          <form
+            onSubmit={handleOfflinePinSubmit}
+            className="panel fields text-xs my-2"
+          >
+            <div className="kicker">
+              {pinPromptMode === "setup"
+                ? "Set a separate offline PIN for this device"
+                : "Enter your device offline PIN"}
+            </div>
+            <p>
+              {pinPromptMode === "setup"
+                ? `Choose a separate offline PIN or passphrase (at least ${OFFLINE_MIN_PIN_LENGTH} characters; ${OFFLINE_RECOMMENDED_PIN_LENGTH}+ recommended) to encrypt this course on this device. Do not reuse your online sign-in PIN.`
+                : "Enter your separate device offline PIN to encrypt and save this course to your offline library."}
+            </p>
+            <label>
+              Device offline PIN
+              <input
+                type="password"
+                required
+                autoComplete="new-password"
+                minLength={
+                  pinPromptMode === "setup" ? OFFLINE_MIN_PIN_LENGTH : 1
+                }
+                value={offlinePin}
+                onChange={(e) => setOfflinePin(e.target.value)}
+                placeholder={
+                  pinPromptMode === "setup"
+                    ? "Different from your online sign-in PIN"
+                    : "Your device offline PIN"
+                }
+              />
+            </label>
+            {pinPromptMode === "setup" && (
+              <label>
+                Confirm device offline PIN
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  minLength={OFFLINE_MIN_PIN_LENGTH}
+                  value={offlinePinConfirm}
+                  onChange={(e) => setOfflinePinConfirm(e.target.value)}
+                  placeholder="Re-enter your device offline PIN"
+                />
+              </label>
+            )}
+            {offlinePinError && (
+              <div className="text-xs text-[#8A1F11]" role="alert">
+                {offlinePinError}
+              </div>
+            )}
+            <div className="row flow">
+              <button type="submit" disabled={downloading} className="btn compact">
+                {downloading ? "Encrypting..." : "Encrypt & download"}
+              </button>
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => setPinPromptMode(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
         )}
         {uni.editor && uni.visibility === "private" && (
           <p>When enrolment opens · {audience}</p>

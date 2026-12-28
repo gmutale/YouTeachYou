@@ -16,10 +16,12 @@ import {
   MAX_OFFLINE_ATTACHMENT_BYTES,
   type QueuedSubmission,
 } from "@/lib/offlineQueue";
+import { getUnlockedOfflineKey } from "@/lib/offlineAuth";
 import type { AssignmentSubmission } from "@/lib/types";
 
 interface AssignmentPanelProps {
   ownerEmail: string;
+  offlineKey?: CryptoKey | null;
   universityId: string;
   courseId: string;
   itemId: string;
@@ -29,6 +31,7 @@ interface AssignmentPanelProps {
 
 export function AssignmentPanel({
   ownerEmail,
+  offlineKey = null,
   universityId,
   courseId,
   itemId,
@@ -45,12 +48,15 @@ export function AssignmentPanel({
   const [commentById, setCommentById] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
-    const q = (await loadSubmissionQueue(ownerEmail)).filter(
-      (item) =>
-        item.universityId === universityId &&
-        item.courseId === courseId &&
-        item.itemId === itemId,
-    );
+    const activeKey = offlineKey ?? getUnlockedOfflineKey(ownerEmail);
+    const q = activeKey
+      ? (await loadSubmissionQueue(ownerEmail, activeKey)).filter(
+          (item) =>
+            item.universityId === universityId &&
+            item.courseId === courseId &&
+            item.itemId === itemId,
+        )
+      : [];
     setQueued(q);
     try {
       const res = await fetch(
@@ -65,13 +71,15 @@ export function AssignmentPanel({
     } catch {
       // Offline — keep queued items visible
     }
-  }, [ownerEmail, universityId, courseId, itemId]);
+  }, [ownerEmail, offlineKey, universityId, courseId, itemId]);
 
   useEffect(() => {
     void Promise.resolve().then(() => refresh());
     const onOnline = async () => {
       if (!ownerEmail) return;
-      const result = await flushSubmissionQueue(ownerEmail);
+      const activeKey = offlineKey ?? getUnlockedOfflineKey(ownerEmail);
+      if (!activeKey) return;
+      const result = await flushSubmissionQueue(ownerEmail, fetch, activeKey);
       if (result.sent > 0) {
         onNotice?.(
           `Uploaded ${result.sent} queued assignment hand-in${result.sent === 1 ? "" : "s"}.`,
@@ -86,7 +94,7 @@ export function AssignmentPanel({
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
-  }, [ownerEmail, refresh, onNotice]);
+  }, [ownerEmail, offlineKey, refresh, onNotice]);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const chosen = e.target.files?.[0] ?? null;
@@ -113,6 +121,41 @@ export function AssignmentPanel({
 
     let attachmentName: string | undefined;
     let attachmentUrl: string | undefined;
+
+    async function saveToEncryptedQueue(
+      textVal: string | undefined,
+      attName: string | undefined,
+      attUrl: string | undefined,
+      attFile: File | null,
+      successMsg: string,
+    ) {
+      const activeKey = offlineKey ?? getUnlockedOfflineKey(ownerEmail);
+      if (!activeKey) {
+        const msg =
+          "Unlock your separate device offline PIN in /offline (or when downloading a course) before saving hand-ins offline so they can be encrypted on this device.";
+        setSyncError(msg);
+        onNotice?.(msg);
+        return;
+      }
+      await enqueueSubmission(
+        {
+          ownerEmail,
+          universityId,
+          courseId,
+          itemId,
+          answerText: textVal,
+          attachmentName: attName,
+          attachmentUrl: attUrl,
+          attachmentFile: !attUrl && attFile ? attFile : undefined,
+        },
+        activeKey,
+      );
+      setAnswerText("");
+      setFile(null);
+      setSyncError(null);
+      await refresh();
+      onNotice?.(successMsg);
+    }
 
     try {
       if (file) {
@@ -141,27 +184,18 @@ export function AssignmentPanel({
               return;
             }
           } catch {
-            // Fall through to offline Blob queue
+            // Fall through to offline encrypted queue
           }
         }
       }
 
       if (!navigator.onLine) {
-        await enqueueSubmission({
-          ownerEmail,
-          universityId,
-          courseId,
-          itemId,
-          answerText: answerText.trim() || undefined,
+        await saveToEncryptedQueue(
+          answerText.trim() || undefined,
           attachmentName,
           attachmentUrl,
-          attachmentFile: !attachmentUrl && file ? file : undefined,
-        });
-        setAnswerText("");
-        setFile(null);
-        await refresh();
-        onNotice?.(
-          "Saved offline — your hand-in will upload automatically when back online.",
+          file,
+          "Saved and encrypted offline — your hand-in will upload automatically when back online.",
         );
         return;
       }
@@ -180,21 +214,12 @@ export function AssignmentPanel({
       });
       if (!res.ok) {
         if (res.status === 401 || res.status >= 500) {
-          await enqueueSubmission({
-            ownerEmail,
-            universityId,
-            courseId,
-            itemId,
-            answerText: answerText.trim() || undefined,
+          await saveToEncryptedQueue(
+            answerText.trim() || undefined,
             attachmentName,
             attachmentUrl,
-            attachmentFile: !attachmentUrl && file ? file : undefined,
-          });
-          setAnswerText("");
-          setFile(null);
-          await refresh();
-          onNotice?.(
-            "Saved to your offline queue — it will upload when you are signed in and online.",
+            file,
+            "Saved and encrypted in your offline queue — it will upload when you are signed in and online.",
           );
           return;
         }
@@ -210,21 +235,12 @@ export function AssignmentPanel({
       await refresh();
       onNotice?.("Assignment handed in.");
     } catch {
-      await enqueueSubmission({
-        ownerEmail,
-        universityId,
-        courseId,
-        itemId,
-        answerText: answerText.trim() || undefined,
+      await saveToEncryptedQueue(
+        answerText.trim() || undefined,
         attachmentName,
         attachmentUrl,
-        attachmentFile: !attachmentUrl && file ? file : undefined,
-      });
-      setAnswerText("");
-      setFile(null);
-      await refresh();
-      onNotice?.(
-        "Queued offline — will upload automatically when connection returns.",
+        file,
+        "Queued and encrypted offline — will upload automatically when connection returns.",
       );
     } finally {
       setBusy(false);
@@ -306,7 +322,20 @@ export function AssignmentPanel({
                 type="button"
                 className="text-link"
                 onClick={async () => {
-                  const res = await flushSubmissionQueue(ownerEmail);
+                  const activeKey =
+                    offlineKey ?? getUnlockedOfflineKey(ownerEmail);
+                  const res = await flushSubmissionQueue(
+                    ownerEmail,
+                    fetch,
+                    activeKey ?? undefined,
+                  );
+                  if (res.locked) {
+                    const msg =
+                      "Unlock your separate device offline PIN in /offline to sync queued hand-ins.";
+                    setSyncError(msg);
+                    onNotice?.(msg);
+                    return;
+                  }
                   if (res.droppedErrors.length) {
                     const msg = res.droppedErrors.join(" ");
                     setSyncError(msg);
