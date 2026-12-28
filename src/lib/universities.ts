@@ -292,6 +292,7 @@ export function universityView(
     canClone: canCloneUniversity(uni, email, ownerApproved, now),
     clonedFrom: uni.clonedFrom,
     minPinLength: uni.minPinLength ?? 6,
+    studyCircleMaxMembers: uni.studyCircleMaxMembers ?? 8,
     defaultLowDataMode: Boolean(uni.defaultLowDataMode),
     logoUrl: uni.logoUrl,
     brandPrimary: uni.brandPrimary,
@@ -636,6 +637,18 @@ export function changeUniversity(
           throw new CourseError("Minimum PIN length must be between 4 and 32.");
         }
         uni.minPinLength = n;
+      }
+      if (
+        body.studyCircleMaxMembers !== undefined &&
+        body.studyCircleMaxMembers !== ""
+      ) {
+        const n = Number(body.studyCircleMaxMembers);
+        if (!Number.isInteger(n) || n < 2 || n > 100) {
+          throw new CourseError(
+            "Study circle size cap must be a whole number between 2 and 100.",
+          );
+        }
+        uni.studyCircleMaxMembers = n;
       }
       if (body.defaultLowDataMode !== undefined) {
         const v = body.defaultLowDataMode;

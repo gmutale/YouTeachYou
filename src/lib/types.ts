@@ -281,6 +281,105 @@ export interface OfflineDiscussionPost {
   createdAt: string;
 }
 
+export type StudyCircleJoinPolicy = "open" | "invite-only";
+export type StudyCircleMeetupMode = "in-person" | "online";
+export type StudyCirclePostKind = "message" | "nudge";
+
+export interface StudyCircleMember {
+  email: string;
+  displayName: string;
+  joinedAt: string;
+  shareProgress: boolean;
+}
+
+export interface StudyCircleMeetup {
+  startsAt: string;
+  mode: StudyCircleMeetupMode;
+  note?: string;
+  updatedBy: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface StudyCircle {
+  id: string;
+  universityId: string;
+  courseId: string;
+  name: string;
+  description?: string;
+  joinPolicy: StudyCircleJoinPolicy;
+  inviteCode?: string;
+  invitedMembers?: string[];
+  createdBy: string;
+  createdAt: string;
+  progressSharingEnabled: boolean;
+  members: StudyCircleMember[];
+  removedMembers?: Record<
+    string,
+    { removedAt: string; removedBy: string; reason?: string }
+  >;
+  nextMeetup?: StudyCircleMeetup;
+}
+
+export interface StudyCirclePost {
+  id: string;
+  circleId: string;
+  universityId: string;
+  courseId: string;
+  kind: StudyCirclePostKind;
+  authorEmail: string;
+  authorDisplayName: string;
+  isTeacherPost?: boolean;
+  body: string;
+  status: "visible" | "held" | "hidden" | "removed";
+  heldReason?: string;
+  reports: DiscussionReport[];
+  moderatedBy?: string;
+  moderatedAt?: string;
+  createdAt: string;
+}
+
+export interface OfflineStudyCircleMember {
+  displayName: string;
+  joinedAt: string;
+  progress?: {
+    completedCount: number;
+    totalCount: number;
+  };
+}
+
+export interface OfflineStudyCirclePost {
+  id: string;
+  kind: StudyCirclePostKind;
+  authorDisplayName: string;
+  isTeacherPost?: boolean;
+  body: string;
+  createdAt: string;
+}
+
+export interface OfflineStudyCircle {
+  circleId: string;
+  universityId: string;
+  universityName: string;
+  courseId: string;
+  courseTitle: string;
+  language?: string;
+  name: string;
+  description?: string;
+  joinPolicy: StudyCircleJoinPolicy;
+  maxMembers: number;
+  savedAt: string;
+  members: OfflineStudyCircleMember[];
+  nextMeetup?: {
+    startsAt: string;
+    mode: StudyCircleMeetupMode;
+    note?: string;
+    updatedByName: string;
+    updatedAt: string;
+  };
+  posts: OfflineStudyCirclePost[];
+}
+
 export interface CourseModule {
   id: string;
   title: string;
@@ -314,6 +413,7 @@ export interface University {
   allowedCloners?: string[];
   clonedFrom?: { id: string; name: string; ownerName: string };
   minPinLength?: number;
+  studyCircleMaxMembers?: number; // Default 8, configurable per university (2–100)
   defaultStudentsAreChildren?: boolean; // Defaults to true for university-made student accounts
   defaultLowDataMode?: boolean;
   logoUrl?: string;
@@ -461,6 +561,8 @@ export interface Database {
   quizAttempts: QuizAttempt[];
   certificates: Certificate[];
   discussionPosts: DiscussionPost[];
+  studyCircles: StudyCircle[];
+  studyCirclePosts: StudyCirclePost[];
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
 }

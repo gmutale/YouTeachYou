@@ -42,6 +42,26 @@ export function hasMutualProgressConsent(
   return Boolean(sharing?.teacherRequested && sharing?.learnerApproved);
 }
 
+export function getChildAccountUniversityId(
+  db: Database,
+  learnerIdent: string,
+): string | null {
+  const norm = learnerIdent.trim().toLowerCase();
+  if (!norm) return null;
+  const student = Object.values(db.students ?? {}).find(
+    (s) => studentIdentifier(s) === norm,
+  );
+  if (!student) return null;
+  if (typeof student.isChildAccount === "boolean") {
+    return student.isChildAccount ? student.universityId : null;
+  }
+  const uni = db.universities.find((u) => u.id === student.universityId);
+  if (uni && uni.defaultStudentsAreChildren === false) {
+    return null;
+  }
+  return student.universityId;
+}
+
 /**
  * University-made student accounts default to children's accounts unless the
  * university explicitly marks them otherwise (per student or university-wide).
@@ -379,6 +399,45 @@ function migrateIdentityRecords(
   for (const post of db.discussionPosts ?? []) {
     if (post.authorEmail === oldIdent) {
       post.authorEmail = newIdent;
+    }
+    for (const rep of post.reports ?? []) {
+      if (rep.reporterEmail === oldIdent) {
+        rep.reporterEmail = newIdent;
+      }
+    }
+  }
+
+  for (const circle of db.studyCircles ?? []) {
+    if (circle.createdBy === oldIdent) {
+      circle.createdBy = newIdent;
+    }
+    if (circle.invitedMembers) {
+      circle.invitedMembers = [
+        ...new Set(
+          circle.invitedMembers.map((m) => (m === oldIdent ? newIdent : m)),
+        ),
+      ];
+    }
+    for (const member of circle.members ?? []) {
+      if (member.email === oldIdent) {
+        member.email = newIdent;
+      }
+    }
+    if (circle.removedMembers?.[oldIdent]) {
+      circle.removedMembers[newIdent] = circle.removedMembers[oldIdent];
+      delete circle.removedMembers[oldIdent];
+    }
+    if (circle.nextMeetup?.updatedBy === oldIdent) {
+      circle.nextMeetup.updatedBy = newIdent;
+    }
+  }
+
+  for (const post of db.studyCirclePosts ?? []) {
+    if (post.authorEmail === oldIdent) {
+      post.authorEmail = newIdent;
+    }
+    if (post.moderatedBy === oldIdent) {
+      post.moderatedBy = newIdent;
     }
     for (const rep of post.reports ?? []) {
       if (rep.reporterEmail === oldIdent) {
