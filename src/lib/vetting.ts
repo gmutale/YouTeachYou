@@ -212,6 +212,7 @@ export function viewGoal(
       ...goal,
       description: "",
       milestones: [],
+      pathCourses: [],
       locked: true,
       scheduleState: "upcoming",
     };

@@ -489,6 +489,19 @@ export interface GoalMilestone {
   completed: boolean;
 }
 
+export interface LearningPathCourseStep {
+  id: string;
+  universityId: string;
+  courseId: string;
+  prerequisiteStepIds?: string[];
+  note?: string;
+}
+
+export interface GoalTranslation {
+  title?: string;
+  description?: string;
+}
+
 export interface Goal {
   id: string;
   ownerEmail: string;
@@ -502,7 +515,41 @@ export interface Goal {
   endsAt?: string;
   allowPreview?: boolean;
   milestones: GoalMilestone[];
+  pathCourses?: LearningPathCourseStep[];
+  suggestedByUniversityId?: string;
+  translations?: Record<string, GoalTranslation>;
+  copiedFromGoalId?: string;
+  copiedFromUniversityName?: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface OfflineLearningPathStep {
+  id: string;
+  universityId: string;
+  universityName: string;
+  courseId: string;
+  courseTitle: string;
+  courseDepartment: string;
+  courseLanguage?: string;
+  courseTranslations?: Record<string, GoalTranslation>;
+  prerequisiteStepIds?: string[];
+  note?: string;
+  completedCount: number;
+  totalCount: number;
+  isCompleted: boolean;
+}
+
+export interface OfflineLearningPath {
+  goalId: string;
+  title: string;
+  description: string;
+  discipline: string;
+  scaffoldingLevel: number;
+  copiedFromUniversityName?: string;
+  translations?: Record<string, GoalTranslation>;
+  steps: OfflineLearningPathStep[];
+  savedAt: string;
 }
 
 export interface UserPreferences {

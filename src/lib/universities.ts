@@ -116,7 +116,7 @@ function access(
   };
 }
 
-function completedIds(uni: University, email: string) {
+export function learnerCompletedItemIds(uni: University, email: string) {
   // Older files only had one set of ticks, recorded on the syllabus itself.
   return (
     uni.progress?.[email] ??
@@ -126,6 +126,10 @@ function completedIds(uni: University, email: string) {
         )
       : [])
   );
+}
+
+function completedIds(uni: University, email: string) {
+  return learnerCompletedItemIds(uni, email);
 }
 
 function sanitizeTranslationsForItems(
