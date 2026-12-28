@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { enqueueMediaProcessing } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import {
+  getMediaCategory,
   isAllowedUploadType,
   isVideoMime,
   maxUploadBytesForMime,
@@ -106,6 +108,10 @@ export async function POST(req: Request) {
   const bytes = Buffer.from(await file.arrayBuffer());
   fs.writeFileSync(path.join(UPLOAD_DIR, storedName), bytes);
 
+  const mediaCategory = getMediaCategory(mimeType);
+  const shouldProcessVariants =
+    check.scope === "course" && mediaCategory !== "document";
+
   db.uploads ??= {};
   db.uploads[storedName] = {
     filename: storedName,
@@ -116,8 +122,18 @@ export async function POST(req: Request) {
     mimeType,
     size: file.size,
     createdAt: new Date().toISOString(),
+    variant: "original",
+    processingStatus: shouldProcessVariants ? "pending" : "none",
   };
   writeDb(db);
+
+  if (shouldProcessVariants) {
+    try {
+      after(() => enqueueMediaProcessing(storedName));
+    } catch {
+      void enqueueMediaProcessing(storedName);
+    }
+  }
 
   return NextResponse.json(
     {
@@ -125,6 +141,7 @@ export async function POST(req: Request) {
       fileName: file.name,
       fileSize: file.size,
       mimeType,
+      processingStatus: shouldProcessVariants ? "pending" : "none",
     },
     { status: 201 },
   );

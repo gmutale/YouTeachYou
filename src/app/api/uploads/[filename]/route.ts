@@ -46,7 +46,7 @@ export async function GET(
   const db = readDb();
   const record = db.uploads?.[safe];
 
-  if (!canAccessUpload(db, record, user.email, user.isAdmin)) {
+  if (!record || !canAccessUpload(db, record, user.email, user.isAdmin)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
