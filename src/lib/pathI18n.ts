@@ -66,6 +66,7 @@ export interface PathStrings {
   teacherProgressShared: string;
   otherUniversityPrivate: string;
   progressSummary: string;
+  teachBacksShared: string;
   cancel: string;
 }
 
@@ -139,6 +140,7 @@ const EN: PathStrings = {
   teacherProgressShared: "Learner's learning paths (mutual consent)",
   otherUniversityPrivate: "Progress private (another university)",
   progressSummary: "{done} of {total} done",
+  teachBacksShared: "Teach-backs: {titles}",
   cancel: "Cancel",
 };
 

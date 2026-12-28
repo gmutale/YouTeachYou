@@ -3,6 +3,7 @@ import {
   normalizeLanguageTag,
 } from "./readAloud.ts";
 import type {
+  CreditedTeachBackRef,
   GoalTranslation,
   LearningPathCourseStep,
   OfflineLearningPath,
@@ -32,6 +33,7 @@ export interface ResolvedPathStep {
   isPrimaryNext: boolean;
   available: boolean;
   href: string;
+  creditedTeachBacks?: CreditedTeachBackRef[];
 }
 
 export interface LearningPathView {
@@ -550,6 +552,9 @@ export function learningPathViewToOfflineSnapshot(
         completedCount: s.completedCount,
         totalCount: s.totalCount,
         isCompleted: s.isCompleted,
+        ...(s.creditedTeachBacks && s.creditedTeachBacks.length > 0
+          ? { creditedTeachBacks: s.creditedTeachBacks }
+          : {}),
       }),
     ),
     savedAt,
@@ -583,6 +588,9 @@ export function offlineSnapshotToPathView(
     isCompleted: step.isCompleted,
     available: true,
     href: `/university?id=${step.universityId}&course=${step.courseId}#${step.courseId}`,
+    ...(step.creditedTeachBacks && step.creditedTeachBacks.length > 0
+      ? { creditedTeachBacks: step.creditedTeachBacks }
+      : {}),
   }));
 
   const steps = computeStepStatuses(rawSteps);

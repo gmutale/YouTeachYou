@@ -7,6 +7,7 @@ import {
   resolveTranslatedField,
 } from "./learningPathsShared.ts";
 import { hasMutualProgressConsent } from "./students.ts";
+import { getCreditedTeachBacksForLearningPath } from "./teachBacks.ts";
 import type {
   CourseModule,
   Database,
@@ -336,6 +337,16 @@ export function buildLearningPathView(
       uni && course
         ? computeCourseProgress(uni, course, progressEmail)
         : { completedCount: 0, totalCount: 0, isCompleted: false };
+    const creditedTeachBacks =
+      uni && course && progressEmail
+        ? getCreditedTeachBacksForLearningPath(db, {
+            universityId: step.universityId,
+            courseId: step.courseId,
+            learnerEmail: progressEmail,
+            viewerEmail,
+            now,
+          })
+        : [];
 
     return {
       id: step.id,
@@ -354,6 +365,7 @@ export function buildLearningPathView(
       // Prerequisites NEVER block opening a course; only missing/unlisted courses are unavailable
       available: Boolean(visible),
       href: `/university?id=${step.universityId}&course=${step.courseId}#${step.courseId}`,
+      ...(creditedTeachBacks.length > 0 ? { creditedTeachBacks } : {}),
     };
   });
 

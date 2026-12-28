@@ -323,6 +323,12 @@ export async function registerOfflineAccount(params: {
   const orphanCircles = (
     await idbGetAll<StoredEncryptedCourse>("circles")
   ).filter((c) => c.ownerEmail?.toLowerCase() === email);
+  const orphanPaths = (
+    await idbGetAll<StoredEncryptedCourse>("paths")
+  ).filter((p) => p.ownerEmail?.toLowerCase() === email);
+  const orphanTeachBacks = (
+    await idbGetAll<StoredEncryptedCourse>("teachbacks")
+  ).filter((t) => t.ownerEmail?.toLowerCase() === email);
   const orphanQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
@@ -331,6 +337,12 @@ export async function registerOfflineAccount(params: {
   }
   for (const c of orphanCircles) {
     await idbDelete("circles", c.storageKey);
+  }
+  for (const p of orphanPaths) {
+    await idbDelete("paths", p.storageKey);
+  }
+  for (const t of orphanTeachBacks) {
+    await idbDelete("teachbacks", t.storageKey);
   }
   for (const q of orphanQueue) {
     await idbDelete("queue", q.localId);
@@ -538,6 +550,35 @@ export async function changeOfflinePin(params: {
     }
   }
 
+  const allTeachBacks = await idbGetAll<StoredEncryptedCourse>("teachbacks");
+  const myTeachBacks = allTeachBacks.filter(
+    (t) => t.ownerEmail?.toLowerCase() === email,
+  );
+  const nextTeachBacks: StoredEncryptedCourse[] = [];
+  const unreadableTeachBackKeys: string[] = [];
+
+  for (const record of myTeachBacks) {
+    if (!isEncryptedEnvelope(record)) {
+      unreadableTeachBackKeys.push(record.storageKey);
+      continue;
+    }
+    try {
+      const payload = await decryptJsonPayload<unknown>(oldKey, record);
+      const envelope = await encryptJsonPayload(newKey, payload);
+      nextTeachBacks.push({
+        storageKey: record.storageKey,
+        ownerEmail: email,
+        ...(record.universityId ? { universityId: record.universityId } : {}),
+        ...(record.courseId ? { courseId: record.courseId } : {}),
+        ...(record.itemId ? { itemId: record.itemId } : {}),
+        ...(record.updatedAt ? { updatedAt: record.updatedAt } : {}),
+        ...envelope,
+      });
+    } catch {
+      unreadableTeachBackKeys.push(record.storageKey);
+    }
+  }
+
   for (const c of nextCourses) {
     await idbPut("courses", c);
   }
@@ -555,6 +596,12 @@ export async function changeOfflinePin(params: {
   }
   for (const badKey of unreadablePathKeys) {
     await idbDelete("paths", badKey);
+  }
+  for (const t of nextTeachBacks) {
+    await idbPut("teachbacks", t);
+  }
+  for (const badKey of unreadableTeachBackKeys) {
+    await idbDelete("teachbacks", badKey);
   }
   for (const q of nextQueue) {
     await idbPut("queue", q);
@@ -635,6 +682,9 @@ export async function resetOfflineAccountPin(params: {
   const myPaths = (
     await idbGetAll<StoredEncryptedCourse>("paths")
   ).filter((p) => p.ownerEmail?.toLowerCase() === email);
+  const myTeachBacks = (
+    await idbGetAll<StoredEncryptedCourse>("teachbacks")
+  ).filter((t) => t.ownerEmail?.toLowerCase() === email);
   const myQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
@@ -647,6 +697,9 @@ export async function resetOfflineAccountPin(params: {
   }
   for (const p of myPaths) {
     await idbDelete("paths", p.storageKey);
+  }
+  for (const t of myTeachBacks) {
+    await idbDelete("teachbacks", t.storageKey);
   }
   for (const q of myQueue) {
     await idbDelete("queue", q.localId);
@@ -749,6 +802,24 @@ export async function removeUnreadableOfflineRecords(
     }
     if (!ok) {
       await idbDelete("paths", record.storageKey);
+    }
+  }
+
+  const teachbacks = (
+    await idbGetAll<StoredEncryptedCourse>("teachbacks")
+  ).filter((t) => t.ownerEmail?.toLowerCase() === email);
+  for (const record of teachbacks) {
+    let ok = false;
+    if (isEncryptedEnvelope(record)) {
+      try {
+        await decryptJsonPayload<unknown>(activeKey, record);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      await idbDelete("teachbacks", record.storageKey);
     }
   }
 
@@ -946,6 +1017,29 @@ export async function migrateOfflineIdentity(
       });
       if (oldKey !== nextKey) {
         await idbDelete("paths", oldKey);
+      }
+    }
+  }
+
+  const teachbacks = await idbGetAll<{
+    storageKey: string;
+    ownerEmail?: string;
+    [k: string]: unknown;
+  }>("teachbacks");
+  for (const t of teachbacks) {
+    if (t.ownerEmail?.toLowerCase() === oldEmail) {
+      const oldKey = t.storageKey;
+      const suffix = oldKey.startsWith(`${oldEmail}::`)
+        ? oldKey.slice(oldEmail.length + 2)
+        : oldKey;
+      const nextKey = `${newEmail}::${suffix}`;
+      await idbPut("teachbacks", {
+        ...t,
+        ownerEmail: newEmail,
+        storageKey: nextKey,
+      });
+      if (oldKey !== nextKey) {
+        await idbDelete("teachbacks", oldKey);
       }
     }
   }

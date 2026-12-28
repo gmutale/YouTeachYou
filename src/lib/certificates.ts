@@ -8,9 +8,11 @@ import {
   hasMutualProgressConsent,
   studentIdentifier,
 } from "./students.ts";
+import { getCreditedTeachBacksForCertificate } from "./teachBacks.ts";
 import type {
   Certificate,
   CertificatePublicFields,
+  CreditedTeachBackRef,
   Database,
 } from "./types.ts";
 import { universityView } from "./universities.ts";
@@ -216,11 +218,34 @@ export function issueCertificate(
       universityName: true,
       completionDate: true,
       summary: true,
+      teachBacks: false,
     },
+    showTeachBacks: false,
   };
 
   db.certificates.unshift(cert);
-  return cert;
+  return hydrateCertificateTeachBacks(db, cert);
+}
+
+export function hydrateCertificateTeachBacks(
+  db: Database,
+  cert: Certificate,
+): Certificate {
+  const creditedTeachBacks = getCreditedTeachBacksForCertificate(db, {
+    universityId: cert.universityId,
+    courseId: cert.courseId,
+    learnerEmail: cert.learnerEmail,
+    certShowTeachBacks: Boolean(cert.showTeachBacks),
+  });
+  return {
+    ...cert,
+    publicFields: {
+      ...cert.publicFields,
+      teachBacks: Boolean(cert.publicFields.teachBacks),
+    },
+    showTeachBacks: Boolean(cert.showTeachBacks),
+    creditedTeachBacks,
+  };
 }
 
 /**
@@ -239,6 +264,7 @@ export function updateCertificateVerification(
     actorIsAdmin?: boolean;
     publicVerificationEnabled?: boolean;
     publicFields?: Partial<CertificatePublicFields>;
+    showTeachBacks?: boolean;
     withdraw?: boolean;
     now?: Date | number;
   },
@@ -271,51 +297,92 @@ export function updateCertificateVerification(
     cert.withdrawnAt = new Date(params.now ?? Date.now()).toISOString();
     cert.withdrawnBy = actor;
     cert.publicVerificationEnabled = false;
-    return cert;
+    return hydrateCertificateTeachBacks(db, cert);
   }
 
-  // Turning public verification on or changing public fields:
-  // university-made student accounts are controlled by the university;
-  // independent learner accounts are controlled by the learner.
-  if (cert.isUniversityManagedStudent && !isUniversityController) {
-    throw new CertificateError(
-      "For university-made student accounts, the university controls public certificate verification.",
-      403,
-    );
-  }
-  if (!cert.isUniversityManagedStudent && !isLearnerOwner) {
-    throw new CertificateError(
-      "Only the learner can enable or edit public verification fields for their certificate.",
-      403,
-    );
-  }
-
-  if (cert.withdrawnAt && params.publicVerificationEnabled) {
-    throw new CertificateError(
-      "A withdrawn certificate cannot be re-enabled.",
-      400,
-    );
-  }
-
-  if (params.publicFields) {
-    cert.publicFields = {
-      learnerName:
-        params.publicFields.learnerName ?? cert.publicFields.learnerName,
-      courseTitle:
-        params.publicFields.courseTitle ?? cert.publicFields.courseTitle,
-      universityName:
-        params.publicFields.universityName ?? cert.publicFields.universityName,
-      completionDate:
-        params.publicFields.completionDate ?? cert.publicFields.completionDate,
-      summary: params.publicFields.summary ?? cert.publicFields.summary,
-    };
+  // Learner-controlled opt-in to list their published teach-backs on their own certificate
+  if (params.showTeachBacks !== undefined) {
+    if (!isLearnerOwner) {
+      throw new CertificateError(
+        "Only the learner can choose whether to list their teach-backs on their certificate.",
+        403,
+      );
+    }
+    const nextShow = Boolean(params.showTeachBacks);
+    cert.showTeachBacks = nextShow;
+    if (!nextShow) {
+      // Turning off certificate credit also unchecks per-teach-back certificate credit for this course
+      for (const tb of db.teachBacks ?? []) {
+        if (
+          tb.universityId === cert.universityId &&
+          tb.courseId === cert.courseId &&
+          tb.authorEmail.toLowerCase() === cert.learnerEmail.toLowerCase()
+        ) {
+          tb.creditOnCertificate = false;
+        }
+      }
+      cert.publicFields.teachBacks = false;
+    }
   }
 
-  if (params.publicVerificationEnabled !== undefined) {
-    cert.publicVerificationEnabled = Boolean(params.publicVerificationEnabled);
+  const updatingPublicSettings =
+    params.publicVerificationEnabled !== undefined ||
+    params.publicFields !== undefined;
+
+  if (updatingPublicSettings) {
+    // Turning public verification on or changing public fields:
+    // university-made student accounts are controlled by the university;
+    // independent learner accounts are controlled by the learner.
+    if (cert.isUniversityManagedStudent && !isUniversityController) {
+      throw new CertificateError(
+        "For university-made student accounts, the university controls public certificate verification.",
+        403,
+      );
+    }
+    if (!cert.isUniversityManagedStudent && !isLearnerOwner) {
+      throw new CertificateError(
+        "Only the learner can enable or edit public verification fields for their certificate.",
+        403,
+      );
+    }
+
+    if (cert.withdrawnAt && params.publicVerificationEnabled) {
+      throw new CertificateError(
+        "A withdrawn certificate cannot be re-enabled.",
+        400,
+      );
+    }
+
+    if (params.publicFields) {
+      if (cert.isUniversityManagedStudent && params.publicFields.teachBacks) {
+        throw new CertificateError(
+          "University-made student teach-backs can never be listed publicly.",
+          400,
+        );
+      }
+      cert.publicFields = {
+        learnerName:
+          params.publicFields.learnerName ?? cert.publicFields.learnerName,
+        courseTitle:
+          params.publicFields.courseTitle ?? cert.publicFields.courseTitle,
+        universityName:
+          params.publicFields.universityName ?? cert.publicFields.universityName,
+        completionDate:
+          params.publicFields.completionDate ?? cert.publicFields.completionDate,
+        summary: params.publicFields.summary ?? cert.publicFields.summary,
+        teachBacks: cert.isUniversityManagedStudent
+          ? false
+          : (params.publicFields.teachBacks ??
+            Boolean(cert.publicFields.teachBacks)),
+      };
+    }
+
+    if (params.publicVerificationEnabled !== undefined) {
+      cert.publicVerificationEnabled = Boolean(params.publicVerificationEnabled);
+    }
   }
 
-  return cert;
+  return hydrateCertificateTeachBacks(db, cert);
 }
 
 export type CertificateLookupResult =
@@ -345,6 +412,7 @@ export type CertificateLookupResult =
         universityName?: string;
         completionDate?: string;
         summary?: string;
+        teachBacks?: CreditedTeachBackRef[];
       };
       branding?: {
         logoUrl?: string;
@@ -420,6 +488,7 @@ export function lookupCertificateById(
     universityName?: string;
     completionDate?: string;
     summary?: string;
+    teachBacks?: CreditedTeachBackRef[];
   } = {};
 
   if (cert.publicFields.learnerName) {
@@ -436,6 +505,18 @@ export function lookupCertificateById(
   }
   if (cert.publicFields.summary) {
     fields.summary = cert.summary;
+  }
+  if (cert.publicFields.teachBacks && !cert.isUniversityManagedStudent) {
+    const publicTeachBacks = getCreditedTeachBacksForCertificate(db, {
+      universityId: cert.universityId,
+      courseId: cert.courseId,
+      learnerEmail: cert.learnerEmail,
+      certShowTeachBacks: Boolean(cert.showTeachBacks),
+      forPublicVerification: true,
+    });
+    if (publicTeachBacks.length > 0) {
+      fields.teachBacks = publicTeachBacks;
+    }
   }
 
   return {
@@ -485,5 +566,5 @@ export function getVisibleCertificates(
       params.now,
     );
     return Boolean(view?.editor);
-  });
+  }).map((cert) => hydrateCertificateTeachBacks(db, cert));
 }

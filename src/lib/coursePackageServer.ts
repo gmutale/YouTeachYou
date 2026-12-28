@@ -7,6 +7,8 @@ import {
 } from "./coursePackageSizes.ts";
 import { getOfflineDiscussionSnapshot } from "./discussions.ts";
 import { getOfflineStudyCirclesSnapshot } from "./studyCircles.ts";
+import { getOfflineTeachBackSnapshot } from "./teachBacks.ts";
+import { hydrateCertificateTeachBacks } from "./certificates.ts";
 import {
   buildMediaInfoForFile,
   getUploadDir,
@@ -272,12 +274,14 @@ export function buildOfflineCoursePackage(params: {
       (!q.itemId || activeItemIds.has(q.itemId)),
   );
 
-  const certificates = (db.certificates ?? []).filter(
-    (cert) =>
-      cert.universityId === uni.id &&
-      cert.courseId === rawCourse.id &&
-      cert.learnerEmail.toLowerCase() === viewerEmail.toLowerCase(),
-  );
+  const certificates = (db.certificates ?? [])
+    .filter(
+      (cert) =>
+        cert.universityId === uni.id &&
+        cert.courseId === rawCourse.id &&
+        cert.learnerEmail.toLowerCase() === viewerEmail.toLowerCase(),
+    )
+    .map((cert) => hydrateCertificateTeachBacks(db, cert));
 
   const discussions = getOfflineDiscussionSnapshot(db, {
     universityId: uni.id,
@@ -285,6 +289,17 @@ export function buildOfflineCoursePackage(params: {
     activeItemIds,
     viewerEmail,
     viewerIsAdmin: Boolean(params.viewerIsAdmin),
+  });
+
+  const teachBacks = getOfflineTeachBackSnapshot(db, {
+    universityId: uni.id,
+    courseId: rawCourse.id,
+    activeItemIds,
+    viewerEmail,
+    viewerIsAdmin: Boolean(params.viewerIsAdmin),
+    uploadDir,
+    maxInlineBytes,
+    now,
   });
 
   const studyCircles = getOfflineStudyCirclesSnapshot(db, {
@@ -321,6 +336,7 @@ export function buildOfflineCoursePackage(params: {
     quizzes,
     certificates,
     discussions,
+    ...(Object.keys(teachBacks).length > 0 ? { teachBacks } : {}),
     ...(studyCircles.length > 0 ? { studyCircles } : {}),
     omittedFiles,
     items,

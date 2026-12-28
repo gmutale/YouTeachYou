@@ -9,11 +9,29 @@ import {
   isEncryptedEnvelope,
 } from "./offlineAuth.ts";
 
+import type { TeachBackTranslation, TeachBackVisibility } from "./types.ts";
+
 export type QueuedEntryKind =
   | "assignment"
   | "quiz"
   | "discussion"
-  | "circle-post";
+  | "circle-post"
+  | "teach-back"
+  | "teach-back-comment";
+
+export interface QueuedTeachBackPhotoInput {
+  fileName: string;
+  altText?: string;
+  fileUrl?: string;
+  file?: Blob;
+}
+
+export interface QueuedTeachBackAudioInput {
+  fileName: string;
+  fileUrl?: string;
+  file?: Blob;
+  durationSeconds?: number;
+}
 
 export interface QueuedQuizResponseInput {
   questionId: string;
@@ -48,6 +66,20 @@ export interface QueuedSubmission {
   circleId?: string;
   circleName?: string;
   postKind?: "message" | "nudge";
+  // Teach-back fields (when kind === "teach-back"):
+  teachBackTitle?: string;
+  teachBackBody?: string;
+  teachBackLanguage?: string;
+  teachBackPhotos?: QueuedTeachBackPhotoInput[];
+  teachBackAudio?: QueuedTeachBackAudioInput;
+  teachBackAudioTranscript?: string;
+  teachBackTranslations?: Record<string, TeachBackTranslation>;
+  teachBackVisibility?: TeachBackVisibility;
+  teachBackSubmitForReview?: boolean;
+  teachBackCreditOnCertificate?: boolean;
+  teachBackCreditOnLearningPath?: boolean;
+  // Teach-back comment fields (when kind === "teach-back-comment"):
+  teachBackId?: string;
   queuedAt: string;
 }
 
@@ -60,6 +92,22 @@ interface SerializedQueuedQuizResponse {
   attachmentUrl?: string;
   attachmentDataBase64?: string;
   attachmentMimeType?: string;
+}
+
+interface SerializedQueuedTeachBackPhoto {
+  fileName: string;
+  altText?: string;
+  fileUrl?: string;
+  dataBase64?: string;
+  mimeType?: string;
+}
+
+interface SerializedQueuedTeachBackAudio {
+  fileName: string;
+  fileUrl?: string;
+  dataBase64?: string;
+  mimeType?: string;
+  durationSeconds?: number;
 }
 
 interface SerializedQueuedSubmission {
@@ -82,6 +130,18 @@ interface SerializedQueuedSubmission {
   circleId?: string;
   circleName?: string;
   postKind?: "message" | "nudge";
+  teachBackTitle?: string;
+  teachBackBody?: string;
+  teachBackLanguage?: string;
+  teachBackPhotos?: SerializedQueuedTeachBackPhoto[];
+  teachBackAudio?: SerializedQueuedTeachBackAudio;
+  teachBackAudioTranscript?: string;
+  teachBackTranslations?: Record<string, TeachBackTranslation>;
+  teachBackVisibility?: TeachBackVisibility;
+  teachBackSubmitForReview?: boolean;
+  teachBackCreditOnCertificate?: boolean;
+  teachBackCreditOnLearningPath?: boolean;
+  teachBackId?: string;
   queuedAt: string;
 }
 
@@ -138,6 +198,43 @@ async function serializeSubmission(
       });
     }
   }
+  let teachBackPhotos: SerializedQueuedTeachBackPhoto[] | undefined;
+  if (record.teachBackPhotos) {
+    teachBackPhotos = [];
+    for (const p of record.teachBackPhotos) {
+      let dataBase64: string | undefined;
+      let mimeType: string | undefined;
+      if (p.file) {
+        const ab = await p.file.arrayBuffer();
+        dataBase64 = bytesToBase64(new Uint8Array(ab));
+        mimeType = p.file.type || "image/jpeg";
+      }
+      teachBackPhotos.push({
+        fileName: p.fileName,
+        altText: p.altText,
+        fileUrl: p.fileUrl,
+        dataBase64,
+        mimeType,
+      });
+    }
+  }
+  let teachBackAudio: SerializedQueuedTeachBackAudio | undefined;
+  if (record.teachBackAudio) {
+    let dataBase64: string | undefined;
+    let mimeType: string | undefined;
+    if (record.teachBackAudio.file) {
+      const ab = await record.teachBackAudio.file.arrayBuffer();
+      dataBase64 = bytesToBase64(new Uint8Array(ab));
+      mimeType = record.teachBackAudio.file.type || "audio/webm";
+    }
+    teachBackAudio = {
+      fileName: record.teachBackAudio.fileName,
+      fileUrl: record.teachBackAudio.fileUrl,
+      dataBase64,
+      mimeType,
+      durationSeconds: record.teachBackAudio.durationSeconds,
+    };
+  }
   return {
     localId: record.localId,
     kind: record.kind,
@@ -158,6 +255,18 @@ async function serializeSubmission(
     circleId: record.circleId,
     circleName: record.circleName,
     postKind: record.postKind,
+    teachBackTitle: record.teachBackTitle,
+    teachBackBody: record.teachBackBody,
+    teachBackLanguage: record.teachBackLanguage,
+    teachBackPhotos,
+    teachBackAudio,
+    teachBackAudioTranscript: record.teachBackAudioTranscript,
+    teachBackTranslations: record.teachBackTranslations,
+    teachBackVisibility: record.teachBackVisibility,
+    teachBackSubmitForReview: record.teachBackSubmitForReview,
+    teachBackCreditOnCertificate: record.teachBackCreditOnCertificate,
+    teachBackCreditOnLearningPath: record.teachBackCreditOnLearningPath,
+    teachBackId: record.teachBackId,
     queuedAt: record.queuedAt,
   };
 }
@@ -192,6 +301,35 @@ function deserializeSubmission(
       attachmentFile: file,
     };
   });
+  const teachBackPhotos = payload.teachBackPhotos?.map((p) => {
+    let file: Blob | undefined;
+    if (p.dataBase64) {
+      const bytes = base64ToBytes(p.dataBase64);
+      file = new Blob([bytes], { type: p.mimeType || "image/jpeg" });
+    }
+    return {
+      fileName: p.fileName,
+      altText: p.altText,
+      fileUrl: p.fileUrl,
+      file,
+    };
+  });
+  let teachBackAudio: QueuedTeachBackAudioInput | undefined;
+  if (payload.teachBackAudio) {
+    let file: Blob | undefined;
+    if (payload.teachBackAudio.dataBase64) {
+      const bytes = base64ToBytes(payload.teachBackAudio.dataBase64);
+      file = new Blob([bytes], {
+        type: payload.teachBackAudio.mimeType || "audio/webm",
+      });
+    }
+    teachBackAudio = {
+      fileName: payload.teachBackAudio.fileName,
+      fileUrl: payload.teachBackAudio.fileUrl,
+      file,
+      durationSeconds: payload.teachBackAudio.durationSeconds,
+    };
+  }
   return {
     localId,
     kind: payload.kind,
@@ -211,6 +349,18 @@ function deserializeSubmission(
     circleId: payload.circleId,
     circleName: payload.circleName,
     postKind: payload.postKind,
+    teachBackTitle: payload.teachBackTitle,
+    teachBackBody: payload.teachBackBody,
+    teachBackLanguage: payload.teachBackLanguage,
+    teachBackPhotos,
+    teachBackAudio,
+    teachBackAudioTranscript: payload.teachBackAudioTranscript,
+    teachBackTranslations: payload.teachBackTranslations,
+    teachBackVisibility: payload.teachBackVisibility,
+    teachBackSubmitForReview: payload.teachBackSubmitForReview,
+    teachBackCreditOnCertificate: payload.teachBackCreditOnCertificate,
+    teachBackCreditOnLearningPath: payload.teachBackCreditOnLearningPath,
+    teachBackId: payload.teachBackId,
     queuedAt: payload.queuedAt,
   };
 }
@@ -490,6 +640,206 @@ export async function flushSubmissionQueue(
           droppedErrors.push(
             err.error ||
               "A queued study circle post was refused and removed from your queue.",
+          );
+          await idbDelete("queue", item.localId);
+        }
+        continue;
+      }
+
+      if (kind === "teach-back") {
+        let abortTb = false;
+        let currentItem: QueuedSubmission = {
+          ...item,
+          teachBackPhotos: item.teachBackPhotos ? [...item.teachBackPhotos] : [],
+          teachBackAudio: item.teachBackAudio ? { ...item.teachBackAudio } : undefined,
+        };
+
+        // 1. Upload any queued photos
+        const uploadedPhotos: Array<{
+          fileUrl: string;
+          fileName: string;
+          altText?: string;
+        }> = [];
+        for (let idx = 0; idx < (currentItem.teachBackPhotos?.length ?? 0); idx++) {
+          const photo = currentItem.teachBackPhotos![idx];
+          let fileUrl = photo.fileUrl;
+          if (!fileUrl && photo.file) {
+            const fd = new FormData();
+            fd.append("file", photo.file, photo.fileName || `photo-${idx + 1}.jpg`);
+            fd.append("scope", "teachback");
+            fd.append("universityId", item.universityId);
+            fd.append("courseId", item.courseId);
+            if (item.itemId) fd.append("itemId", item.itemId);
+            fd.append("expectedOwnerEmail", norm);
+
+            const upRes = await fetcher("/api/uploads", {
+              method: "POST",
+              body: fd,
+            });
+            if (upRes.status === 401 || upRes.status >= 500) {
+              abortTb = true;
+              break;
+            }
+            if (!upRes.ok) {
+              const err = (await upRes.json().catch(() => ({}))) as {
+                error?: string;
+              };
+              droppedErrors.push(
+                err.error ||
+                  `Teach-back photo "${photo.fileName}" was rejected.`,
+              );
+              await idbDelete("queue", item.localId);
+              abortTb = true;
+              break;
+            }
+            const upData = (await upRes.json()) as { url: string };
+            fileUrl = upData.url;
+            const nextPhotos = currentItem.teachBackPhotos!.map((entry, j) =>
+              j === idx ? { ...entry, fileUrl, file: undefined } : entry,
+            );
+            currentItem = { ...currentItem, teachBackPhotos: nextPhotos };
+            await putEncryptedSubmission(currentItem, activeKey);
+          }
+          if (fileUrl) {
+            uploadedPhotos.push({
+              fileUrl,
+              fileName: photo.fileName,
+              altText: photo.altText,
+            });
+          }
+        }
+        if (abortTb) continue;
+
+        // 2. Upload queued audio recording if present
+        let uploadedAudio:
+          | { fileUrl: string; fileName: string; durationSeconds?: number }
+          | undefined;
+        if (currentItem.teachBackAudio) {
+          let audioUrl = currentItem.teachBackAudio.fileUrl;
+          if (!audioUrl && currentItem.teachBackAudio.file) {
+            const fd = new FormData();
+            fd.append(
+              "file",
+              currentItem.teachBackAudio.file,
+              currentItem.teachBackAudio.fileName || "teach-back-audio.webm",
+            );
+            fd.append("scope", "teachback");
+            fd.append("universityId", item.universityId);
+            fd.append("courseId", item.courseId);
+            if (item.itemId) fd.append("itemId", item.itemId);
+            fd.append("expectedOwnerEmail", norm);
+
+            const upRes = await fetcher("/api/uploads", {
+              method: "POST",
+              body: fd,
+            });
+            if (upRes.status === 401 || upRes.status >= 500) {
+              continue;
+            }
+            if (!upRes.ok) {
+              const err = (await upRes.json().catch(() => ({}))) as {
+                error?: string;
+              };
+              droppedErrors.push(
+                err.error ||
+                  `Teach-back audio "${currentItem.teachBackAudio.fileName}" was rejected.`,
+              );
+              await idbDelete("queue", item.localId);
+              continue;
+            }
+            const upData = (await upRes.json()) as { url: string };
+            audioUrl = upData.url;
+            currentItem = {
+              ...currentItem,
+              teachBackAudio: {
+                ...currentItem.teachBackAudio,
+                fileUrl: audioUrl,
+                file: undefined,
+              },
+            };
+            await putEncryptedSubmission(currentItem, activeKey);
+          }
+          if (audioUrl) {
+            uploadedAudio = {
+              fileUrl: audioUrl,
+              fileName: currentItem.teachBackAudio.fileName,
+              durationSeconds: currentItem.teachBackAudio.durationSeconds,
+            };
+          }
+        }
+
+        // 3. Submit the teach-back record
+        const res = await fetcher("/api/teach-backs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            universityId: item.universityId,
+            courseId: item.courseId,
+            itemId: item.itemId,
+            title: item.teachBackTitle,
+            body: item.teachBackBody,
+            language: item.teachBackLanguage,
+            photos: uploadedPhotos,
+            audio: uploadedAudio,
+            audioTranscript: item.teachBackAudioTranscript,
+            translations: item.teachBackTranslations,
+            visibility: item.teachBackVisibility ?? "class",
+            submitForReview: item.teachBackSubmitForReview,
+            creditOnCertificate: item.teachBackCreditOnCertificate,
+            creditOnLearningPath: item.teachBackCreditOnLearningPath,
+            expectedOwnerEmail: norm,
+          }),
+        });
+        if (res.ok) {
+          sent += 1;
+          await idbDelete("queue", item.localId);
+        } else if (res.status === 401 || res.status >= 500) {
+          continue;
+        } else {
+          const err = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          droppedErrors.push(
+            err.error ||
+              "A queued teach-back was refused and removed from your queue.",
+          );
+          await idbDelete("queue", item.localId);
+        }
+        continue;
+      }
+
+      if (kind === "teach-back-comment") {
+        if (!item.teachBackId) {
+          droppedErrors.push(
+            "A queued teach-back comment was missing its teach-back ID and was removed.",
+          );
+          await idbDelete("queue", item.localId);
+          continue;
+        }
+        const res = await fetcher(
+          `/api/teach-backs/${encodeURIComponent(item.teachBackId)}/comments`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              body: item.postBody,
+              parentCommentId: item.parentPostId,
+              expectedOwnerEmail: norm,
+            }),
+          },
+        );
+        if (res.ok) {
+          sent += 1;
+          await idbDelete("queue", item.localId);
+        } else if (res.status === 401 || res.status >= 500) {
+          continue;
+        } else {
+          const err = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          droppedErrors.push(
+            err.error ||
+              "A queued teach-back comment was refused and removed from your queue.",
           );
           await idbDelete("queue", item.localId);
         }

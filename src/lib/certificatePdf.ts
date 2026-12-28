@@ -84,6 +84,7 @@ export function generateCertificatePdfBytes(
     | "summary"
     | "language"
     | "issuedByName"
+    | "creditedTeachBacks"
   >,
   verifyBaseUrl = "https://youteachyou.com/verify",
 ): Uint8Array {
@@ -164,10 +165,26 @@ export function generateCertificatePdfBytes(
   y -= 8;
   addText("F2", 11, 64, y, "WHAT WAS BUILT OR DONE", [0.35, 0.37, 0.35]);
   y -= 20;
-  const summaryLines = wrapText(cert.summary, 88).slice(0, 5);
+  const hasTeachBacks = Boolean(
+    cert.creditedTeachBacks && cert.creditedTeachBacks.length > 0,
+  );
+  const summaryLines = wrapText(cert.summary, 88).slice(0, hasTeachBacks ? 3 : 5);
   for (const line of summaryLines) {
     addText("F2", 12, 64, y, line, [0.14, 0.16, 0.14]);
     y -= 18;
+  }
+
+  // Optional learner-credited teach-back lessons (off by default)
+  if (hasTeachBacks && cert.creditedTeachBacks) {
+    y -= 6;
+    addText("F2", 10.5, 64, y, "PUBLISHED TEACH-BACK LESSONS", primary);
+    y -= 16;
+    const titlesText = cert.creditedTeachBacks.map((tb) => tb.title).join("  |  ");
+    const tbLines = wrapText(titlesText, 92).slice(0, 2);
+    for (const line of tbLines) {
+      addText("F2", 11, 64, y, line, [0.14, 0.16, 0.14]);
+      y -= 15;
+    }
   }
 
   // Footer metadata: completion date, confirmed by, certificate ID, lookup address
@@ -249,6 +266,7 @@ export function downloadCertificatePdfInBrowser(
     | "summary"
     | "language"
     | "issuedByName"
+    | "creditedTeachBacks"
   >,
 ): void {
   const origin =
