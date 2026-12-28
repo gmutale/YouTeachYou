@@ -8,8 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "migrate:uploads": "node --experimental-strip-types scripts/migrate-uploads.mjs",
-    "db:remove-demo": "node --experimental-strip-types scripts/remove-demo-content.mjs"
+    "migrate:uploads": "node scripts/migrate-uploads.mjs",
+    "db:remove-demo": "node scripts/remove-demo-content.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

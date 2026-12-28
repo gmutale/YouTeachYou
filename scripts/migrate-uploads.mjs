@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { migrateLegacyUploads } from "../src/lib/migrations.ts";
+import { migrateLegacyUploadsCore as migrateLegacyUploads } from "./migrations-core.mjs";
 
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");

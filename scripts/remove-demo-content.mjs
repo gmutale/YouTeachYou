@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { removeDemoContent } from "../src/lib/migrations.ts";
+import { removeDemoContentCore as removeDemoContent } from "./migrations-core.mjs";
 
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");

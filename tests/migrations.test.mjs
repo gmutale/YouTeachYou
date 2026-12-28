@@ -7,7 +7,19 @@ import {
   migrateLegacyUploads,
   removeDemoContent,
 } from "../src/lib/migrations.ts";
-import { INITIAL_DB } from "../src/lib/seed.ts";
+import {
+  SEED_AUTHOR_IDS,
+  SEED_GOAL_IDS,
+  SEED_STREAM_IDS,
+  SEED_UNIVERSITY_IDS,
+} from "../scripts/migrations-core.mjs";
+import {
+  INITIAL_DB,
+  SEED_AUTHORS,
+  SEED_GOALS,
+  SEED_STREAMS,
+  SEED_UNIVERSITIES,
+} from "../src/lib/seed.ts";
 import { changeUniversity, createUniversity } from "../src/lib/universities.ts";
 import { canAccessUpload } from "../src/lib/uploads.ts";
 
@@ -201,4 +213,23 @@ test("removeDemoContent strips seeded demo data while preserving real production
   assert.equal(repeat.removedAuthors, 0);
   assert.equal(repeat.removedStreams, 0);
   assert.equal(repeat.removedGoals, 0);
+});
+
+test("pure-JS CLI migration core stays in sync with seeded IDs", () => {
+  assert.deepEqual(
+    [...SEED_UNIVERSITY_IDS].sort(),
+    SEED_UNIVERSITIES.map((u) => u.id).sort(),
+  );
+  assert.deepEqual(
+    [...SEED_AUTHOR_IDS].sort(),
+    SEED_AUTHORS.map((a) => a.id).sort(),
+  );
+  assert.deepEqual(
+    [...SEED_STREAM_IDS].sort(),
+    SEED_STREAMS.map((s) => s.id).sort(),
+  );
+  assert.deepEqual(
+    [...SEED_GOAL_IDS].sort(),
+    SEED_GOALS.map((g) => g.id).sort(),
+  );
 });

@@ -1,0 +1,274 @@
+import fs from "node:fs";
+import path from "node:path";
+
+export const SEED_UNIVERSITY_IDS = new Set([
+  "uni-sovereign-default",
+  "uni-public-commons",
+]);
+
+export const SEED_AUTHOR_IDS = new Set([
+  "auth-elena",
+  "auth-marcus",
+  "auth-soren",
+  "auth-amara",
+  "auth-kenji",
+  "auth-clara",
+]);
+
+export const SEED_STREAM_IDS = new Set([
+  "str-raft-impromptu",
+  "str-polyphony-live",
+  "str-crispr-live",
+  "str-cat-theory-sched",
+  "str-jazz-sched",
+  "str-macro-sched",
+  "str-compilers-rec",
+  "str-phil-rec",
+]);
+
+export const SEED_GOAL_IDS = new Set([
+  "goal-consensus-mastery",
+  "goal-sovereign-jazz",
+  "goal-inspire-bio",
+]);
+
+export const SEED_DEMO_EMAILS = new Set([
+  "scholar@youteachyou.edu",
+  "evance@youteachyou.edu",
+  "aokafor@youteachyou.edu",
+]);
+
+const EXT_TO_MIME = {
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".mp4": "audio/mp4",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".webm": "audio/webm",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".md": "text/markdown",
+  ".doc": "application/msword",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+export function inferMimeFromFilename(filename) {
+  const ext = path.extname(filename).toLowerCase();
+  return EXT_TO_MIME[ext] ?? "application/octet-stream";
+}
+
+function extractFilename(url) {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed.startsWith("/api/uploads/")) return null;
+  const raw = trimmed.slice("/api/uploads/".length);
+  if (!raw || raw.includes("?") || raw.includes("#") || raw.includes("/")) {
+    return null;
+  }
+  let decoded;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (
+    !decoded ||
+    decoded === "." ||
+    decoded === ".." ||
+    decoded.includes("/") ||
+    decoded.includes("\\")
+  ) {
+    return null;
+  }
+  return decoded;
+}
+
+export function migrateLegacyUploadsCore(db, uploadDir) {
+  db.uploads ??= {};
+  const byScope = {
+    course: 0,
+    logo: 0,
+    submission: 0,
+    ngo: 0,
+  };
+  const filenames = [];
+
+  const fileSizeOnDisk = (filename, fallback) => {
+    if (typeof fallback === "number" && fallback > 0) return fallback;
+    if (uploadDir) {
+      const fullPath = path.join(uploadDir, filename);
+      if (fs.existsSync(fullPath)) {
+        try {
+          return fs.statSync(fullPath).size;
+        } catch {
+          return 0;
+        }
+      }
+    }
+    return 0;
+  };
+
+  const addRecord = (url, record) => {
+    const filename = extractFilename(url);
+    if (!filename || db.uploads[filename]) return;
+    db.uploads[filename] = {
+      filename,
+      ownerEmail: record.ownerEmail.toLowerCase(),
+      scope: record.scope,
+      universityId: record.universityId,
+      courseId: record.courseId,
+      mimeType: record.mimeType || inferMimeFromFilename(filename),
+      size: fileSizeOnDisk(filename, record.size),
+      createdAt: record.createdAt || new Date().toISOString(),
+    };
+    byScope[record.scope] += 1;
+    filenames.push(filename);
+  };
+
+  for (const uni of db.universities ?? []) {
+    for (const course of uni.courses ?? []) {
+      for (const item of course.items ?? []) {
+        addRecord(item.fileUrl, {
+          ownerEmail: uni.ownerEmail,
+          scope: "course",
+          universityId: uni.id,
+          courseId: course.id,
+          mimeType: item.mimeType,
+          size: item.fileSize,
+          createdAt: item.addedAt || uni.createdAt,
+        });
+      }
+    }
+    addRecord(uni.logoUrl, {
+      ownerEmail: uni.ownerEmail,
+      scope: "logo",
+      universityId: uni.id,
+      createdAt: uni.createdAt,
+    });
+  }
+
+  for (const sub of db.submissions ?? []) {
+    addRecord(sub.attachmentUrl, {
+      ownerEmail: sub.learnerEmail,
+      scope: "submission",
+      universityId: sub.universityId,
+      courseId: sub.courseId,
+      createdAt: sub.createdAt,
+    });
+  }
+
+  for (const acc of Object.values(db.accounts ?? {})) {
+    addRecord(acc.ngoProofUrl, {
+      ownerEmail: acc.email,
+      scope: "ngo",
+      createdAt: acc.requestedAt,
+    });
+  }
+
+  return { added: filenames.length, byScope, filenames };
+}
+
+export function removeDemoContentCore(db) {
+  const removedUniIds = new Set();
+
+  const nextUniversities = (db.universities ?? []).filter((u) => {
+    const isSeedDemo =
+      SEED_UNIVERSITY_IDS.has(u.id) &&
+      u.ownerEmail.toLowerCase().endsWith("@youteachyou.edu");
+    if (isSeedDemo) {
+      removedUniIds.add(u.id);
+      return false;
+    }
+    return true;
+  });
+  const removedUniversities =
+    (db.universities?.length ?? 0) - nextUniversities.length;
+  db.universities = nextUniversities;
+
+  const removedAuthorIds = new Set();
+  const nextAuthors = (db.authors ?? []).filter((a) => {
+    if (SEED_AUTHOR_IDS.has(a.id)) {
+      removedAuthorIds.add(a.id);
+      return false;
+    }
+    return true;
+  });
+  const removedAuthors = (db.authors?.length ?? 0) - nextAuthors.length;
+  db.authors = nextAuthors;
+
+  const nextStreams = (db.streams ?? []).filter((s) => {
+    const isSeedDemo =
+      SEED_STREAM_IDS.has(s.id) &&
+      (!s.ownerEmail || s.ownerEmail.toLowerCase().endsWith("@youteachyou.edu"));
+    return !isSeedDemo;
+  });
+  const removedStreams = (db.streams?.length ?? 0) - nextStreams.length;
+  db.streams = nextStreams;
+
+  const nextGoals = (db.goals ?? []).filter((g) => {
+    const isSeedDemo =
+      SEED_GOAL_IDS.has(g.id) &&
+      g.ownerEmail.toLowerCase().endsWith("@youteachyou.edu");
+    return !isSeedDemo;
+  });
+  const removedGoals = (db.goals?.length ?? 0) - nextGoals.length;
+  db.goals = nextGoals;
+
+  let removedDemoAccounts = 0;
+  let removedDemoPreferences = 0;
+  for (const demoEmail of SEED_DEMO_EMAILS) {
+    const ownsRealData =
+      db.universities.some((u) => u.ownerEmail.toLowerCase() === demoEmail) ||
+      db.streams.some((s) => s.ownerEmail?.toLowerCase() === demoEmail) ||
+      db.goals.some((g) => g.ownerEmail.toLowerCase() === demoEmail) ||
+      Object.values(db.students ?? {}).some(
+        (st) => st.email?.toLowerCase() === demoEmail,
+      );
+    if (ownsRealData) continue;
+
+    if (db.accounts?.[demoEmail]) {
+      delete db.accounts[demoEmail];
+      removedDemoAccounts += 1;
+    }
+    if (db.preferences?.[demoEmail]) {
+      delete db.preferences[demoEmail];
+      removedDemoPreferences += 1;
+    }
+  }
+
+  for (const pref of Object.values(db.preferences ?? {})) {
+    if (Array.isArray(pref.trackedAuthorIds)) {
+      pref.trackedAuthorIds = pref.trackedAuthorIds.filter(
+        (id) => !removedAuthorIds.has(id),
+      );
+    }
+    if (pref.activeUniversityId && removedUniIds.has(pref.activeUniversityId)) {
+      pref.activeUniversityId = db.universities.find(
+        (u) => u.ownerEmail === pref.email,
+      )?.id;
+    }
+  }
+
+  return {
+    removedUniversities,
+    removedAuthors,
+    removedStreams,
+    removedGoals,
+    removedDemoAccounts,
+    removedDemoPreferences,
+    kept: {
+      universities: db.universities.length,
+      authors: db.authors.length,
+      streams: db.streams.length,
+      goals: db.goals.length,
+      accounts: Object.keys(db.accounts ?? {}).length,
+    },
+  };
+}
