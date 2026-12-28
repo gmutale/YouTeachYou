@@ -513,6 +513,31 @@ export async function changeOfflinePin(params: {
     }
   }
 
+  const allPaths = await idbGetAll<StoredEncryptedCourse>("paths");
+  const myPaths = allPaths.filter(
+    (p) => p.ownerEmail?.toLowerCase() === email,
+  );
+  const nextPaths: StoredEncryptedCourse[] = [];
+  const unreadablePathKeys: string[] = [];
+
+  for (const record of myPaths) {
+    if (!isEncryptedEnvelope(record)) {
+      unreadablePathKeys.push(record.storageKey);
+      continue;
+    }
+    try {
+      const payload = await decryptJsonPayload<unknown>(oldKey, record);
+      const envelope = await encryptJsonPayload(newKey, payload);
+      nextPaths.push({
+        storageKey: record.storageKey,
+        ownerEmail: email,
+        ...envelope,
+      });
+    } catch {
+      unreadablePathKeys.push(record.storageKey);
+    }
+  }
+
   for (const c of nextCourses) {
     await idbPut("courses", c);
   }
@@ -524,6 +549,12 @@ export async function changeOfflinePin(params: {
   }
   for (const badKey of unreadableCircleKeys) {
     await idbDelete("circles", badKey);
+  }
+  for (const p of nextPaths) {
+    await idbPut("paths", p);
+  }
+  for (const badKey of unreadablePathKeys) {
+    await idbDelete("paths", badKey);
   }
   for (const q of nextQueue) {
     await idbPut("queue", q);
@@ -601,6 +632,9 @@ export async function resetOfflineAccountPin(params: {
   const myCircles = (
     await idbGetAll<StoredEncryptedCourse>("circles")
   ).filter((c) => c.ownerEmail?.toLowerCase() === email);
+  const myPaths = (
+    await idbGetAll<StoredEncryptedCourse>("paths")
+  ).filter((p) => p.ownerEmail?.toLowerCase() === email);
   const myQueue = (
     await idbGetAll<StoredEncryptedQueueItem>("queue")
   ).filter((q) => q.ownerEmail?.toLowerCase() === email);
@@ -610,6 +644,9 @@ export async function resetOfflineAccountPin(params: {
   }
   for (const c of myCircles) {
     await idbDelete("circles", c.storageKey);
+  }
+  for (const p of myPaths) {
+    await idbDelete("paths", p.storageKey);
   }
   for (const q of myQueue) {
     await idbDelete("queue", q.localId);
@@ -694,6 +731,24 @@ export async function removeUnreadableOfflineRecords(
     }
     if (!ok) {
       await idbDelete("circles", record.storageKey);
+    }
+  }
+
+  const paths = (await idbGetAll<StoredEncryptedCourse>("paths")).filter(
+    (p) => p.ownerEmail?.toLowerCase() === email,
+  );
+  for (const record of paths) {
+    let ok = false;
+    if (isEncryptedEnvelope(record)) {
+      try {
+        await decryptJsonPayload<unknown>(activeKey, record);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      await idbDelete("paths", record.storageKey);
     }
   }
 
@@ -868,6 +923,29 @@ export async function migrateOfflineIdentity(
       });
       if (oldKey !== nextKey) {
         await idbDelete("circles", oldKey);
+      }
+    }
+  }
+
+  const paths = await idbGetAll<{
+    storageKey: string;
+    ownerEmail?: string;
+    [k: string]: unknown;
+  }>("paths");
+  for (const p of paths) {
+    if (p.ownerEmail?.toLowerCase() === oldEmail) {
+      const oldKey = p.storageKey;
+      const suffix = oldKey.startsWith(`${oldEmail}::`)
+        ? oldKey.slice(oldEmail.length + 2)
+        : oldKey;
+      const nextKey = `${newEmail}::${suffix}`;
+      await idbPut("paths", {
+        ...p,
+        ownerEmail: newEmail,
+        storageKey: nextKey,
+      });
+      if (oldKey !== nextKey) {
+        await idbDelete("paths", oldKey);
       }
     }
   }
