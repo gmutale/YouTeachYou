@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { AdminVettingPanel } from "@/components/AdminVettingPanel";
+import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ReviewFlagQueuePanel } from "@/components/ReviewFlagQueuePanel";
+import { listApiAuditLogs } from "@/lib/apiAudit";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import type { CreatorStatus } from "@/lib/types";
@@ -45,6 +47,14 @@ export default async function AdminPage() {
       return b.requestedAt.localeCompare(a.requestedAt);
     });
 
+  const audit = listApiAuditLogs(db, {
+    viewerEmail: user.email,
+    viewerIsAdmin: true,
+    all: true,
+    limit: 50,
+    offset: 0,
+  });
+
   return (
     <div className="space-y-8">
       <AdminVettingPanel
@@ -52,6 +62,11 @@ export default async function AdminPage() {
         currentAdminEmail={user.email}
       />
       <ReviewFlagQueuePanel languageTag={user.preferredLanguage} />
+      <ApiAuditPanel
+        initialEntries={audit.entries}
+        isAdmin={true}
+        defaultAll={true}
+      />
     </div>
   );
 }

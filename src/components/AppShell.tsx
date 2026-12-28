@@ -66,14 +66,27 @@ export function AppShell({
               </Link>
             ) : (
               <>
-                <span className="avatar" title={user.name}>
+                <Link
+                  href="/account"
+                  className="avatar"
+                  title={`${user.name} — Account & API tokens`}
+                  aria-label="Account and API tokens"
+                  onClick={() => setOpen(false)}
+                >
                   {user.name
                     .split(" ")
                     .map((n) => n[0])
                     .slice(0, 2)
                     .join("")
                     .toUpperCase()}
-                </span>
+                </Link>
+                <Link
+                  href="/account"
+                  className="text-link text-xs"
+                  onClick={() => setOpen(false)}
+                >
+                  Account
+                </Link>
                 <button
                   type="button"
                   className="text-link text-xs"
@@ -148,6 +161,7 @@ export function AppShell({
         </div>
         <div className="row flow">
           <Link href="/about">About</Link>
+          <Link href="/developers">Developers &amp; API</Link>
           <Link href="/offline">Offline</Link>
           <Link href="/verify">Verify certificate</Link>
           <Link href="/guidelines">Guidelines</Link>

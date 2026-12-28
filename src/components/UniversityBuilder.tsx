@@ -20,6 +20,7 @@ import type {
   AvailablePathCourse,
   LearningPathView as LearningPathViewData,
 } from "@/lib/learningPathsShared";
+import type { PublishUniversityResult } from "@/lib/publish";
 import type { DataModePreference } from "@/lib/types";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
@@ -55,10 +56,84 @@ export type Save = (
   form?: HTMLFormElement,
 ) => void;
 
-function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
+function Settings({
+  uni,
+  save,
+  onPublishedAll,
+}: {
+  uni?: UniversityView;
+  save: Save;
+  onPublishedAll?: (message: string) => void;
+}) {
   const [logoUrl, setLogoUrl] = useState(uni?.logoUrl ?? "");
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const [publishPreview, setPublishPreview] =
+    useState<PublishUniversityResult | null>(null);
+  const [publishBusy, setPublishBusy] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+
+  async function previewPublishAll() {
+    if (!uni) return;
+    setPublishBusy(true);
+    setPublishError(null);
+    try {
+      const res = await fetch(
+        `/api/universities/${encodeURIComponent(uni.id)}/publish?dryRun=true`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as PublishUniversityResult & {
+        error?: string;
+      };
+      if (!res.ok) {
+        setPublishError(data.error || "Could not preview publishing.");
+        setPublishPreview(null);
+        return;
+      }
+      setPublishPreview(data);
+    } catch {
+      setPublishError("Could not reach the server. Check your connection.");
+    } finally {
+      setPublishBusy(false);
+    }
+  }
+
+  async function confirmPublishAll() {
+    if (!uni) return;
+    setPublishBusy(true);
+    setPublishError(null);
+    try {
+      const res = await fetch(
+        `/api/universities/${encodeURIComponent(uni.id)}/publish`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as PublishUniversityResult & {
+        error?: string;
+      };
+      if (!res.ok) {
+        setPublishError(data.error || "Could not publish university.");
+        return;
+      }
+      setPublishPreview(null);
+      const summary =
+        data.published.length > 0
+          ? `Published "${data.university.name}" and ${data.published.length} course${data.published.length === 1 ? "" : "s"}${data.skipped.length > 0 ? ` (${data.skipped.length} skipped)` : ""}.`
+          : `"${data.university.name}" is now public${data.skipped.length > 0 ? ` (${data.skipped.length} course${data.skipped.length === 1 ? "" : "s"} skipped)` : ""}.`;
+      onPublishedAll?.(summary);
+    } catch {
+      setPublishError("Could not reach the server. Check your connection.");
+    } finally {
+      setPublishBusy(false);
+    }
+  }
 
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -336,6 +411,104 @@ function Settings({ uni, save }: { uni?: UniversityView; save: Save }) {
       <button className="btn">
         {uni ? "Save settings" : "Create university"}
       </button>
+      {uni && (
+        <div className="w-full pt-4 mt-2 border-t border-[#d9ded6] space-y-3">
+          <div>
+            <div className="text-sm font-semibold text-[#172f31]">
+              Publish everything at once
+            </div>
+            <small className="block mt-1">
+              Make this university public and set all courses with materials to
+              public in one step. Empty courses are skipped automatically.
+            </small>
+          </div>
+          {publishError && (
+            <div className="text-xs text-[#8A1F11]" role="alert">
+              {publishError}
+            </div>
+          )}
+          {!publishPreview ? (
+            <button
+              type="button"
+              className="btn compact pale"
+              disabled={publishBusy}
+              onClick={() => void previewPublishAll()}
+            >
+              {publishBusy ? "Checking courses..." : "Publish everything"}
+            </button>
+          ) : (
+            <div
+              className="rounded-lg border border-[#b6c5bd] bg-[#fffefa] p-3 space-y-3 text-sm"
+              role="region"
+              aria-label="Confirm publish everything"
+            >
+              <div className="font-semibold text-[#172f31]">
+                Confirm publishing &ldquo;{publishPreview.university.name}&rdquo;
+              </div>
+              <p className="text-xs !m-0">
+                University visibility:{" "}
+                <strong>{publishPreview.university.previousVisibility}</strong> →{" "}
+                <strong>public</strong>
+              </p>
+              {publishPreview.published.length > 0 ? (
+                <div>
+                  <div className="text-xs font-semibold text-[#164a43]">
+                    Courses that will become public (
+                    {publishPreview.published.length}):
+                  </div>
+                  <ul className="list-disc pl-5 mt-1 space-y-0.5 text-xs">
+                    {publishPreview.published.map((c) => (
+                      <li key={c.courseId}>
+                        <strong>{c.title}</strong> ({c.itemCount}{" "}
+                        {c.itemCount === 1 ? "item" : "items"})
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-xs !m-0">
+                  No additional courses will change visibility.
+                </p>
+              )}
+              {publishPreview.skipped.length > 0 && (
+                <div>
+                  <div className="text-xs font-semibold text-[#8c3517]">
+                    Courses that will be skipped (
+                    {publishPreview.skipped.length}):
+                  </div>
+                  <ul className="list-disc pl-5 mt-1 space-y-0.5 text-xs text-[#506763]">
+                    {publishPreview.skipped.map((s) => (
+                      <li key={s.courseId}>
+                        <strong>{s.title || s.courseId}</strong>: {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="row flow">
+                <button
+                  type="button"
+                  className="btn compact"
+                  disabled={publishBusy}
+                  onClick={() => void confirmPublishAll()}
+                >
+                  {publishBusy
+                    ? "Publishing..."
+                    : "Confirm and publish everything"}
+                </button>
+                <button
+                  type="button"
+                  className="btn compact pale"
+                  disabled={publishBusy}
+                  onClick={() => setPublishPreview(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </form>
   );
 }
@@ -935,7 +1108,14 @@ export function UniversityBuilder({
                   />
                   <details className="panel">
                     <summary>Settings</summary>
-                    <Settings uni={uni} save={save} />
+                    <Settings
+                      uni={uni}
+                      save={save}
+                      onPublishedAll={(message) => {
+                        setNotice(message);
+                        router.refresh();
+                      }}
+                    />
                   </details>
                   <People uni={uni} save={save} />
                 </>
