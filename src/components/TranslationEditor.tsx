@@ -1,8 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Languages } from "lucide-react";
-import type { CourseTranslation, Quiz } from "@/lib/types";
+import { Headphones, Languages } from "lucide-react";
+import type {
+  CourseTranslation,
+  CourseTranslationItem,
+  Quiz,
+  TeacherAudioRecording,
+} from "@/lib/types";
 import type { CourseView } from "@/lib/universities";
 import type { Save } from "./UniversityBuilder";
 
@@ -24,8 +29,18 @@ export function TranslationEditor({
     current?.certificateSummary ?? "",
   );
   const [itemEdits, setItemEdits] = useState<
-    Record<string, { title: string; notes: string; transcript: string }>
+    Record<
+      string,
+      {
+        title: string;
+        notes: string;
+        transcript: string;
+        teacherAudio?: TeacherAudioRecording | null;
+      }
+    >
   >({});
+  const [uploadingAudioId, setUploadingAudioId] = useState<string | null>(null);
+  const [audioUploadError, setAudioUploadError] = useState<string | null>(null);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [quizEdits, setQuizEdits] = useState<
     Record<
@@ -61,6 +76,59 @@ export function TranslationEditor({
     setCertificateSummary(tr?.certificateSummary ?? "");
     setItemEdits({});
     setQuizEdits({});
+    setAudioUploadError(null);
+  }
+
+  async function handleTranslationAudioUpload(
+    itemId: string,
+    currentVal: {
+      title: string;
+      notes: string;
+      transcript: string;
+      teacherAudio?: TeacherAudioRecording | null;
+    },
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAudioId(itemId);
+    setAudioUploadError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("scope", "course");
+      fd.append("universityId", universityId);
+      fd.append("courseId", course.id);
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        fileName?: string;
+        fileSize?: number;
+        mimeType?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) {
+        setAudioUploadError(data.error || "Could not upload teacher audio.");
+        return;
+      }
+      setItemEdits((prev) => ({
+        ...prev,
+        [itemId]: {
+          ...currentVal,
+          teacherAudio: {
+            fileUrl: data.url!,
+            fileName: data.fileName,
+            fileSize: data.fileSize,
+            mimeType: data.mimeType,
+          },
+        },
+      }));
+    } catch {
+      setAudioUploadError("Could not upload teacher audio. Check your connection.");
+    } finally {
+      setUploadingAudioId(null);
+      e.target.value = "";
+    }
   }
 
   return (
@@ -73,10 +141,7 @@ export function TranslationEditor({
         className="fields"
         onSubmit={(e) => {
           e.preventDefault();
-          const items: Record<
-            string,
-            { title?: string; notes?: string; transcript?: string }
-          > = {};
+          const items: Record<string, CourseTranslationItem> = {};
           for (const item of course.items) {
             const existingItem = course.translations?.[lang]?.items?.[item.id];
             const edited = itemEdits[item.id];
@@ -85,11 +150,16 @@ export function TranslationEditor({
             const trText = edited
               ? edited.transcript
               : (existingItem?.transcript ?? "");
-            if (t.trim() || n.trim() || trText.trim()) {
+            const trAudio =
+              edited && edited.teacherAudio !== undefined
+                ? edited.teacherAudio
+                : existingItem?.teacherAudio;
+            if (t.trim() || n.trim() || trText.trim() || trAudio?.fileUrl) {
               items[item.id] = {
                 ...(t.trim() ? { title: t } : {}),
                 ...(n.trim() ? { notes: n } : {}),
                 ...(trText.trim() ? { transcript: trText } : {}),
+                ...(trAudio?.fileUrl ? { teacherAudio: trAudio } : {}),
               };
             }
           }
@@ -201,6 +271,7 @@ export function TranslationEditor({
             title: existing?.title ?? "",
             notes: existing?.notes ?? "",
             transcript: existing?.transcript ?? "",
+            teacherAudio: existing?.teacherAudio ?? null,
           };
           const hasTranscript =
             Boolean(item.transcript) ||
@@ -246,9 +317,46 @@ export function TranslationEditor({
                   placeholder={`Translated transcript for "${item.title}"`}
                 />
               )}
+              <div className="row flow items-center pt-1">
+                <label className="btn compact pale cursor-pointer text-xs">
+                  <Headphones size={13} aria-hidden="true" />
+                  {uploadingAudioId === item.id
+                    ? "Uploading recording..."
+                    : val.teacherAudio?.fileName
+                      ? `Teacher audio (${lang}): ${val.teacherAudio.fileName}`
+                      : `Upload teacher audio for ${lang} (optional)`}
+                  <input
+                    type="file"
+                    accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/webm,audio/*"
+                    onChange={(e) =>
+                      void handleTranslationAudioUpload(item.id, val, e)
+                    }
+                    className="hidden"
+                  />
+                </label>
+                {val.teacherAudio && (
+                  <button
+                    type="button"
+                    className="text-link text-xs"
+                    onClick={() =>
+                      setItemEdits((prev) => ({
+                        ...prev,
+                        [item.id]: { ...val, teacherAudio: null },
+                      }))
+                    }
+                  >
+                    Remove audio
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
+        {audioUploadError && (
+          <div className="text-xs text-[#8A1F11]" role="alert">
+            {audioUploadError}
+          </div>
+        )}
         {quizzes.map((quiz) => {
           const exQuiz = course.translations?.[lang]?.quizzes?.[quiz.id];
           const edQuiz = quizEdits[quiz.id] ?? {};

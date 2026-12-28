@@ -41,6 +41,8 @@ export default async function UniversityPage({
       ownerEmail={user.email}
       preferredLanguage={user.preferredLanguage}
       dataMode={user.dataMode}
+      readAloudSpeed={user.readAloudSpeed}
+      readAloudVoices={user.readAloudVoices}
     />
   );
 }

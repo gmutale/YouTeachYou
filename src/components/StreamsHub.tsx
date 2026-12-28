@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { StreamMode } from "@/lib/types";
 import type { LectureStreamView } from "@/lib/vetting";
+import { ReadAloudBlock } from "./ReadAloud";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 
 interface StreamsHubProps {
@@ -590,6 +591,24 @@ export function StreamsHub({
                       <h3 className="font-mono text-xs uppercase tracking-wider text-[#506763]">
                         Session Outline
                       </h3>
+                      {(focusedStream.description ||
+                        focusedStream.syllabusPoints.length > 0) && (
+                        <div className="mt-2">
+                          <ReadAloudBlock
+                            contentType="lesson"
+                            text={[
+                              focusedStream.description,
+                              ...focusedStream.syllabusPoints,
+                            ]
+                              .filter(Boolean)
+                              .join("\n")}
+                            label="Listen to lecture overview"
+                            compact
+                            isGuest={guest}
+                            renderText={false}
+                          />
+                        </div>
+                      )}
                       <ul className="mt-2 space-y-1.5">
                         {focusedStream.syllabusPoints.map((pt, i) => (
                           <li
@@ -620,15 +639,25 @@ export function StreamsHub({
                           focusedStream.streamNotes.map((n) => (
                             <div
                               key={n.id}
-                              className="rounded-lg bg-[#f4f5ef] px-3 py-2 text-xs"
+                              className="rounded-lg bg-[#f4f5ef] px-3 py-2 text-xs space-y-1"
                             >
-                              <span className="font-mono text-[#b6421e] mr-2">
-                                [{n.timestamp}]
-                              </span>
-                              <span className="font-semibold text-[#173e38] mr-1.5">
-                                {n.authorName}:
-                              </span>
-                              <span className="text-[#4A4742]">{n.text}</span>
+                              <div>
+                                <span className="font-mono text-[#b6421e] mr-2">
+                                  [{n.timestamp}]
+                                </span>
+                                <span className="font-semibold text-[#173e38] mr-1.5">
+                                  {n.authorName}:
+                                </span>
+                              </div>
+                              <ReadAloudBlock
+                                contentType="discussion-post"
+                                text={n.text}
+                                label="Listen"
+                                ariaLabel={`Listen to note by ${n.authorName}`}
+                                compact
+                                isGuest={guest}
+                                textClassName="text-[#4A4742] whitespace-pre-wrap"
+                              />
                             </div>
                           ))
                         )}

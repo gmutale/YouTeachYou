@@ -28,6 +28,10 @@ import type {
   DiscussionVisibility,
   OfflineDiscussionPost,
 } from "@/lib/types";
+import {
+  ReadAloudBlock,
+  type ReadAloudLanguageOption,
+} from "./ReadAloud";
 
 interface PostView {
   id: string;
@@ -70,6 +74,9 @@ interface DiscussionPanelProps {
   isEditor: boolean;
   offlineKey?: CryptoKey | null;
   offlinePosts?: OfflineDiscussionPost[];
+  languageTag?: string;
+  availableLanguages?: ReadAloudLanguageOption[];
+  onSelectLanguage?: (languageKey: string) => void;
   onNotice?: (msg: string) => void;
 }
 
@@ -87,6 +94,9 @@ export function DiscussionPanel({
   isEditor,
   offlineKey = null,
   offlinePosts,
+  languageTag = "en",
+  availableLanguages,
+  onSelectLanguage,
   onNotice,
 }: DiscussionPanelProps) {
   const isOfflineMode = offlinePosts !== undefined;
@@ -486,7 +496,18 @@ export function DiscussionPanel({
                   </span>
                 </div>
 
-                <p className="whitespace-pre-wrap">{post.body}</p>
+                <ReadAloudBlock
+                  contentType="discussion-post"
+                  text={post.body}
+                  languageTag={languageTag}
+                  label="Listen"
+                  ariaLabel={`Listen to post by ${post.authorDisplayName}`}
+                  compact
+                  isGuest={!ownerEmail || isOfflineMode}
+                  textClassName="whitespace-pre-wrap"
+                  availableLanguages={availableLanguages}
+                  onSelectLanguage={onSelectLanguage}
+                />
 
                 {post.heldReason && (
                   <p className="text-[#8A1F11] opacity-90">{post.heldReason}</p>

@@ -22,6 +22,7 @@ import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
 import { DataModeControl } from "./DataModeControl";
 import { EmailUpgradePanel } from "./EmailUpgradePanel";
+import { ReadAloudSettings } from "./ReadAloud";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
 
@@ -34,6 +35,8 @@ type Props = {
   ownerEmail?: string;
   preferredLanguage?: string;
   dataMode?: DataModePreference;
+  readAloudSpeed?: number;
+  readAloudVoices?: Record<string, string>;
   courseId?: string;
   requestedId?: string;
 };
@@ -375,6 +378,8 @@ export function UniversityBuilder({
   ownerEmail = "",
   preferredLanguage,
   dataMode = "auto",
+  readAloudSpeed,
+  readAloudVoices,
   courseId,
   requestedId,
 }: Props) {
@@ -813,6 +818,12 @@ export function UniversityBuilder({
                 </div>
               )}
               <DataModeControl initialMode={dataMode} isGuest={guest} />
+              <ReadAloudSettings
+                preferredLanguage={preferredLanguage}
+                isGuest={guest}
+                initialSpeed={readAloudSpeed}
+                initialVoices={readAloudVoices}
+              />
               {!guest && <EmailUpgradePanel onNotice={setNotice} />}
               {(uni.owner || uni.editor) && (
                 <StudentManager

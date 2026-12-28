@@ -47,10 +47,20 @@ import {
   universityBrandStyle,
 } from "@/lib/branding";
 import { effectiveScheduleWindow, evaluateSchedule } from "@/lib/schedule";
+import {
+  formatLanguageName,
+  normalizeLanguageTag,
+  type TeacherAudioOption,
+} from "@/lib/readAloud";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { CertificatesPanel } from "./CertificatesPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { QuizPanel } from "./QuizPanel";
+import {
+  ReadAloudBlock,
+  type ReadAloudLanguageOption,
+  ReadAloudSettings,
+} from "./ReadAloud";
 import { ScheduleBadge } from "./ScheduleControls";
 
 interface OnlineProfile {
@@ -921,6 +931,8 @@ export function OfflineLibrary() {
         </div>
       )}
 
+      <ReadAloudSettings isGuest />
+
       {courses.length === 0 ? (
         <section className="panel space-y-2">
           <h2>No offline courses saved yet</h2>
@@ -942,6 +954,28 @@ export function OfflineLibrary() {
               activeLang !== "default"
                 ? pkg.translations?.[activeLang]
                 : undefined;
+            const originalLangTag = normalizeLanguageTag(pkg.language, "en");
+            const activeLangTag =
+              activeLang !== "default"
+                ? normalizeLanguageTag(activeLang, originalLangTag)
+                : originalLangTag;
+            const selectCourseLang = (nextLang: string) =>
+              setLangByCourse((prev) => ({
+                ...prev,
+                [pkg.courseId]: nextLang,
+              }));
+            const courseLangOptions: ReadAloudLanguageOption[] = [
+              {
+                key: "default",
+                tag: originalLangTag,
+                label: formatLanguageName(originalLangTag),
+              },
+              ...langs.map((code) => ({
+                key: code,
+                tag: normalizeLanguageTag(code),
+                label: formatLanguageName(code),
+              })),
+            ];
             const sizeLabel = formatBytes(estimatePackageBytes(pkg));
             const uniWindow = {
               startsAt: pkg.universityStartsAt,
@@ -993,9 +1027,20 @@ export function OfflineLibrary() {
                       </div>
                     )}
                     {courseStatus.active && (tr?.description || pkg.description) && (
-                      <p className="text-sm opacity-85 mt-1">
-                        {tr?.description || pkg.description}
-                      </p>
+                      <div className="mt-1.5">
+                        <ReadAloudBlock
+                          contentType="lesson"
+                          text={tr?.description || pkg.description || ""}
+                          languageTag={activeLangTag}
+                          label="Listen"
+                          ariaLabel={`Listen to overview for ${tr?.title || pkg.title}`}
+                          compact
+                          isGuest
+                          textClassName="text-sm opacity-85 whitespace-pre-wrap"
+                          availableLanguages={courseLangOptions}
+                          onSelectLanguage={selectCourseLang}
+                        />
+                      </div>
                     )}
                   </div>
 
@@ -1011,7 +1056,9 @@ export function OfflineLibrary() {
                           }))
                         }
                       >
-                        <option value="default">Original language</option>
+                        <option value="default">
+                          Original ({formatLanguageName(originalLangTag)})
+                        </option>
                         {langs.map((code) => (
                           <option key={code} value={code}>
                             {code}
@@ -1069,11 +1116,66 @@ export function OfflineLibrary() {
                         const itemStatus = evaluateSchedule(
                           effectiveScheduleWindow(courseEffective, item),
                         );
+                        const itemDisplayTitle = trItem?.title || item.title;
+                        const itemDisplayNotes = trItem?.notes || item.notes;
+                        const rawOfflineTeacherAudio =
+                          activeLang !== "default"
+                            ? item.teacherAudioByLang?.[activeLang]
+                            : item.teacherAudio;
+                        const offlineTeacherAudio:
+                          | TeacherAudioOption
+                          | undefined = rawOfflineTeacherAudio?.dataUrl
+                          ? {
+                              url: rawOfflineTeacherAudio.dataUrl,
+                              fileName: rawOfflineTeacherAudio.fileName,
+                              mimeType: rawOfflineTeacherAudio.mimeType,
+                              size: rawOfflineTeacherAudio.size,
+                              languageTag: activeLangTag,
+                              languageLabel: formatLanguageName(activeLangTag),
+                            }
+                          : undefined;
+                        const itemLangOptions: ReadAloudLanguageOption[] = [
+                          {
+                            key: "default",
+                            tag: originalLangTag,
+                            label: formatLanguageName(originalLangTag),
+                            teacherAudio: item.teacherAudio?.dataUrl
+                              ? {
+                                  url: item.teacherAudio.dataUrl,
+                                  fileName: item.teacherAudio.fileName,
+                                  mimeType: item.teacherAudio.mimeType,
+                                  size: item.teacherAudio.size,
+                                  languageTag: originalLangTag,
+                                  languageLabel:
+                                    formatLanguageName(originalLangTag),
+                                }
+                              : undefined,
+                          },
+                          ...langs.map((code) => {
+                            const norm = normalizeLanguageTag(code);
+                            const langAudio = item.teacherAudioByLang?.[code];
+                            return {
+                              key: code,
+                              tag: norm,
+                              label: formatLanguageName(code),
+                              teacherAudio: langAudio?.dataUrl
+                                ? {
+                                    url: langAudio.dataUrl,
+                                    fileName: langAudio.fileName,
+                                    mimeType: langAudio.mimeType,
+                                    size: langAudio.size,
+                                    languageTag: norm,
+                                    languageLabel: formatLanguageName(code),
+                                  }
+                                : undefined,
+                            };
+                          }),
+                        ];
                         return (
                           <article key={item.id} className="entry">
                             <div className="kicker">{item.type}</div>
                             <div className="font-semibold">
-                              {trItem?.title || item.title}
+                              {itemDisplayTitle}
                             </div>
                             {(item.startsAt || item.endsAt) && (
                               <div className="mt-1">
@@ -1092,10 +1194,39 @@ export function OfflineLibrary() {
                               </p>
                             ) : (
                               <>
-                                {(trItem?.notes || item.notes) && (
-                                  <p className="text-xs opacity-85 mt-1">
-                                    {trItem?.notes || item.notes}
-                                  </p>
+                                {(itemDisplayNotes ||
+                                  offlineTeacherAudio ||
+                                  itemDisplayTitle) && (
+                                  <div className="mt-1.5">
+                                    <ReadAloudBlock
+                                      contentType={
+                                        item.type === "project"
+                                          ? "assignment-instructions"
+                                          : "lesson"
+                                      }
+                                      text={
+                                        itemDisplayNotes || itemDisplayTitle
+                                      }
+                                      languageTag={activeLangTag}
+                                      label={
+                                        item.type === "project"
+                                          ? "Listen to instructions"
+                                          : "Listen"
+                                      }
+                                      ariaLabel={
+                                        item.type === "project"
+                                          ? `Listen to assignment instructions for ${itemDisplayTitle}`
+                                          : `Listen to ${itemDisplayTitle}`
+                                      }
+                                      compact
+                                      isGuest
+                                      renderText={Boolean(itemDisplayNotes)}
+                                      textClassName="text-xs opacity-85 whitespace-pre-wrap"
+                                      teacherAudio={offlineTeacherAudio}
+                                      availableLanguages={itemLangOptions}
+                                      onSelectLanguage={selectCourseLang}
+                                    />
+                                  </div>
                                 )}
                                 {(item.embeddedDataUrl ||
                                   item.variantLabel ||
@@ -1171,7 +1302,7 @@ export function OfflineLibrary() {
                                       )}
                                     {(trItem?.transcript || item.transcript) && (
                                       <section
-                                        aria-label={`Transcript for ${trItem?.title || item.title}`}
+                                        aria-label={`Transcript for ${itemDisplayTitle}`}
                                         className="rounded border border-[#d9ded6] bg-white p-2.5 space-y-1"
                                       >
                                         <div className="row gap-1 text-xs font-semibold text-[#164a43]">
@@ -1187,10 +1318,27 @@ export function OfflineLibrary() {
                                               </span>
                                             )}
                                         </div>
-                                        <div className="whitespace-pre-wrap text-xs leading-relaxed text-[#172f31]">
-                                          {trItem?.transcript ||
-                                            item.transcript}
-                                        </div>
+                                        <ReadAloudBlock
+                                          contentType="transcript"
+                                          text={
+                                            trItem?.transcript ||
+                                            item.transcript ||
+                                            ""
+                                          }
+                                          languageTag={
+                                            trItem?.transcript &&
+                                            activeLang !== "default"
+                                              ? activeLangTag
+                                              : originalLangTag
+                                          }
+                                          label="Listen to transcript"
+                                          ariaLabel={`Listen to transcript for ${itemDisplayTitle}`}
+                                          compact
+                                          isGuest
+                                          textClassName="whitespace-pre-wrap text-xs leading-relaxed text-[#172f31]"
+                                          availableLanguages={itemLangOptions}
+                                          onSelectLanguage={selectCourseLang}
+                                        />
                                       </section>
                                     )}
                                   </div>
@@ -1202,6 +1350,10 @@ export function OfflineLibrary() {
                                     universityId={pkg.universityId}
                                     courseId={pkg.courseId}
                                     itemId={item.id}
+                                    instructions={itemDisplayNotes}
+                                    languageTag={activeLangTag}
+                                    availableLanguages={itemLangOptions}
+                                    onSelectLanguage={selectCourseLang}
                                     isEditor={false}
                                     onNotice={setNotice}
                                   />
@@ -1215,6 +1367,9 @@ export function OfflineLibrary() {
                                   offlineQuizzes={pkg.quizzes ?? []}
                                   isEditor={false}
                                   translation={tr}
+                                  languageTag={activeLangTag}
+                                  availableLanguages={courseLangOptions}
+                                  onSelectLanguage={selectCourseLang}
                                   onNotice={setNotice}
                                 />
                                 <DiscussionPanel
@@ -1225,6 +1380,9 @@ export function OfflineLibrary() {
                                   offlineKey={unlockedKey}
                                   offlinePosts={pkg.discussions?.[item.id] ?? []}
                                   isEditor={false}
+                                  languageTag={activeLangTag}
+                                  availableLanguages={courseLangOptions}
+                                  onSelectLanguage={selectCourseLang}
                                   onNotice={setNotice}
                                 />
                               </>
@@ -1241,6 +1399,9 @@ export function OfflineLibrary() {
                       offlineQuizzes={pkg.quizzes ?? []}
                       isEditor={false}
                       translation={tr}
+                      languageTag={activeLangTag}
+                      availableLanguages={courseLangOptions}
+                      onSelectLanguage={selectCourseLang}
                       onNotice={setNotice}
                     />
                     {pkg.certificates && pkg.certificates.length > 0 && (

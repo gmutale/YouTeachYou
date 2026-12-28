@@ -9,6 +9,7 @@ import {
   CopyPlus,
   Download,
   ExternalLink,
+  Headphones,
   Lock,
   Plus,
   Trash2,
@@ -20,13 +21,27 @@ import {
 } from "@/lib/branding";
 import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
 import { formatMediaSize } from "@/lib/mediaVariants";
+import {
+  COMMON_LANGUAGE_OPTIONS,
+  formatLanguageName,
+  normalizeLanguageTag,
+  type TeacherAudioOption,
+} from "@/lib/readAloud";
 import { effectiveScheduleWindow, type ScheduleWindow } from "@/lib/schedule";
-import type { CuratedItem, DataModePreference } from "@/lib/types";
+import type {
+  CuratedItem,
+  DataModePreference,
+  TeacherAudioRecording,
+} from "@/lib/types";
 import { type CourseView, type UniversityView } from "@/lib/universities";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { MediaItemPlayer } from "./MediaItemPlayer";
 import { QuizPanel } from "./QuizPanel";
+import {
+  ReadAloudBlock,
+  type ReadAloudLanguageOption,
+} from "./ReadAloud";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { ShareLink } from "./ShareLink";
 import { CourseCover } from "./CourseCover";
@@ -76,6 +91,23 @@ export function CourseForm({
           maxLength={200}
           defaultValue={course?.department}
         />
+      </label>
+      <label>
+        Course language (for read-aloud voices, e.g. en, es, fr, sw, ny, bem)
+        <input
+          name="language"
+          maxLength={40}
+          list="yty-course-language-options"
+          placeholder="en"
+          defaultValue={course?.language ?? ""}
+        />
+        <datalist id="yty-course-language-options">
+          {COMMON_LANGUAGE_OPTIONS.map((opt) => (
+            <option key={opt.tag} value={opt.tag}>
+              {opt.label}
+            </option>
+          ))}
+        </datalist>
       </label>
       <label>
         Course description
@@ -151,6 +183,50 @@ function MaterialForm({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadProcessing, setUploadProcessing] = useState(false);
+  const [teacherAudio, setTeacherAudio] = useState<TeacherAudioRecording | null>(
+    item?.teacherAudio ?? null,
+  );
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  async function handleTeacherAudioUpload(
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAudio(true);
+    setAudioError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("scope", "course");
+      fd.append("universityId", universityId);
+      fd.append("courseId", courseId);
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        fileName?: string;
+        fileSize?: number;
+        mimeType?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) {
+        setAudioError(data.error || "Could not upload teacher recording.");
+        return;
+      }
+      setTeacherAudio({
+        fileUrl: data.url,
+        fileName: data.fileName,
+        fileSize: data.fileSize,
+        mimeType: data.mimeType,
+      });
+    } catch {
+      setAudioError("Could not upload recording. Check your connection.");
+    } finally {
+      setUploadingAudio(false);
+      e.target.value = "";
+    }
+  }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -208,6 +284,7 @@ function MaterialForm({
             item: {
               ...Object.fromEntries(new FormData(form)),
               ...uploaded,
+              teacherAudio,
             },
           },
           form,
@@ -269,6 +346,43 @@ function MaterialForm({
             {uploadError}
           </div>
         )}
+      </div>
+      <div className="w-full space-y-1.5">
+        <div className="row flow">
+          <label className="btn compact pale cursor-pointer">
+            <Headphones size={15} />
+            {uploadingAudio
+              ? "Uploading recording..."
+              : teacherAudio?.fileName
+                ? `Teacher audio: ${teacherAudio.fileName}`
+                : "Attach teacher read-aloud recording (optional audio)"}
+            <input
+              type="file"
+              accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/webm,audio/*"
+              onChange={handleTeacherAudioUpload}
+              className="hidden"
+            />
+          </label>
+          {teacherAudio && (
+            <button
+              type="button"
+              className="text-link text-xs"
+              onClick={() => setTeacherAudio(null)}
+            >
+              Remove recording
+            </button>
+          )}
+        </div>
+        {audioError && (
+          <div className="text-xs text-[#8A1F11]" role="alert">
+            {audioError}
+          </div>
+        )}
+        <small className="block">
+          Learners can choose your recording instead of their device&apos;s
+          built-in voice. You can also attach per-language recordings in
+          Translations.
+        </small>
       </div>
       {(uploaded.mimeType?.startsWith("video/") ||
         uploaded.mimeType?.startsWith("audio/") ||
@@ -352,9 +466,38 @@ export function CourseCard({
 
   const activeTranslation =
     selectedLang !== "default" ? c.translations?.[selectedLang] : undefined;
+  const originalLanguageTag = normalizeLanguageTag(c.language, "en");
+  const activeLanguageTag =
+    selectedLang !== "default"
+      ? normalizeLanguageTag(selectedLang, originalLanguageTag)
+      : originalLanguageTag;
   const displayTitle = activeTranslation?.title || c.title;
   const displayDescription = activeTranslation?.description || c.description;
   const packageSummary = c.study ? calculateCoursePackageSizes(c.items) : null;
+
+  async function handleSelectLanguage(val: string) {
+    setSelectedLang(val);
+    if (!guest) {
+      await fetch("/api/account/language", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: val }),
+      }).catch(() => {});
+    }
+  }
+
+  const courseLanguageOptions: ReadAloudLanguageOption[] = [
+    {
+      key: "default",
+      tag: originalLanguageTag,
+      label: formatLanguageName(originalLanguageTag),
+    },
+    ...availableLanguages.map((lang) => ({
+      key: lang,
+      tag: normalizeLanguageTag(lang),
+      label: formatLanguageName(lang),
+    })),
+  ];
 
   async function handleCopyCourse() {
     const destId = targetId || copyTargets[0]?.id;
@@ -447,7 +590,23 @@ export function CourseCard({
         </span>
       </summary>
       <div className="course-body">
-        <p>{displayDescription}</p>
+        {displayDescription && (
+          <div className="mb-3">
+            <ReadAloudBlock
+              contentType="lesson"
+              text={displayDescription}
+              languageTag={activeLanguageTag}
+              label="Listen"
+              ariaLabel={`Listen to overview for ${displayTitle}`}
+              compact
+              locked={c.locked}
+              isGuest={guest}
+              textClassName="whitespace-pre-wrap"
+              availableLanguages={courseLanguageOptions}
+              onSelectLanguage={(k) => void handleSelectLanguage(k)}
+            />
+          </div>
+        )}
         {(c.startsAt || c.endsAt || uni.startsAt || uni.endsAt) && (
           <div className="mb-3">
             <ScheduleBadge
@@ -464,19 +623,11 @@ export function CourseCard({
               <select
                 aria-label="Course language"
                 value={selectedLang}
-                onChange={async (e) => {
-                  const val = e.target.value;
-                  setSelectedLang(val);
-                  if (!guest) {
-                    await fetch("/api/account/language", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ language: val }),
-                    }).catch(() => {});
-                  }
-                }}
+                onChange={(e) => void handleSelectLanguage(e.target.value)}
               >
-                <option value="default">Original</option>
+                <option value="default">
+                  Original ({formatLanguageName(originalLanguageTag)})
+                </option>
                 {availableLanguages.map((lang) => (
                   <option key={lang} value={lang}>
                     {lang}
@@ -641,6 +792,59 @@ export function CourseCard({
           const trItem = activeTranslation?.items?.[item.id];
           const itemTitle = trItem?.title || item.title;
           const itemNotes = item.locked ? undefined : trItem?.notes || item.notes;
+          const rawActiveTeacherAudio =
+            selectedLang !== "default"
+              ? trItem?.teacherAudio
+              : item.teacherAudio;
+          const activeTeacherAudio: TeacherAudioOption | undefined =
+            !item.locked && rawActiveTeacherAudio?.fileUrl
+              ? {
+                  url: rawActiveTeacherAudio.fileUrl,
+                  fileName: rawActiveTeacherAudio.fileName,
+                  mimeType: rawActiveTeacherAudio.mimeType,
+                  size: rawActiveTeacherAudio.fileSize,
+                  languageTag: activeLanguageTag,
+                  languageLabel: formatLanguageName(activeLanguageTag),
+                }
+              : undefined;
+          const itemLanguageOptions: ReadAloudLanguageOption[] = [
+            {
+              key: "default",
+              tag: originalLanguageTag,
+              label: formatLanguageName(originalLanguageTag),
+              teacherAudio: item.teacherAudio?.fileUrl
+                ? {
+                    url: item.teacherAudio.fileUrl,
+                    fileName: item.teacherAudio.fileName,
+                    mimeType: item.teacherAudio.mimeType,
+                    size: item.teacherAudio.fileSize,
+                    languageTag: originalLanguageTag,
+                    languageLabel: formatLanguageName(originalLanguageTag),
+                  }
+                : undefined,
+            },
+            ...availableLanguages.map((lang) => {
+              const langTrAudio =
+                c.translations?.[lang]?.items?.[item.id]?.teacherAudio;
+              const normTag = normalizeLanguageTag(lang);
+              return {
+                key: lang,
+                tag: normTag,
+                label: formatLanguageName(lang),
+                teacherAudio: langTrAudio?.fileUrl
+                  ? {
+                      url: langTrAudio.fileUrl,
+                      fileName: langTrAudio.fileName,
+                      mimeType: langTrAudio.mimeType,
+                      size: langTrAudio.fileSize,
+                      languageTag: normTag,
+                      languageLabel: formatLanguageName(lang),
+                    }
+                  : undefined,
+              };
+            }),
+          ];
+          const itemTextForSpeech = itemNotes || itemTitle;
           return (
             <article key={item.id} className="entry">
               <div className="row items-start">
@@ -692,8 +896,36 @@ export function CourseCard({
                       start time.
                     </p>
                   )}
-                  {itemNotes && (
-                    <p className="whitespace-pre-wrap">{itemNotes}</p>
+                  {!item.locked && (itemNotes || activeTeacherAudio || itemTitle) && (
+                    <div className="mt-1.5">
+                      <ReadAloudBlock
+                        contentType={
+                          item.type === "project"
+                            ? "assignment-instructions"
+                            : "lesson"
+                        }
+                        text={itemTextForSpeech}
+                        languageTag={activeLanguageTag}
+                        label={
+                          item.type === "project"
+                            ? "Listen to instructions"
+                            : "Listen"
+                        }
+                        ariaLabel={
+                          item.type === "project"
+                            ? `Listen to assignment instructions for ${itemTitle}`
+                            : `Listen to ${itemTitle}`
+                        }
+                        compact
+                        locked={item.locked}
+                        isGuest={guest}
+                        renderText={Boolean(itemNotes)}
+                        textClassName="whitespace-pre-wrap"
+                        teacherAudio={activeTeacherAudio}
+                        availableLanguages={itemLanguageOptions}
+                        onSelectLanguage={(k) => void handleSelectLanguage(k)}
+                      />
+                    </div>
                   )}
                   {!item.locked && (item.fileUrl || item.transcript) && (
                     <MediaItemPlayer
@@ -708,6 +940,9 @@ export function CourseCard({
                       transcript={item.transcript}
                       translatedTranscript={trItem?.transcript}
                       selectedLanguage={selectedLang}
+                      courseLanguage={originalLanguageTag}
+                      availableLanguages={itemLanguageOptions}
+                      onSelectLanguage={(k) => void handleSelectLanguage(k)}
                       learnerDataMode={dataMode}
                       universityLowDataDefault={Boolean(uni.defaultLowDataMode)}
                       isEditor={uni.editor}
@@ -780,6 +1015,10 @@ export function CourseCard({
                   universityId={uni.id}
                   courseId={c.id}
                   itemId={item.id}
+                  instructions={itemNotes}
+                  languageTag={activeLanguageTag}
+                  availableLanguages={itemLanguageOptions}
+                  onSelectLanguage={(k) => void handleSelectLanguage(k)}
                   isEditor={uni.editor}
                   onNotice={onNotice}
                 />
@@ -792,6 +1031,9 @@ export function CourseCard({
                   ownerEmail={ownerEmail}
                   isEditor={uni.editor}
                   translation={activeTranslation}
+                  languageTag={activeLanguageTag}
+                  availableLanguages={courseLanguageOptions}
+                  onSelectLanguage={(k) => void handleSelectLanguage(k)}
                   onNotice={onNotice}
                 />
               )}
@@ -802,6 +1044,9 @@ export function CourseCard({
                   itemId={item.id}
                   ownerEmail={ownerEmail}
                   isEditor={uni.editor}
+                  languageTag={activeLanguageTag}
+                  availableLanguages={courseLanguageOptions}
+                  onSelectLanguage={(k) => void handleSelectLanguage(k)}
                   onNotice={onNotice}
                 />
               )}
@@ -815,6 +1060,9 @@ export function CourseCard({
             ownerEmail={ownerEmail}
             isEditor={uni.editor}
             translation={activeTranslation}
+            languageTag={activeLanguageTag}
+            availableLanguages={courseLanguageOptions}
+            onSelectLanguage={(k) => void handleSelectLanguage(k)}
             onNotice={onNotice}
           />
         )}

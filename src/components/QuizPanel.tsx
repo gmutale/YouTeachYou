@@ -29,12 +29,20 @@ import {
   THINKING_PROMPT_STYLES,
   type VisibleQuizAttemptView,
 } from "@/lib/quizShared";
+import {
+  formatQuizQuestionForSpeech,
+  splitIntoSentences,
+} from "@/lib/readAloud";
 import type {
   CourseTranslation,
   Quiz,
   QuizQuestionType,
   ThinkingPromptStyle,
 } from "@/lib/types";
+import {
+  ReadAloudBlock,
+  type ReadAloudLanguageOption,
+} from "./ReadAloud";
 
 interface DraftQuestion {
   id: string;
@@ -71,6 +79,9 @@ interface QuizPanelProps {
   offlineKey?: CryptoKey | null;
   offlineQuizzes?: Quiz[];
   translation?: CourseTranslation;
+  languageTag?: string;
+  availableLanguages?: ReadAloudLanguageOption[];
+  onSelectLanguage?: (languageKey: string) => void;
   onNotice?: (msg: string) => void;
 }
 
@@ -83,6 +94,9 @@ export function QuizPanel({
   offlineKey = null,
   offlineQuizzes,
   translation,
+  languageTag = "en",
+  availableLanguages,
+  onSelectLanguage,
   onNotice,
 }: QuizPanelProps) {
   const isOfflineMode = offlineQuizzes !== undefined;
@@ -849,7 +863,20 @@ export function QuizPanel({
                   <div className="kicker">Thinking quiz</div>
                   <h3 className="text-sm font-semibold">{quizTitle}</h3>
                   {quizInstructions && (
-                    <p className="opacity-85 mt-0.5">{quizInstructions}</p>
+                    <div className="mt-1">
+                      <ReadAloudBlock
+                        contentType="assignment-instructions"
+                        text={quizInstructions}
+                        languageTag={languageTag}
+                        label="Listen to instructions"
+                        ariaLabel={`Listen to instructions for ${quizTitle}`}
+                        compact
+                        isGuest={!ownerEmail || isOfflineMode}
+                        textClassName="opacity-85 whitespace-pre-wrap"
+                        availableLanguages={availableLanguages}
+                        onSelectLanguage={onSelectLanguage}
+                      />
+                    </div>
                   )}
                 </div>
                 {isEditor && !isOfflineMode && (
@@ -884,136 +911,230 @@ export function QuizPanel({
                     q.options?.map((opt, oi) => trQ?.options?.[oi] || opt) ?? [];
                   const explanationText = trQ?.explanation || q.explanation;
                   const fb = feedbackByQ.get(q.id);
+                  const speechText = formatQuizQuestionForSpeech({
+                    index: idx,
+                    prompt: promptText,
+                    options: q.type === "mcq" ? options : undefined,
+                  });
+                  const promptHeader = formatQuizQuestionForSpeech({
+                    index: idx,
+                    prompt: promptText,
+                  });
+                  const promptSentenceCount =
+                    splitIntoSentences(promptHeader).length;
+                  const optionSentenceRanges: Array<{
+                    start: number;
+                    end: number;
+                  }> = [];
+                  if (q.type === "mcq") {
+                    let cursor = promptSentenceCount;
+                    options.forEach((opt, oi) => {
+                      const trimmed = opt.trim();
+                      const ended = /[.!?。！？؟।]$/.test(trimmed)
+                        ? trimmed
+                        : `${trimmed}.`;
+                      const count = splitIntoSentences(
+                        `Option ${oi + 1}: ${ended}`,
+                      ).length;
+                      optionSentenceRanges.push({
+                        start: cursor,
+                        end: cursor + count,
+                      });
+                      cursor += count;
+                    });
+                  }
 
                   return (
-                    <fieldset
+                    <ReadAloudBlock
                       key={q.id}
-                      className="rounded-lg border p-3 space-y-2"
+                      contentType="quiz-question"
+                      text={speechText}
+                      languageTag={languageTag}
+                      label={`Listen to question ${idx + 1}`}
+                      ariaLabel={`Listen to question ${idx + 1}${q.type === "mcq" ? " and answer options" : ""}`}
+                      compact
+                      isGuest={!ownerEmail || isOfflineMode}
+                      availableLanguages={availableLanguages}
+                      onSelectLanguage={onSelectLanguage}
                     >
-                      <legend className="font-semibold px-1">
-                        {idx + 1}. {promptText}
-                      </legend>
-
-                      {q.type === "mcq" && (
-                        <div className="space-y-1.5" role="radiogroup" aria-label={promptText}>
-                          {options.map((opt, oi) => (
-                            <label
-                              key={oi}
-                              className="flex items-start gap-2 cursor-pointer"
-                            >
-                              <input
-                                type="radio"
-                                name={key}
-                                checked={mcqByKey[key] === oi}
-                                onChange={() =>
-                                  setMcqByKey((prev) => ({
-                                    ...prev,
-                                    [key]: oi,
-                                  }))
+                      {({ activeSentenceIndex }) => {
+                        const promptActive =
+                          activeSentenceIndex !== null &&
+                          activeSentenceIndex < promptSentenceCount;
+                        return (
+                          <fieldset className="rounded-lg border p-3 space-y-2">
+                            <legend className="font-semibold px-1">
+                              <span
+                                className={
+                                  promptActive
+                                    ? "read-aloud-sentence-active"
+                                    : undefined
                                 }
-                              />
-                              <span>{opt}</span>
-                            </label>
-                          ))}
-                        </div>
-                      )}
+                                data-read-aloud-active={
+                                  promptActive ? "true" : undefined
+                                }
+                              >
+                                {idx + 1}. {promptText}
+                              </span>
+                            </legend>
 
-                      {q.type === "short" && (
-                        <label>
-                          Your answer
-                          <input
-                            type="text"
-                            value={shortByKey[key] ?? ""}
-                            onChange={(e) =>
-                              setShortByKey((prev) => ({
-                                ...prev,
-                                [key]: e.target.value,
-                              }))
-                            }
-                            placeholder="Type a short answer..."
-                          />
-                        </label>
-                      )}
-
-                      {q.type === "open" && (
-                        <div className="space-y-2">
-                          <label>
-                            Your thinking
-                            <textarea
-                              rows={3}
-                              value={openByKey[key] ?? ""}
-                              onChange={(e) =>
-                                setOpenByKey((prev) => ({
-                                  ...prev,
-                                  [key]: e.target.value,
-                                }))
-                              }
-                              placeholder="Explain your reasoning..."
-                            />
-                          </label>
-                          {q.allowPhoto !== false && (
-                            <label className="btn compact pale cursor-pointer inline-flex">
-                              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                              {photoByKey[key]?.name || "Attach photo (optional)"}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0] ?? null;
-                                  if (f && f.size > MAX_OFFLINE_ATTACHMENT_BYTES) {
-                                    onNotice?.("Photo must be 10 MB or smaller.");
-                                    e.target.value = "";
-                                    return;
-                                  }
-                                  setPhotoByKey((prev) => ({
-                                    ...prev,
-                                    [key]: f,
-                                  }));
-                                }}
-                              />
-                            </label>
-                          )}
-                        </div>
-                      )}
-
-                      {fb && (
-                        <div
-                          className="rounded-lg border bg-[#faf9f4] p-2.5 space-y-1"
-                          role="status"
-                        >
-                          <div className="font-semibold inline-flex items-center gap-1.5">
-                            {fb.outcome === "clicked" ? (
-                              <>
-                                <CheckCircle2
-                                  className="h-3.5 w-3.5 text-[#1F6F54]"
-                                  aria-hidden="true"
-                                />
-                                What clicked
-                              </>
-                            ) : fb.outcome === "revisit" ? (
-                              <>
-                                <RotateCcw
-                                  className="h-3.5 w-3.5 text-[#8A1F11]"
-                                  aria-hidden="true"
-                                />
-                                Worth another look
-                              </>
-                            ) : (
-                              <>
-                                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                                Saved for teacher feedback
-                              </>
+                            {q.type === "mcq" && (
+                              <div
+                                className="space-y-1.5"
+                                role="radiogroup"
+                                aria-label={promptText}
+                              >
+                                {options.map((opt, oi) => {
+                                  const range = optionSentenceRanges[oi];
+                                  const optActive =
+                                    activeSentenceIndex !== null &&
+                                    Boolean(range) &&
+                                    activeSentenceIndex >= range.start &&
+                                    activeSentenceIndex < range.end;
+                                  return (
+                                    <label
+                                      key={oi}
+                                      className="flex items-start gap-2 cursor-pointer"
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={key}
+                                        checked={mcqByKey[key] === oi}
+                                        onChange={() =>
+                                          setMcqByKey((prev) => ({
+                                            ...prev,
+                                            [key]: oi,
+                                          }))
+                                        }
+                                      />
+                                      <span
+                                        className={
+                                          optActive
+                                            ? "read-aloud-sentence-active"
+                                            : undefined
+                                        }
+                                        data-read-aloud-active={
+                                          optActive ? "true" : undefined
+                                        }
+                                      >
+                                        {opt}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
                             )}
-                          </div>
-                          {explanationText && (
-                            <p className="opacity-90 whitespace-pre-wrap">
-                              <strong>Explanation:</strong> {explanationText}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </fieldset>
+
+                            {q.type === "short" && (
+                              <label>
+                                Your answer
+                                <input
+                                  type="text"
+                                  value={shortByKey[key] ?? ""}
+                                  onChange={(e) =>
+                                    setShortByKey((prev) => ({
+                                      ...prev,
+                                      [key]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Type a short answer..."
+                                />
+                              </label>
+                            )}
+
+                            {q.type === "open" && (
+                              <div className="space-y-2">
+                                <label>
+                                  Your thinking
+                                  <textarea
+                                    rows={3}
+                                    value={openByKey[key] ?? ""}
+                                    onChange={(e) =>
+                                      setOpenByKey((prev) => ({
+                                        ...prev,
+                                        [key]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Explain your reasoning..."
+                                  />
+                                </label>
+                                {q.allowPhoto !== false && (
+                                  <label className="btn compact pale cursor-pointer inline-flex">
+                                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                    {photoByKey[key]?.name || "Attach photo (optional)"}
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0] ?? null;
+                                        if (f && f.size > MAX_OFFLINE_ATTACHMENT_BYTES) {
+                                          onNotice?.("Photo must be 10 MB or smaller.");
+                                          e.target.value = "";
+                                          return;
+                                        }
+                                        setPhotoByKey((prev) => ({
+                                          ...prev,
+                                          [key]: f,
+                                        }));
+                                      }}
+                                    />
+                                  </label>
+                                )}
+                              </div>
+                            )}
+
+                            {fb && (
+                              <div
+                                className="rounded-lg border bg-[#faf9f4] p-2.5 space-y-1"
+                                role="status"
+                              >
+                                <div className="font-semibold inline-flex items-center gap-1.5">
+                                  {fb.outcome === "clicked" ? (
+                                    <>
+                                      <CheckCircle2
+                                        className="h-3.5 w-3.5 text-[#1F6F54]"
+                                        aria-hidden="true"
+                                      />
+                                      What clicked
+                                    </>
+                                  ) : fb.outcome === "revisit" ? (
+                                    <>
+                                      <RotateCcw
+                                        className="h-3.5 w-3.5 text-[#8A1F11]"
+                                        aria-hidden="true"
+                                      />
+                                      Worth another look
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                      Saved for teacher feedback
+                                    </>
+                                  )}
+                                </div>
+                                {explanationText && (
+                                  <div className="opacity-90 space-y-1">
+                                    <strong>Explanation:</strong>
+                                    <ReadAloudBlock
+                                      contentType="lesson"
+                                      text={explanationText}
+                                      languageTag={languageTag}
+                                      label="Listen to explanation"
+                                      compact
+                                      isGuest={!ownerEmail || isOfflineMode}
+                                      textClassName="whitespace-pre-wrap"
+                                      availableLanguages={availableLanguages}
+                                      onSelectLanguage={onSelectLanguage}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </fieldset>
+                        );
+                      }}
+                    </ReadAloudBlock>
                   );
                 })}
 
@@ -1092,10 +1213,21 @@ export function QuizPanel({
                               </a>
                             )}
                             {r.teacherComment && (
-                              <p>
-                                <strong>Teacher feedback:</strong>{" "}
-                                {r.teacherComment}
-                              </p>
+                              <div className="space-y-1">
+                                <strong>Teacher feedback:</strong>
+                                <ReadAloudBlock
+                                  contentType="discussion-post"
+                                  text={r.teacherComment}
+                                  languageTag={languageTag}
+                                  label="Listen"
+                                  ariaLabel="Listen to teacher feedback"
+                                  compact
+                                  isGuest={!ownerEmail || isOfflineMode}
+                                  textClassName="whitespace-pre-wrap"
+                                  availableLanguages={availableLanguages}
+                                  onSelectLanguage={onSelectLanguage}
+                                />
+                              </div>
                             )}
                             {r.reviewStatus === "returned" && !isOfflineMode && (
                               <button

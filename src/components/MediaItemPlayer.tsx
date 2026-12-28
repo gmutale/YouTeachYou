@@ -12,6 +12,10 @@ import {
 } from "@/lib/mediaVariants";
 import type { DataModePreference, MediaVariantKind } from "@/lib/types";
 import { useLearnerDataMode, useNetworkInfo } from "@/lib/useNetworkInfo";
+import {
+  ReadAloudBlock,
+  type ReadAloudLanguageOption,
+} from "./ReadAloud";
 import type { Save } from "./UniversityBuilder";
 
 export function MediaItemPlayer({
@@ -26,6 +30,9 @@ export function MediaItemPlayer({
   transcript,
   translatedTranscript,
   selectedLanguage,
+  courseLanguage = "en",
+  availableLanguages,
+  onSelectLanguage,
   learnerDataMode = "auto",
   universityLowDataDefault = false,
   isEditor = false,
@@ -43,6 +50,9 @@ export function MediaItemPlayer({
   transcript?: string;
   translatedTranscript?: string;
   selectedLanguage?: string;
+  courseLanguage?: string;
+  availableLanguages?: ReadAloudLanguageOption[];
+  onSelectLanguage?: (languageKey: string) => void;
   learnerDataMode?: DataModePreference;
   universityLowDataDefault?: boolean;
   isEditor?: boolean;
@@ -385,19 +395,36 @@ export function MediaItemPlayer({
           </div>
 
           {displayedTranscript ? (
-            (transcriptOpen || selected?.variant === "transcript") ? (
-              <div className="whitespace-pre-wrap text-sm leading-relaxed text-[#172f31]">
-                {displayedTranscript}
-              </div>
-            ) : (
-              <p className="text-xs opacity-80 m-0">
-                Accessible text transcript available (
-                {formatMediaSize(
-                  new TextEncoder().encode(displayedTranscript).length,
-                )}
-                ).
-              </p>
-            )
+            <ReadAloudBlock
+              contentType="transcript"
+              text={displayedTranscript}
+              languageTag={
+                hasTranslatedTranscript && !showOriginalTranscript
+                  ? selectedLanguage
+                  : courseLanguage
+              }
+              label="Listen to transcript"
+              ariaLabel={`Listen to transcript for ${itemTitle}`}
+              compact
+              isGuest={isGuest}
+              renderText={transcriptOpen || selected?.variant === "transcript"}
+              textClassName="whitespace-pre-wrap text-sm leading-relaxed text-[#172f31]"
+              availableLanguages={availableLanguages}
+              onSelectLanguage={onSelectLanguage}
+              onBeforePlay={() => setTranscriptOpen(true)}
+            >
+              {transcriptOpen || selected?.variant === "transcript"
+                ? undefined
+                : () => (
+                    <p className="text-xs opacity-80 m-0">
+                      Accessible text transcript available (
+                      {formatMediaSize(
+                        new TextEncoder().encode(displayedTranscript).length,
+                      )}
+                      ).
+                    </p>
+                  )}
+            </ReadAloudBlock>
           ) : (
             <p className="text-xs opacity-75 m-0">
               No transcript added yet.

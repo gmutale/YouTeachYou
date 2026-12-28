@@ -301,7 +301,11 @@ export function ReadAloudBlock({
   // Scroll highlighted sentence into view, respecting prefers-reduced-motion
   useEffect(() => {
     if (activeSentenceIndex === null) return;
-    const el = activeSentenceRef.current;
+    const el =
+      activeSentenceRef.current ??
+      containerRef.current?.querySelector<HTMLElement>(
+        '[data-read-aloud-active="true"]',
+      );
     if (!el || typeof el.scrollIntoView !== "function") return;
     const prefersReduced =
       typeof window !== "undefined" &&
@@ -312,6 +316,10 @@ export function ReadAloudBlock({
       block: "nearest",
     });
   }, [activeSentenceIndex]);
+
+  const speakSentenceAtRef = useRef<
+    ((index: number, overrideRate?: number, overrideVoiceUri?: string) => void) | null
+  >(null);
 
   const speakSentenceAt = useCallback(
     (index: number, overrideRate?: number, overrideVoiceUri?: string) => {
@@ -415,7 +423,7 @@ export function ReadAloudBlock({
         utterance.onend = () => {
           if (genRef.current !== myGen) return;
           if (index + 1 < sentencesRef.current.length) {
-            speakSentenceAt(index + 1);
+            speakSentenceAtRef.current?.(index + 1);
           } else {
             unregisterActiveReadAloud(readerId);
             setStatus("idle");
@@ -462,6 +470,10 @@ export function ReadAloudBlock({
       stopInternal,
     ],
   );
+
+  useEffect(() => {
+    speakSentenceAtRef.current = speakSentenceAt;
+  }, [speakSentenceAt]);
 
   const handleListenClick = useCallback(() => {
     onBeforePlay?.();

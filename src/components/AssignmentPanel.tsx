@@ -18,6 +18,10 @@ import {
 } from "@/lib/offlineQueue";
 import { getUnlockedOfflineKey } from "@/lib/offlineAuth";
 import type { AssignmentSubmission } from "@/lib/types";
+import {
+  ReadAloudBlock,
+  type ReadAloudLanguageOption,
+} from "./ReadAloud";
 
 interface AssignmentPanelProps {
   ownerEmail: string;
@@ -25,6 +29,10 @@ interface AssignmentPanelProps {
   universityId: string;
   courseId: string;
   itemId: string;
+  instructions?: string;
+  languageTag?: string;
+  availableLanguages?: ReadAloudLanguageOption[];
+  onSelectLanguage?: (languageKey: string) => void;
   isEditor: boolean;
   onNotice?: (msg: string) => void;
 }
@@ -35,6 +43,10 @@ export function AssignmentPanel({
   universityId,
   courseId,
   itemId,
+  instructions,
+  languageTag = "en",
+  availableLanguages,
+  onSelectLanguage,
   isEditor,
   onNotice,
 }: AssignmentPanelProps) {
@@ -290,6 +302,22 @@ export function AssignmentPanel({
       </summary>
 
       <div className="mt-2 space-y-3 border-l pl-3">
+        {instructions && (
+          <div className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-2.5 text-xs space-y-1">
+            <div className="kicker">Assignment instructions</div>
+            <ReadAloudBlock
+              contentType="assignment-instructions"
+              text={instructions}
+              languageTag={languageTag}
+              label="Listen to instructions"
+              compact
+              isGuest={!ownerEmail}
+              textClassName="whitespace-pre-wrap"
+              availableLanguages={availableLanguages}
+              onSelectLanguage={onSelectLanguage}
+            />
+          </div>
+        )}
         {syncError && (
           <div className="panel text-xs text-[#8A1F11]" role="alert">
             {syncError}
@@ -420,9 +448,21 @@ export function AssignmentPanel({
               </a>
             )}
             {s.teacherComment && (
-              <p className="opacity-85">
-                <strong>Teacher feedback:</strong> {s.teacherComment}
-              </p>
+              <div className="opacity-85 space-y-1">
+                <strong>Teacher feedback:</strong>
+                <ReadAloudBlock
+                  contentType="discussion-post"
+                  text={s.teacherComment}
+                  languageTag={languageTag}
+                  label="Listen"
+                  ariaLabel="Listen to teacher feedback"
+                  compact
+                  isGuest={!ownerEmail}
+                  textClassName="whitespace-pre-wrap"
+                  availableLanguages={availableLanguages}
+                  onSelectLanguage={onSelectLanguage}
+                />
+              </div>
             )}
             {!isEditor && s.status === "returned" && (
               <button
