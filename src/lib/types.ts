@@ -1174,6 +1174,160 @@ export interface ApiIdempotencyRecord {
   expiresAt: string;
 }
 
+export type CreditLedgerKind = "engagement" | "monetary" | "swap";
+
+export type EngagementCreditKind =
+  | "lesson"
+  | "assignment"
+  | "teachback"
+  | "discussion"
+  | "review"
+  | "circle"
+  | "enrolment"
+  | "other";
+
+export type MonetaryPaymentProvider =
+  | "paypal"
+  | "bank-transfer"
+  | "stripe"
+  | "wise"
+  | "mobile-money"
+  | "cash"
+  | "other";
+
+export type MonetaryTransactionStatus =
+  | "pending-buyer"
+  | "pending-seller"
+  | "verified"
+  | "disputed"
+  | "cancelled";
+
+export type CreditSwapCategory =
+  | "cash"
+  | "service"
+  | "publisher-pass"
+  | "custom";
+
+export type CreditSwapRequestStatus =
+  | "requested"
+  | "settled"
+  | "rejected"
+  | "cancelled";
+
+export interface CreditLedgerEntry {
+  id: string;
+  userEmail: string;
+  kind: CreditLedgerKind;
+  /** Signed integer credit-cents (100 = 1.00 University credit = AU$1.00). */
+  deltaCents: number;
+  universityId?: string;
+  universityName?: string;
+  courseId?: string;
+  courseTitle?: string;
+  counterpartyEmail?: string;
+  counterpartyName?: string;
+  engagementKind?: EngagementCreditKind;
+  engagementRefId?: string;
+  /** Normalized dedupe key for engagement credits: universityId|recipient|kind|refId */
+  engagementKey?: string;
+  engagementSummary?: string;
+  monetaryTxId?: string;
+  externalProvider?: MonetaryPaymentProvider;
+  externalReference?: string;
+  swapRequestId?: string;
+  note?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface MonetaryTransaction {
+  id: string;
+  universityId: string;
+  universityName: string;
+  courseId?: string;
+  courseTitle?: string;
+  sellerEmail: string;
+  sellerName: string;
+  buyerEmail: string;
+  buyerName: string;
+  provider: MonetaryPaymentProvider;
+  externalReference: string;
+  /** Globally unique key across active/verified transactions: provider:normalizedRef */
+  normalizedReferenceKey: string;
+  currency: string;
+  /** Amount paid in minor units of `currency`. */
+  amountCents: number;
+  /** AUD per 1 unit of `currency` (always 1 for AUD). */
+  fxRateToAud: number;
+  /** Equivalent AUD in cents (AU$1 = 100 cents = 1 University credit). */
+  audCents: number;
+  /** University credits minted to seller upon verification (in credit-cents; equals audCents). */
+  creditsCents: number;
+  buyerEnrolledAtRecord?: boolean;
+  receiptNote?: string;
+  receiptUrl?: string;
+  initiatedBy: "seller" | "buyer";
+  initiatedByEmail: string;
+  sellerConfirmedAt?: string;
+  sellerConfirmedBy?: string;
+  buyerConfirmedAt?: string;
+  buyerConfirmedBy?: string;
+  status: MonetaryTransactionStatus;
+  disputeReason?: string;
+  disputedBy?: string;
+  disputedAt?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  verifiedAt?: string;
+  ledgerEntryId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreditFxRate {
+  currency: string;
+  /** AUD value of 1 unit of this currency (e.g. USD = 1.54 means US$1 = AU$1.54 = 1.54 credits). */
+  rateToAud: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface CreditSwapOffer {
+  id: string;
+  title: string;
+  description: string;
+  category: CreditSwapCategory;
+  /** Fixed credit cost in credit-cents, or minimum credit-cents when variableAmount is true. */
+  creditsRequiredCents: number;
+  variableAmount?: boolean;
+  payoutDescription?: string;
+  active: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreditSwapRequest {
+  id: string;
+  offerId?: string;
+  offerTitle: string;
+  category: CreditSwapCategory;
+  userEmail: string;
+  userName: string;
+  creditsCents: number;
+  audEquivalentCents: number;
+  payoutDetails?: string;
+  status: CreditSwapRequestStatus;
+  settlementReference?: string;
+  adminNote?: string;
+  initiatedBy: "user" | "admin";
+  settledBy?: string;
+  settledAt?: string;
+  ledgerEntryId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -1201,4 +1355,9 @@ export interface Database {
   apiIdempotency?: Record<string, ApiIdempotencyRecord>;
   aiBuilds?: AiBuildRecord[];
   aiUsageLogs?: AiUsageLogEntry[];
+  creditLedger?: CreditLedgerEntry[];
+  monetaryTransactions?: MonetaryTransaction[];
+  creditFxRates?: Record<string, CreditFxRate>;
+  creditSwapOffers?: CreditSwapOffer[];
+  creditSwapRequests?: CreditSwapRequest[];
 }

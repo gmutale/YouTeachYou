@@ -7,6 +7,8 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import { getPublicUserCreditBalanceCents } from "@/lib/credits";
+import { formatCreditsLabel } from "@/lib/creditsShared";
 import {
   formatCourseListingLabel,
   formatRemixTermsLabel,
@@ -75,6 +77,10 @@ export default async function DiscoverPage({
             );
           if (!match && !courses.length) return null;
           const branded = hasUniversityBranding(u);
+          const rawUni = rawUniMap.get(u.id);
+          const ownerCredits = rawUni
+            ? getPublicUserCreditBalanceCents(db, rawUni.ownerEmail)
+            : null;
           return (
             <section
               key={u.id}
@@ -93,6 +99,9 @@ export default async function DiscoverPage({
                   />
                 )}
                 {u.invited ? "Invitation" : u.visibility} · {u.ownerName}
+                {typeof ownerCredits === "number"
+                  ? ` · ${formatCreditsLabel(ownerCredits)}`
+                  : ""}
                 {u.locked ? " · Preview" : ""}
               </div>
               <h2>

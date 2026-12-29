@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Award,
   BookOpen,
+  Coins,
   Download,
   ExternalLink,
   FileText,
@@ -13,6 +14,7 @@ import {
   Paperclip,
   ShieldCheck,
 } from "lucide-react";
+import { formatCreditsLabel } from "@/lib/creditsShared";
 import {
   createPortfolioTranslator,
   SUPPORTED_PORTFOLIO_UI_LANGUAGES,
@@ -294,10 +296,12 @@ export function PublicPortfolioView({
   portfolio,
   initialLanguage = "en",
   publicToken,
+  ownerCreditBalanceCents,
 }: {
   portfolio: PublicPortfolioData;
   initialLanguage?: string;
   publicToken?: string;
+  ownerCreditBalanceCents?: number | null;
 }) {
   const [lang, setLang] = useState(initialLanguage);
   const { t } = createPortfolioTranslator(lang);
@@ -353,6 +357,12 @@ export function PublicPortfolioView({
         </div>
 
         <h1 className="m-0">{portfolio.displayName}</h1>
+        {typeof ownerCreditBalanceCents === "number" && (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#c6d6cd] bg-[#edf5f0] px-3 py-1 text-xs font-semibold text-[#164a43]">
+            <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+            {formatCreditsLabel(ownerCreditBalanceCents)}
+          </div>
+        )}
         {portfolio.bio && (
           <p className="m-0 max-w-2xl text-base text-[#39504d]">
             {portfolio.bio}

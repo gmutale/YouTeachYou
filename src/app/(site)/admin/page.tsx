@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { AdminCreditsPanel } from "@/components/AdminCreditsPanel";
 import { AdminVettingPanel } from "@/components/AdminVettingPanel";
 import { AiUsagePanel } from "@/components/AiUsagePanel";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ReviewFlagQueuePanel } from "@/components/ReviewFlagQueuePanel";
 import { listAiUsageLogs } from "@/lib/ai/buildManager";
 import { listApiAuditLogs } from "@/lib/apiAudit";
+import { getEffectiveFxRates, listAllUserCreditSummaries } from "@/lib/credits";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import type { CreatorStatus } from "@/lib/types";
@@ -57,12 +59,30 @@ export default async function AdminPage() {
     offset: 0,
   });
   const aiUsage = listAiUsageLogs(db, { limit: 50, offset: 0 });
+  const creditSummaries = listAllUserCreditSummaries(db);
+  const fxRates = getEffectiveFxRates(db);
+  const swapOffers = [...(db.creditSwapOffers ?? [])].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  const swapRequests = [...(db.creditSwapRequests ?? [])].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  const monetaryTransactions = [...(db.monetaryTransactions ?? [])].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt),
+  );
 
   return (
     <div className="space-y-8">
       <AdminVettingPanel
         initialAccounts={accounts}
         currentAdminEmail={user.email}
+      />
+      <AdminCreditsPanel
+        initialUserSummaries={creditSummaries}
+        initialFxRates={fxRates}
+        initialOffers={swapOffers}
+        initialSwapRequests={swapRequests}
+        initialMonetary={monetaryTransactions}
       />
       <ReviewFlagQueuePanel languageTag={user.preferredLanguage} />
       <AiUsagePanel

@@ -40,6 +40,11 @@ function cloneInitial(): Database {
       apiIdempotency: {},
       aiBuilds: [],
       aiUsageLogs: [],
+      creditLedger: [],
+      monetaryTransactions: [],
+      creditFxRates: {},
+      creditSwapOffers: [],
+      creditSwapRequests: [],
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -75,6 +80,11 @@ export function readDb(): Database {
   parsed.apiIdempotency ??= {};
   parsed.aiBuilds ??= [];
   parsed.aiUsageLogs ??= [];
+  parsed.creditLedger ??= [];
+  parsed.monetaryTransactions ??= [];
+  parsed.creditFxRates ??= {};
+  parsed.creditSwapOffers ??= [];
+  parsed.creditSwapRequests ??= [];
   return parsed;
 }
 

@@ -3,6 +3,11 @@ import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ApiTokensPanel } from "@/components/ApiTokensPanel";
 import { listApiAuditLogs } from "@/lib/apiAudit";
 import { listApiTokensForUser } from "@/lib/apiTokens";
+import { getUserCreditSummary } from "@/lib/credits";
+import {
+  formatCreditsLabel,
+  formatMoneyFromCents,
+} from "@/lib/creditsShared";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 
@@ -26,6 +31,7 @@ export default async function AccountPage() {
 
   const db = readDb();
   const tokens = listApiTokensForUser(db, user.email);
+  const creditSummary = getUserCreditSummary(db, user.email);
   const audit = listApiAuditLogs(db, {
     viewerEmail: user.email,
     viewerIsAdmin: user.isAdmin,
@@ -44,7 +50,18 @@ export default async function AccountPage() {
           <strong>{user.creatorStatus}</strong> · Publisher Pass:{" "}
           <strong>{user.publishingPaid ? "active" : "not active"}</strong>
         </p>
+        <p className="!mb-1">
+          University credits balance:{" "}
+          <strong>{formatCreditsLabel(creditSummary.balanceCents)}</strong>{" "}
+          <span className="text-sm opacity-80">
+            ({formatMoneyFromCents(creditSummary.balanceCents, "AUD")} value ·{" "}
+            {formatCreditsLabel(creditSummary.availableCents)} available)
+          </span>
+        </p>
         <div className="row flow pt-2">
+          <Link className="btn compact" href="/credits">
+            University credits &amp; swaps →
+          </Link>
           <Link className="btn compact pale" href="/developers">
             Read the API guide &amp; reference →
           </Link>

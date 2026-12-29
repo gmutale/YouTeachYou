@@ -2,6 +2,10 @@ import { UniversityBuilder } from "@/components/UniversityBuilder";
 import { getCreatorBuildQuota, listBuildsForUser } from "@/lib/ai/buildManager";
 import { getAiBuildLimits, isAiProviderConfigured } from "@/lib/ai/config";
 import {
+  getEffectiveFxRates,
+  getPublicUserCreditBalanceCents,
+} from "@/lib/credits";
+import {
   getAvailableCoursesForLearner,
   getVisibleSuggestedPaths,
 } from "@/lib/learningPaths";
@@ -64,12 +68,21 @@ export default async function UniversityPage({
   const learnerPreview = Boolean(
     params.preview === "learner" && active?.editor && !user.isGuest,
   );
+  const rawActiveUni = active
+    ? db.universities.find((u) => u.id === active.id)
+    : undefined;
+  const ownerCreditBalanceCents = rawActiveUni
+    ? getPublicUserCreditBalanceCents(db, rawActiveUni.ownerEmail)
+    : null;
+  const fxRates = getEffectiveFxRates(db);
 
   return (
     <UniversityBuilder
       key={JSON.stringify([active?.id, params.new, params.course, learnerPreview])}
       requestedId={typeof params.id === "string" ? params.id : undefined}
       university={active}
+      ownerCreditBalanceCents={ownerCreditBalanceCents}
+      fxRates={fxRates}
       options={mine.map(({ name, id }) => ({ name, id }))}
       editableUniversities={editable}
       suggestedPaths={suggestedPaths}

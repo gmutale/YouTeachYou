@@ -4,8 +4,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { Menu, X, LogOut } from "lucide-react";
+import { Menu, X, LogOut, Coins } from "lucide-react";
 import { useState } from "react";
+import { formatCreditNumber, formatCreditsLabel } from "@/lib/creditsShared";
 import { lockAllOfflineKeys } from "@/lib/offlineAuth";
 import type { SessionUser } from "@/lib/session";
 import { DataModeControl } from "./DataModeControl";
@@ -66,6 +67,17 @@ export function AppShell({
               </Link>
             ) : (
               <>
+                <Link
+                  href="/credits"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#c6d6cd] bg-[#edf5f0] px-3 py-1 text-xs font-semibold text-[#164a43] hover:bg-[#e1efe7]"
+                  title={`${formatCreditsLabel(user.creditBalanceCents)} — view ledger, confirm payments, or swap credits`}
+                  aria-label={`University credits balance: ${formatCreditsLabel(user.creditBalanceCents)}`}
+                  onClick={() => setOpen(false)}
+                >
+                  <Coins size={14} aria-hidden="true" />
+                  <span>{formatCreditNumber(user.creditBalanceCents)}</span>
+                  <span className="hidden sm:inline">University credits</span>
+                </Link>
                 <Link
                   href="/account"
                   className="avatar"
@@ -161,6 +173,7 @@ export function AppShell({
         </div>
         <div className="row flow">
           <Link href="/about">About</Link>
+          <Link href="/credits">University credits</Link>
           <Link href="/developers">Developers &amp; API</Link>
           <Link href="/offline">Offline</Link>
           <Link href="/verify">Verify certificate</Link>

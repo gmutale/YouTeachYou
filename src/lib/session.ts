@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { getUserCreditSummary } from "./credits";
 import { normalizeDataMode } from "./mediaVariants";
 import { readDb, writeDb } from "./store";
 import type {
@@ -26,6 +27,8 @@ export interface SessionUser {
   readAloudSpeed?: number;
   readAloudVoices?: Record<string, string>;
   canPublish: boolean;
+  creditBalanceCents: number;
+  creditAvailableCents: number;
 }
 
 export async function getSessionUser(): Promise<SessionUser> {
@@ -61,6 +64,7 @@ export async function getSessionUser(): Promise<SessionUser> {
       student?.readAloudVoices ??
       account.readAloudVoices ??
       db.preferences?.[email]?.readAloudVoices;
+    const creditSummary = getUserCreditSummary(db, email);
     return {
       email,
       name,
@@ -77,6 +81,8 @@ export async function getSessionUser(): Promise<SessionUser> {
       readAloudSpeed,
       readAloudVoices,
       canPublish: account.status === "approved" && publishingPaid,
+      creditBalanceCents: creditSummary.balanceCents,
+      creditAvailableCents: creditSummary.availableCents,
     };
   }
   return {
@@ -88,5 +94,7 @@ export async function getSessionUser(): Promise<SessionUser> {
     publishingPaid: false,
     dataMode: "auto",
     canPublish: false,
+    creditBalanceCents: 0,
+    creditAvailableCents: 0,
   };
 }

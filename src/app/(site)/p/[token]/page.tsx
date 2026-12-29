@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicPortfolioView } from "@/components/PublicPortfolioView";
+import { getPublicUserCreditBalanceCents } from "@/lib/credits";
 import { createPortfolioTranslator } from "@/lib/portfolioI18n";
 import { lookupPublicPortfolioByToken } from "@/lib/portfolios";
 import { getPortfolioRobotsMetadata } from "@/lib/portfoliosShared";
@@ -70,10 +71,18 @@ export default async function PublicPortfolioPage({ params }: PageProps) {
     );
   }
 
+  const rawPortfolio = Object.values(db.portfolios ?? {}).find(
+    (p) => p.shareToken === decoded,
+  );
+  const ownerCreditBalanceCents = rawPortfolio
+    ? getPublicUserCreditBalanceCents(db, rawPortfolio.ownerEmail)
+    : null;
+
   return (
     <PublicPortfolioView
       portfolio={res.portfolio}
       publicToken={decoded}
+      ownerCreditBalanceCents={ownerCreditBalanceCents}
     />
   );
 }

@@ -18,12 +18,17 @@ import {
   hasUniversityBranding,
   universityBrandStyle,
 } from "@/lib/branding";
+import { formatCreditsLabel } from "@/lib/creditsShared";
 import type {
   AvailablePathCourse,
   LearningPathView as LearningPathViewData,
 } from "@/lib/learningPathsShared";
 import type { PublishUniversityResult } from "@/lib/publish";
-import type { AiBuildRecord, DataModePreference } from "@/lib/types";
+import type {
+  AiBuildRecord,
+  CreditFxRate,
+  DataModePreference,
+} from "@/lib/types";
 import type { UniversityView } from "@/lib/universities";
 import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
@@ -35,11 +40,14 @@ import { ReviewFlagQueuePanel } from "./ReviewFlagQueuePanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
 import { UniversityCirclesOversight } from "./UniversityCirclesOversight";
+import { UniversityCreditsPanel } from "./UniversityCreditsPanel";
 import { UniversityPortfoliosPanel } from "./UniversityPortfoliosPanel";
 import { UniversitySuggestedPaths } from "./UniversitySuggestedPaths";
 
 type Props = {
   university?: UniversityView;
+  ownerCreditBalanceCents?: number | null;
+  fxRates?: Record<string, CreditFxRate>;
   options: { id: string; name: string }[];
   editableUniversities?: { id: string; name: string }[];
   suggestedPaths?: LearningPathViewData[];
@@ -619,6 +627,8 @@ function People({ uni, save }: { uni: UniversityView; save: Save }) {
 
 export function UniversityBuilder({
   university: rawUni,
+  ownerCreditBalanceCents,
+  fxRates,
   options,
   editableUniversities = [],
   suggestedPaths = [],
@@ -1057,6 +1067,11 @@ export function UniversityBuilder({
               </div>
               <div className="panel">
                 <div className="kicker">Founded by {uni.ownerName}</div>
+                {typeof ownerCreditBalanceCents === "number" && (
+                  <p className="!mt-1 !mb-2 text-xs font-semibold text-[#164a43]">
+                    {formatCreditsLabel(ownerCreditBalanceCents)}
+                  </p>
+                )}
                 {uni.locked ? (
                   <p>
                     Preview only — full details and enrolment open at the
@@ -1154,6 +1169,16 @@ export function UniversityBuilder({
                 initialSpeed={readAloudSpeed}
                 initialVoices={readAloudVoices}
               />
+              {!guest && (
+                <UniversityCreditsPanel
+                  uni={uni}
+                  guest={guest}
+                  viewerEmail={ownerEmail}
+                  ownerCreditBalanceCents={ownerCreditBalanceCents}
+                  fxRates={fxRates}
+                  onNotice={setNotice}
+                />
+              )}
               {!guest && <EmailUpgradePanel onNotice={setNotice} />}
               {(uni.owner || uni.editor) && (
                 <>

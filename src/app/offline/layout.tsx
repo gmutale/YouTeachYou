@@ -12,6 +12,8 @@ const OFFLINE_SHELL_USER: SessionUser = {
   publishingPaid: false,
   dataMode: "auto",
   canPublish: false,
+  creditBalanceCents: 0,
+  creditAvailableCents: 0,
 };
 
 export default function OfflineLayout({
