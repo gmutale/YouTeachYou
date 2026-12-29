@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
+import { authorizeEmailSignInCode } from "./lib/emailSignIn";
 import { readDb, writeDb } from "./lib/store";
 import {
   getSignInRateLimitConfig,
@@ -82,6 +83,33 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
         };
       },
     }),
+    Credentials({
+      id: "email-code",
+      name: "Email one-time code",
+      credentials: {
+        email: { label: "Email address", type: "email" },
+        code: { label: "6-digit code", type: "text" },
+      },
+      async authorize(credentials, req) {
+        const email =
+          typeof credentials?.email === "string" ? credentials.email : "";
+        const code =
+          typeof credentials?.code === "string" ? credentials.code : "";
+        if (!email.trim() || !code.trim()) return null;
+
+        const db = readDb();
+        const result = authorizeEmailSignInCode(db, {
+          email,
+          code,
+          headers: req?.headers,
+        });
+        writeDb(db);
+        if (!result.ok) {
+          return null;
+        }
+        return result.user;
+      },
+    }),
     ...(demoEnabled
       ? [
           Credentials({
@@ -119,6 +147,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       if (account?.provider === "google")
         return profile?.email_verified === true;
       if (account?.provider === "student-pin") return true;
+      if (account?.provider === "email-code") return true;
       return demoEnabled && account?.provider === "demo-google";
     },
     jwt({ token, account, trigger, session }) {
@@ -127,9 +156,13 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       if (
         !demoEnabled &&
         token.provider !== "google" &&
-        token.provider !== "student-pin"
+        token.provider !== "student-pin" &&
+        token.provider !== "email-code"
       )
         return null;
+      if (typeof token.email === "string") {
+        token.email = token.email.trim().toLowerCase();
+      }
       // If a student-PIN identity has been upgraded to a confirmed email,
       // immediately move the session token to the new email so the old
       // student:<id> identity is never used again.
