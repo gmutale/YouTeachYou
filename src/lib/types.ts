@@ -57,6 +57,14 @@ export interface EmailUpgradeToken {
   attempts: number;
 }
 
+export interface EmailSignInCode {
+  email: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  createdAt: string;
+}
+
 export interface TeacherAudioRecording {
   fileUrl: string;
   fileName?: string;
@@ -1187,6 +1195,7 @@ export interface Database {
   portfolios: Record<string, Portfolio>;
   uploads: Record<string, UploadRecord>;
   emailUpgrades: Record<string, EmailUpgradeToken>;
+  emailSignInCodes?: Record<string, EmailSignInCode>;
   apiTokens?: ApiTokenRecord[];
   apiAuditLogs?: ApiAuditEntry[];
   apiIdempotency?: Record<string, ApiIdempotencyRecord>;

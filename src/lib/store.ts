@@ -34,6 +34,7 @@ function cloneInitial(): Database {
       portfolios: {},
       uploads: {},
       emailUpgrades: {},
+      emailSignInCodes: {},
       apiTokens: [],
       apiAuditLogs: [],
       apiIdempotency: {},
@@ -68,6 +69,7 @@ export function readDb(): Database {
   parsed.portfolios ??= {};
   parsed.uploads ??= {};
   parsed.emailUpgrades ??= {};
+  parsed.emailSignInCodes ??= {};
   parsed.apiTokens ??= [];
   parsed.apiAuditLogs ??= [];
   parsed.apiIdempotency ??= {};

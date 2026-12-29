@@ -516,6 +516,7 @@ export const INITIAL_DB: Database = {
   portfolios: {},
   uploads: {},
   emailUpgrades: {},
+  emailSignInCodes: {},
   apiTokens: [],
   apiAuditLogs: [],
   apiIdempotency: {},

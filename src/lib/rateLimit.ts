@@ -12,25 +12,73 @@ export type HeaderSource =
 export const DEFAULT_SIGNIN_RATE_LIMIT_MAX = 60;
 export const DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 
+export const DEFAULT_EMAIL_CODE_EMAIL_RATE_LIMIT_MAX = 5;
+export const DEFAULT_EMAIL_CODE_EMAIL_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+export const DEFAULT_EMAIL_CODE_IP_RATE_LIMIT_MAX = 20;
+export const DEFAULT_EMAIL_CODE_IP_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+export const DEFAULT_EMAIL_CODE_VERIFY_RATE_LIMIT_MAX = 30;
+export const DEFAULT_EMAIL_CODE_VERIFY_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(raw ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export function getSignInRateLimitConfig(
   env: Record<string, string | undefined> = process.env,
 ): { maxAttempts: number; windowMs: number } {
-  const parsedMax = Number.parseInt(env.YTY_SIGNIN_RATE_LIMIT_MAX ?? "", 10);
-  const maxAttempts =
-    Number.isFinite(parsedMax) && parsedMax > 0
-      ? parsedMax
-      : DEFAULT_SIGNIN_RATE_LIMIT_MAX;
-
-  const parsedWindowSec = Number.parseInt(
-    env.YTY_SIGNIN_RATE_LIMIT_WINDOW_SECONDS ?? "",
-    10,
+  const maxAttempts = parsePositiveInt(
+    env.YTY_SIGNIN_RATE_LIMIT_MAX,
+    DEFAULT_SIGNIN_RATE_LIMIT_MAX,
   );
-  const windowMs =
-    Number.isFinite(parsedWindowSec) && parsedWindowSec > 0
-      ? parsedWindowSec * 1000
-      : DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS;
+  const windowSec = parsePositiveInt(
+    env.YTY_SIGNIN_RATE_LIMIT_WINDOW_SECONDS,
+    DEFAULT_SIGNIN_RATE_LIMIT_WINDOW_MS / 1000,
+  );
+  return { maxAttempts, windowMs: windowSec * 1000 };
+}
 
-  return { maxAttempts, windowMs };
+export interface EmailCodeRateLimitConfig {
+  emailMaxRequests: number;
+  emailWindowMs: number;
+  ipMaxRequests: number;
+  ipWindowMs: number;
+  verifyMaxFailures: number;
+  verifyWindowMs: number;
+}
+
+export function getEmailCodeRateLimitConfig(
+  env: Record<string, string | undefined> = process.env,
+): EmailCodeRateLimitConfig {
+  return {
+    emailMaxRequests: parsePositiveInt(
+      env.YTY_EMAIL_CODE_EMAIL_RATE_LIMIT_MAX,
+      DEFAULT_EMAIL_CODE_EMAIL_RATE_LIMIT_MAX,
+    ),
+    emailWindowMs:
+      parsePositiveInt(
+        env.YTY_EMAIL_CODE_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+        DEFAULT_EMAIL_CODE_EMAIL_RATE_LIMIT_WINDOW_MS / 1000,
+      ) * 1000,
+    ipMaxRequests: parsePositiveInt(
+      env.YTY_EMAIL_CODE_IP_RATE_LIMIT_MAX,
+      DEFAULT_EMAIL_CODE_IP_RATE_LIMIT_MAX,
+    ),
+    ipWindowMs:
+      parsePositiveInt(
+        env.YTY_EMAIL_CODE_IP_RATE_LIMIT_WINDOW_SECONDS,
+        DEFAULT_EMAIL_CODE_IP_RATE_LIMIT_WINDOW_MS / 1000,
+      ) * 1000,
+    verifyMaxFailures: parsePositiveInt(
+      env.YTY_EMAIL_CODE_VERIFY_RATE_LIMIT_MAX,
+      DEFAULT_EMAIL_CODE_VERIFY_RATE_LIMIT_MAX,
+    ),
+    verifyWindowMs:
+      parsePositiveInt(
+        env.YTY_EMAIL_CODE_VERIFY_RATE_LIMIT_WINDOW_SECONDS,
+        DEFAULT_EMAIL_CODE_VERIFY_RATE_LIMIT_WINDOW_MS / 1000,
+      ) * 1000,
+  };
 }
 
 function readHeader(headers: HeaderSource, name: string): string | null {

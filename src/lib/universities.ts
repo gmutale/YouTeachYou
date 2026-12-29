@@ -34,20 +34,27 @@ import type {
   Visibility,
 } from "./types";
 
+function normalizeAddress(email: string): string {
+  return email ? email.trim().toLowerCase() : "";
+}
+
 function role(
   uni: University,
   email: string,
   ownerApproved = true,
   now: Date | number = Date.now(),
 ) {
-  const owner = !!email && uni.ownerEmail === email;
+  const norm = normalizeAddress(email);
+  const owner = !!norm && uni.ownerEmail.toLowerCase() === norm;
   const editor =
     owner ||
     (ownerApproved &&
-      !!email &&
+      !!norm &&
       uni.collabMode !== "solo" &&
-      uni.collaborators.includes(email));
-  const invited = !!email && !!uni.invitations?.includes(email);
+      uni.collaborators.some((c) => c.toLowerCase() === norm));
+  const invited =
+    !!norm &&
+    Boolean(uni.invitations?.some((i) => i.toLowerCase() === norm));
   const audienceAllowed =
     ownerApproved &&
     (uni.visibility === "public" ||
@@ -62,8 +69,8 @@ function role(
   const enrolled =
     ownerApproved &&
     uniStatus.active &&
-    !!email &&
-    !!uni.learners?.includes(email);
+    !!norm &&
+    Boolean(uni.learners?.some((l) => l.toLowerCase() === norm));
   return {
     owner,
     editor,
@@ -82,9 +89,10 @@ function access(
   ownerApproved = true,
   now: Date | number = Date.now(),
 ) {
+  const norm = normalizeAddress(email);
   const { editor, listed, previewOnly, enrolled } = role(
     uni,
-    email,
+    norm,
     ownerApproved,
     now,
   );
@@ -92,7 +100,8 @@ function access(
   const both = offer === "public" || offer === "inherit";
   const included = both || offer === "university";
   const separate = both || offer === "standalone";
-  const direct = !!email && !!course.learners?.includes(email);
+  const direct =
+    !!norm && Boolean(course.learners?.some((l) => l.toLowerCase() === norm));
   const courseStatus = evaluateSchedule(
     effectiveScheduleWindow(uni, course),
     now,
@@ -129,10 +138,12 @@ function access(
 }
 
 export function learnerCompletedItemIds(uni: University, email: string) {
+  const norm = normalizeAddress(email);
   // Older files only had one set of ticks, recorded on the syllabus itself.
   return (
+    uni.progress?.[norm] ??
     uni.progress?.[email] ??
-    (uni.ownerEmail === email
+    (uni.ownerEmail.toLowerCase() === norm
       ? uni.courses.flatMap((c) =>
           c.items.filter((i) => i.completed).map((i) => i.id),
         )
@@ -345,9 +356,13 @@ export function universityView(
     endsAt: uni.endsAt,
     allowPreview: Boolean(uni.allowPreview),
     locked: viewer.previewOnly,
-    myProgressShared: Boolean(uni.progressSharing?.[email]?.learnerApproved),
+    myProgressShared: Boolean(
+      (uni.progressSharing?.[normalizeAddress(email)] ??
+        uni.progressSharing?.[email])?.learnerApproved,
+    ),
     teacherRequestedProgress: Boolean(
-      uni.progressSharing?.[email]?.teacherRequested,
+      (uni.progressSharing?.[normalizeAddress(email)] ??
+        uni.progressSharing?.[email])?.teacherRequested,
     ),
     courses,
     roster,
@@ -614,11 +629,15 @@ const offer = (v: unknown) =>
     "university",
     "standalone",
   ]);
-const without = (list: string[] = [], email: string) =>
-  list.filter((e) => e !== email);
-const withEmail = (list: string[] = [], email: string) => [
-  ...new Set([...list, email]),
-];
+const without = (list: string[] = [], email: string) => {
+  const norm = normalizeAddress(email);
+  return list.filter((e) => e.toLowerCase() !== norm);
+};
+const withEmail = (list: string[] = [], email: string) => {
+  const norm = normalizeAddress(email);
+  if (list.some((e) => e.toLowerCase() === norm)) return list;
+  return [...list, norm];
+};
 type Input = Record<string, unknown>;
 export function input(value: unknown): Input {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -627,11 +646,12 @@ export function input(value: unknown): Input {
 }
 
 export function createUniversity(
-  email: string,
+  rawEmail: string,
   name: string,
   body: Input,
   creatorApproved = true,
 ): University {
+  const email = normalizeAddress(rawEmail);
   requireAccess(!!email);
   const vis = visibility(body.visibility ?? "private");
   const collab = collaboration(body.collabMode ?? "solo");
@@ -786,7 +806,7 @@ function material(value: unknown, current?: ScheduleWindow) {
 // Callers persist only after a successful change. Authority always comes from the session.
 export function changeUniversity(
   uni: University,
-  email: string,
+  rawEmail: string,
   body: Input,
   options: {
     ownerApproved?: boolean;
@@ -794,6 +814,7 @@ export function changeUniversity(
     now?: Date | number;
   } = {},
 ) {
+  const email = normalizeAddress(rawEmail);
   const ownerApproved = options.ownerApproved ?? true;
   const actorApproved = options.actorApproved ?? true;
   const now = options.now ?? Date.now();
@@ -1278,7 +1299,7 @@ export function changeUniversity(
       return;
     case "addItem": {
       requireAccess(rights.contribute);
-      if (!owner && !actorApproved) {
+      if (!editor && !actorApproved) {
         throw new CourseError(
           "Your account must be vetted and approved by an administrator before contributing to others' courses.",
           403,
