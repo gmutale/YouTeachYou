@@ -153,7 +153,7 @@ export function SignInClient({
         codeInputRef.current?.focus();
         return;
       }
-      window.location.href = destination || "/";
+      window.location.assign(destination || "/");
     } catch {
       setEmailError(t("invalidOrExpiredCodeError"));
     } finally {
@@ -184,7 +184,7 @@ export function SignInClient({
       );
       return;
     }
-    window.location.href = destination || "/university";
+    window.location.assign(destination || "/university");
   }
 
   const anyAdultMethod = googleEnabled || emailSignInEnabled;
