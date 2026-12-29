@@ -47,6 +47,17 @@ Use two browser profiles on the [development server](http://localhost:3000). To 
 
 ## Student accounts, offline study, and assignments
 
+- **Email one-time code sign-in (`/signin`):** Anyone can sign in with any email address (such as a school or work address) without needing a Google account or a password. Next to **Continue with Google**, choosing **Sign in with email** sends a fresh 6-digit code in a short plain email with no sign-in links. Codes are stored only as salted hashes, work once within 10 minutes, lock after 5 wrong tries, and are replaced whenever a new code is requested. Addresses are always matched in lower case, so signing in by code or by Google reaches the exact same account, universities, staff/learner invites, enrolments, and progress — and a staff member invited under **People** at their school address finds the university ready to edit as soon as they sign in. Code requests always return the same generic message (*"If that address can sign in, a code is on its way."*) so nobody can test which addresses exist, and brand-new addresses create an account only after verifying a code. Requests and failed code entries are rate-limited per email and per trusted IP (`YTY_EMAIL_CODE_*` and `YTY_TRUSTED_PROXY`). If neither Resend nor SMTP is configured, the email option is hidden and a warning is logged for the site admin. Student ID & PIN accounts are unchanged, and students who upgraded to a confirmed email can use code sign-in at that address too. The sign-in flow supports all 7 languages (`en`, `es`, `fr`, `pt`, `sw`, `ny`, `bem`), keyboards, screen readers, small phones, pasted codes, and phone one-time-code autofill.
+
+```text
+Person chooses "Sign in with email" -> Enters email (lowercased)
+  |-- Rate-limited (per email / per IP via YTY_TRUSTED_PROXY)? -> 429
+  |-- Sends 6-digit code (no links) & stores hash only (cancels previous code)
+  |-- Always shows: "If that address can sign in, a code is on its way."
+  '-- Enters 6-digit code (paste / one-time-code autofill)
+        |-- Wrong / expired (>10m) / 5 wrong tries -> Refused (deleted on 5th try or expiry)
+        '-- Valid -> Code deleted (single use) -> Same account as Google (invites, universities, progress)
+```
 - **Student ID & PIN accounts:** University admins can create student accounts with an internal ID (e.g. `STU-1042`) and a PIN/password (minimum length configurable per university, default 6), after ticking the consent confirmation box. Sign-in always requires both ID and PIN, is rate-limited per trusted client IP and locked out briefly after repeated wrong PINs, and admins can reset forgotten PINs. Students can later upgrade their account with a confirmed email address (via an inbox confirmation code when email delivery is configured, or confirmed in person by a university admin), moving all enrolments, progress, and hand-ins to the email identity and refreshing their session.
 - **Shared devices & offline study:** Use **Switch user** in the header to hand off a shared phone or computer online. On `/offline`, no user identity is baked into cached HTML: learners set a **separate device offline PIN or passphrase** (at least 8 characters; 10+ characters or a short passphrase is recommended on shared devices — never reusing their online sign-in PIN). Nothing derived from the online sign-in PIN is stored on the device. Each account's downloaded courses and queued hand-ins (including attached files) are encrypted in IndexedDB with a per-account key derived from that device offline PIN, verified offline with the same 5-attempt lockout, and **Switch user** clears the key from memory and returns straight to the picker.
 - **Mutual progress sharing:** A learner's completed items and hand-ins remain private by default and are shown to teachers only when both the teacher requests it and the learner agrees. Either side can stop sharing at any time.
@@ -154,4 +165,4 @@ Creator types request (+ optional notes / PDFs / pictures)
         |-- "Publish everything" -> Dry-run list -> Confirm (requires vetting & Publisher Pass)
         '-- "Discard this build" -> Lists every created item -> Removes only this build's drafts
 ```
-- **Planned for later:** An MCP server wrapping `/api/v1`, interface translation of menus and buttons, subtitles in other languages, syncing updated offline copies, email sign-in for adults without Google, email delivery of invitations, and moving from the JSON file store to a transactional database.
+- **Planned for later:** An MCP server wrapping `/api/v1`, interface translation of menus and buttons, subtitles in other languages, syncing updated offline copies, email delivery of invitations, and moving from the JSON file store to a transactional database.
