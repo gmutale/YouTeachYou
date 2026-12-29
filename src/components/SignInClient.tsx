@@ -1,13 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
-import { ArrowRight, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Globe,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import {
+  createSignInTranslator,
+  SUPPORTED_SIGNIN_LANGUAGES,
+} from "@/lib/signInI18n";
 
 interface SignInClientProps {
   googleEnabled: boolean;
+  emailSignInEnabled: boolean;
   demoEnabled: boolean;
   destination: string;
+  initialLanguage?: string;
 }
 
 const DEMO_PERSONAS = [
@@ -30,15 +43,39 @@ const DEMO_PERSONAS = [
 
 export function SignInClient({
   googleEnabled,
+  emailSignInEnabled,
   demoEnabled,
   destination,
+  initialLanguage = "en",
 }: SignInClientProps) {
+  const [language, setLanguage] = useState(initialLanguage);
+  const { t } = createSignInTranslator(language);
+
+  const [emailPanelOpen, setEmailPanelOpen] = useState(
+    emailSignInEnabled && !googleEnabled,
+  );
+  const [emailStep, setEmailStep] = useState<"email" | "code">("email");
+  const [emailAddress, setEmailAddress] = useState("");
+  const [emailCode, setEmailCode] = useState("");
+  const [emailStatus, setEmailStatus] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+
   const [customName, setCustomName] = useState("Sovereign Scholar");
   const [customEmail, setCustomEmail] = useState("scholar@youteachyou.edu");
   const [studentId, setStudentId] = useState("");
   const [studentPin, setStudentPin] = useState("");
   const [studentError, setStudentError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const codeInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (emailPanelOpen && emailStep === "code") {
+      codeInputRef.current?.focus();
+    }
+  }, [emailPanelOpen, emailStep]);
 
   async function handleDemoSignIn(email: string, name: string) {
     setLoading(true);
@@ -49,10 +86,85 @@ export function SignInClient({
     });
   }
 
+  async function requestCodeForEmail(rawEmail: string) {
+    const normalized = rawEmail.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized)) {
+      setEmailError(t("invalidEmailError"));
+      return;
+    }
+
+    setEmailBusy(true);
+    setEmailError(null);
+    setEmailStatus(null);
+    try {
+      const res = await fetch("/api/signin/email-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalized }),
+      });
+      if (res.status === 429) {
+        setEmailError(t("rateLimitedError"));
+        return;
+      }
+      if (res.status === 400) {
+        setEmailError(t("invalidEmailError"));
+        return;
+      }
+      if (!res.ok) {
+        setEmailError(t("sendCodeFailedError"));
+        return;
+      }
+      setEmailAddress(normalized);
+      setEmailCode("");
+      setEmailStep("code");
+      setEmailStatus(t("emailCodeSentMessage"));
+    } catch {
+      setEmailError(t("sendCodeFailedError"));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function handleRequestEmailCode(e: React.FormEvent) {
+    e.preventDefault();
+    await requestCodeForEmail(emailAddress);
+  }
+
+  async function handleVerifyEmailCode(e: React.FormEvent) {
+    e.preventDefault();
+    const digits = emailCode.replace(/\D/g, "");
+    if (digits.length !== 6) {
+      setEmailError(t("enterSixDigitCodeError"));
+      codeInputRef.current?.focus();
+      return;
+    }
+
+    setEmailBusy(true);
+    setEmailError(null);
+    try {
+      const res = await signIn("email-code", {
+        email: emailAddress.trim().toLowerCase(),
+        code: digits,
+        redirect: false,
+        callbackUrl: destination,
+      });
+      if (res?.error) {
+        setEmailError(t("invalidOrExpiredCodeError"));
+        codeInputRef.current?.focus();
+        return;
+      }
+      window.location.href = destination || "/";
+    } catch {
+      setEmailError(t("invalidOrExpiredCodeError"));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
   async function handleStudentSignIn(e: React.FormEvent) {
     e.preventDefault();
     if (!studentId.trim() || !studentPin.trim()) {
-      setStudentError("Enter both your Student ID and your PIN or password.");
+      setStudentError(t("studentMissingFieldsError"));
       return;
     }
     setLoading(true);
@@ -67,7 +179,7 @@ export function SignInClient({
     if (res?.error) {
       setStudentError(
         res.error === "CredentialsSignin"
-          ? "Invalid Student ID or PIN, or account temporarily locked."
+          ? t("studentInvalidError")
           : res.error,
       );
       return;
@@ -75,43 +187,276 @@ export function SignInClient({
     window.location.href = destination || "/university";
   }
 
+  const anyAdultMethod = googleEnabled || emailSignInEnabled;
+
   return (
-    <div className="mx-auto max-w-xl py-8">
-      <div className="rounded-2xl border border-[#d9ded6] bg-white p-8 shadow-xs">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#d9ded6] bg-[#F7F5F0] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-[#506763]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#1F6F54]" />
-          Your account
+    <div className="mx-auto max-w-xl py-4 sm:py-8">
+      <div className="rounded-2xl border border-[#d9ded6] bg-white p-5 shadow-xs sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#d9ded6] bg-[#F7F5F0] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-[#506763]">
+            <ShieldCheck
+              className="h-3.5 w-3.5 text-[#1F6F54]"
+              aria-hidden="true"
+            />
+            {t("accountKicker")}
+          </div>
+
+          <label className="inline-flex items-center gap-1.5 text-xs text-[#506763]">
+            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="sr-only">{t("languageLabel")}</span>
+            <select
+              aria-label={t("languageLabel")}
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              className="rounded-lg border border-[#d9ded6] bg-[#FAF9F4] px-2 py-1 text-xs font-medium text-[#173e38]"
+            >
+              {SUPPORTED_SIGNIN_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
-        <h1 className="mt-4 text-3xl font-bold tracking-tight text-[#173e38]">
-          Sign in to You Teach You
+        <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#173e38] sm:text-3xl">
+          {t("pageHeading")}
         </h1>
-        <p className="mt-2 text-sm text-[#506763]">
-          Keep your courses, teaching and personal progress together.
-        </p>
+        <p className="mt-2 text-sm text-[#506763]">{t("pageSubtitle")}</p>
 
-        <div className="mt-6 space-y-3">
-          {googleEnabled ? (
-            <button
-              type="button"
-              onClick={() => signIn("google", { redirectTo: destination })}
-              className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#173e38] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#2A2C32]"
+        <div className="mt-6 space-y-4">
+          {anyAdultMethod ? (
+            <div
+              className={
+                googleEnabled && emailSignInEnabled
+                  ? "grid gap-3 sm:grid-cols-2"
+                  : "space-y-3"
+              }
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-                />
-              </svg>
-              Continue with Google
-            </button>
+              {googleEnabled && (
+                <button
+                  type="button"
+                  onClick={() => signIn("google", { redirectTo: destination })}
+                  className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#173e38] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#2A2C32]"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
+                    />
+                  </svg>
+                  <span>{t("continueWithGoogle")}</span>
+                </button>
+              )}
+
+              {emailSignInEnabled && (
+                <button
+                  type="button"
+                  aria-expanded={emailPanelOpen}
+                  aria-controls="email-code-panel"
+                  onClick={() => {
+                    const nextOpen = !emailPanelOpen;
+                    setEmailPanelOpen(nextOpen);
+                    if (nextOpen) {
+                      setTimeout(() => {
+                        if (emailStep === "code") {
+                          codeInputRef.current?.focus();
+                        } else {
+                          emailInputRef.current?.focus();
+                        }
+                      }, 0);
+                    }
+                  }}
+                  className={
+                    emailPanelOpen
+                      ? "flex w-full items-center justify-center gap-2.5 rounded-xl border-2 border-[#173e38] bg-[#FAF9F4] px-4 py-3 text-sm font-semibold text-[#173e38] transition hover:bg-[#f0f2ea]"
+                      : "flex w-full items-center justify-center gap-2.5 rounded-xl border border-[#173e38] bg-white px-4 py-3 text-sm font-semibold text-[#173e38] transition hover:bg-[#FAF9F4]"
+                  }
+                >
+                  <Mail className="h-4 w-4" aria-hidden="true" />
+                  <span>{t("signInWithEmail")}</span>
+                </button>
+              )}
+            </div>
           ) : (
             !demoEnabled && (
-              <p>
-                Sign-in is currently unavailable. You can still explore the
-                public catalogue.
-              </p>
+              <p className="text-sm text-[#506763]">{t("signInUnavailable")}</p>
             )
+          )}
+
+          {emailSignInEnabled && emailPanelOpen && (
+            <section
+              id="email-code-panel"
+              aria-labelledby="email-code-heading"
+              className="rounded-xl border border-[#d9ded6] bg-[#FAF9F4] p-4 sm:p-5"
+            >
+              <h2
+                id="email-code-heading"
+                className="text-base font-semibold text-[#173e38]"
+              >
+                {t("emailSectionHeading")}
+              </h2>
+
+              {emailStatus && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-3 rounded-lg border border-[#1F6F54] bg-white px-3 py-2.5 text-sm text-[#173e38]"
+                >
+                  <p className="font-semibold">{emailStatus}</p>
+                  {emailStep === "code" && emailAddress && (
+                    <p className="mt-1 text-xs text-[#506763]">
+                      {t("emailCodeSentDetail", { email: emailAddress })}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {emailError && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-lg border border-[#D94E28] bg-white px-3 py-2 text-xs text-[#8A1F11]"
+                >
+                  {emailError}
+                </div>
+              )}
+
+              {emailStep === "email" ? (
+                <form
+                  onSubmit={handleRequestEmailCode}
+                  className="mt-3 space-y-3"
+                  noValidate
+                >
+                  <p className="text-xs text-[#506763]">
+                    {t("emailSectionHint")}
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="signin-email"
+                      className="block text-xs font-medium text-[#173e38]"
+                    >
+                      {t("emailAddressLabel")}
+                    </label>
+                    <input
+                      ref={emailInputRef}
+                      id="signin-email"
+                      name="email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      required
+                      disabled={emailBusy}
+                      value={emailAddress}
+                      onChange={(e) => setEmailAddress(e.target.value)}
+                      placeholder={t("emailAddressPlaceholder")}
+                      className="mt-1 w-full rounded-lg border border-[#b6c5bd] bg-white px-3 py-2.5 text-base text-[#172f31] outline-none focus:border-[#173e38]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={emailBusy}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#173e38] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0c352e] disabled:opacity-60 sm:w-auto"
+                  >
+                    <Mail className="h-4 w-4" aria-hidden="true" />
+                    {emailBusy ? t("sendingCodeLabel") : t("sendCodeButton")}
+                  </button>
+                </form>
+              ) : (
+                <form
+                  onSubmit={handleVerifyEmailCode}
+                  className="mt-3 space-y-3"
+                  noValidate
+                >
+                  <div>
+                    <label
+                      htmlFor="signin-email-code"
+                      className="block text-xs font-medium text-[#173e38]"
+                    >
+                      {t("codeInputLabel")}
+                    </label>
+                    <input
+                      ref={codeInputRef}
+                      id="signin-email-code"
+                      name="one-time-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]*"
+                      maxLength={12}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      aria-describedby="signin-email-code-hint"
+                      required
+                      disabled={emailBusy}
+                      value={emailCode}
+                      onChange={(e) =>
+                        setEmailCode(
+                          e.target.value.replace(/\D/g, "").slice(0, 6),
+                        )
+                      }
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData("text");
+                        const digits = pasted.replace(/\D/g, "").slice(0, 6);
+                        if (digits) {
+                          e.preventDefault();
+                          setEmailCode(digits);
+                        }
+                      }}
+                      placeholder={t("codeInputPlaceholder")}
+                      className="mt-1 w-full rounded-lg border border-[#b6c5bd] bg-white px-3 py-2.5 text-center font-mono text-2xl font-semibold tracking-[0.28em] text-[#173e38] outline-none focus:border-[#173e38]"
+                    />
+                    <p
+                      id="signin-email-code-hint"
+                      className="mt-1.5 text-xs text-[#506763]"
+                    >
+                      {t("codeInputHint")}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="submit"
+                      disabled={emailBusy}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#173e38] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0c352e] disabled:opacity-60 sm:w-auto"
+                    >
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      {emailBusy
+                        ? t("signingInLabel")
+                        : t("verifyCodeButton")}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={emailBusy}
+                      onClick={() => void requestCodeForEmail(emailAddress)}
+                      className="text-xs font-semibold text-[#173e38] underline underline-offset-2 hover:text-[#b6421e] disabled:opacity-50"
+                    >
+                      {t("resendCodeButton")}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={emailBusy}
+                      onClick={() => {
+                        setEmailStep("email");
+                        setEmailCode("");
+                        setEmailError(null);
+                        setEmailStatus(null);
+                        setTimeout(() => emailInputRef.current?.focus(), 0);
+                      }}
+                      className="text-xs font-medium text-[#506763] underline underline-offset-2 hover:text-[#173e38] disabled:opacity-50"
+                    >
+                      {t("changeEmailButton")}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
           )}
         </div>
 
@@ -119,7 +464,7 @@ export function SignInClient({
         <div className="my-6 flex items-center gap-3">
           <div className="h-px flex-1 bg-[#d9ded6]" />
           <span className="font-mono text-[11px] uppercase tracking-wider text-[#506763]">
-            Student ID &amp; PIN (Shared Device)
+            {t("studentDivider")}
           </span>
           <div className="h-px flex-1 bg-[#d9ded6]" />
         </div>
@@ -135,25 +480,25 @@ export function SignInClient({
           )}
           <div className="grid gap-2.5 sm:grid-cols-2">
             <label className="block text-xs font-medium text-[#173e38]">
-              Student ID
+              {t("studentIdLabel")}
               <input
                 type="text"
                 required
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
-                placeholder="e.g. STU-1042"
-                className="mt-1 w-full rounded-lg border border-[#d9ded6] bg-white px-3 py-2 text-sm outline-none focus:border-[#173e38]"
+                placeholder={t("studentIdPlaceholder")}
+                className="mt-1 w-full rounded-lg border border-[#d9ded6] bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-[#173e38]"
               />
             </label>
             <label className="block text-xs font-medium text-[#173e38]">
-              PIN or password
+              {t("studentPinLabel")}
               <input
                 type="password"
                 required
                 value={studentPin}
                 onChange={(e) => setStudentPin(e.target.value)}
                 placeholder="••••"
-                className="mt-1 w-full rounded-lg border border-[#d9ded6] bg-white px-3 py-2 text-sm outline-none focus:border-[#173e38]"
+                className="mt-1 w-full rounded-lg border border-[#d9ded6] bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-[#173e38]"
               />
             </label>
           </div>
@@ -162,16 +507,17 @@ export function SignInClient({
             disabled={loading}
             className="inline-flex items-center gap-2 rounded-lg bg-[#173e38] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#23544c] disabled:opacity-60"
           >
-            <Lock className="h-3.5 w-3.5" />
-            {loading ? "Signing in..." : "Sign in with Student ID & PIN"}
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            {loading ? t("signingInLabel") : t("studentSignInButton")}
           </button>
         </form>
+
         {demoEnabled && (
           <>
             <div className="my-6 flex items-center gap-3">
               <div className="h-px flex-1 bg-[#d9ded6]" />
               <span className="font-mono text-[11px] uppercase tracking-wider text-[#506763]">
-                Local demo accounts
+                {t("demoDivider")}
               </span>
               <div className="h-px flex-1 bg-[#d9ded6]" />
             </div>
@@ -194,7 +540,10 @@ export function SignInClient({
                     </div>
                     <div className="text-xs text-[#506763]">{persona.role}</div>
                   </div>
-                  <ArrowRight className="h-4 w-4 text-[#506763]" />
+                  <ArrowRight
+                    className="h-4 w-4 text-[#506763]"
+                    aria-hidden="true"
+                  />
                 </button>
               ))}
             </div>
@@ -207,8 +556,11 @@ export function SignInClient({
               }}
             >
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#173e38]">
-                <Sparkles className="h-3.5 w-3.5 text-[#b6421e]" />
-                Or try another local test account
+                <Sparkles
+                  className="h-3.5 w-3.5 text-[#b6421e]"
+                  aria-hidden="true"
+                />
+                {t("demoCustomHeading")}
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <input
@@ -231,8 +583,8 @@ export function SignInClient({
                 disabled={loading}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#b6421e] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#B83E1D] disabled:opacity-60"
               >
-                <Lock className="h-3.5 w-3.5" />
-                {loading ? "Signing in..." : "Use demo account"}
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                {loading ? t("signingInLabel") : t("demoUseAccountButton")}
               </button>
             </form>
           </>
