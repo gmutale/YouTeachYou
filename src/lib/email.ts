@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 
@@ -5,6 +6,7 @@ export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
+  html?: string;
 }
 
 type EmailSender = (msg: EmailMessage) => Promise<void>;
@@ -46,6 +48,7 @@ async function sendViaResend(
       to: [msg.to],
       subject: sanitizeHeader(msg.subject),
       text: msg.text,
+      ...(msg.html ? { html: msg.html } : {}),
     }),
   });
   if (!res.ok) {
@@ -166,19 +169,41 @@ async function sendViaSmtp(
     await sendCommand(`RCPT TO:<${envelopeTo}>`, "250");
     await sendCommand("DATA", "354");
 
-    const safeText = msg.text
-      .replace(/\r?\n/g, "\r\n")
-      .replace(/^\./gm, "..");
-    const payload = [
+    const dotStuff = (raw: string) =>
+      raw.replace(/\r?\n/g, "\r\n").replace(/^\./gm, "..");
+    const safeText = dotStuff(msg.text);
+    const payloadLines = [
       `From: ${sanitizeHeader(opts.from)}`,
       `To: ${envelopeTo}`,
       `Subject: ${sanitizeHeader(msg.subject)}`,
       "MIME-Version: 1.0",
-      "Content-Type: text/plain; charset=UTF-8",
-      "",
-      safeText,
-      ".",
-    ].join("\r\n");
+    ];
+    if (msg.html) {
+      const boundary = `yty-${crypto.randomBytes(12).toString("hex")}`;
+      const safeHtml = dotStuff(msg.html);
+      payloadLines.push(
+        `Content-Type: multipart/alternative; boundary="${boundary}"`,
+        "",
+        `--${boundary}`,
+        "Content-Type: text/plain; charset=UTF-8",
+        "",
+        safeText,
+        `--${boundary}`,
+        "Content-Type: text/html; charset=UTF-8",
+        "",
+        safeHtml,
+        `--${boundary}--`,
+        ".",
+      );
+    } else {
+      payloadLines.push(
+        "Content-Type: text/plain; charset=UTF-8",
+        "",
+        safeText,
+        ".",
+      );
+    }
+    const payload = payloadLines.join("\r\n");
 
     const dataReply = readReply();
     socket.write(`${payload}\r\n`);

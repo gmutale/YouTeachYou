@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
 import {
+  createHashedOneTimeCode,
+  DEFAULT_ONE_TIME_CODE_MAX_ATTEMPTS,
+  hashSecret,
+  verifyHashedOneTimeCode,
+  verifySecret,
+} from "./oneTimeCode.ts";
+import {
   getSignInRateLimitConfig,
   getTrustedClientIp,
   type HeaderSource,
@@ -12,7 +19,7 @@ export const MAX_PIN_ATTEMPTS = 5;
 export const LOCKOUT_MS = 5 * 60 * 1000; // 5-minute short lockout
 export const DEFAULT_MIN_PIN_LENGTH = 6;
 export const LAST_ACTIVE_THROTTLE_MS = 5 * 60 * 1000;
-export const MAX_EMAIL_UPGRADE_ATTEMPTS = 5;
+export const MAX_EMAIL_UPGRADE_ATTEMPTS = DEFAULT_ONE_TIME_CODE_MAX_ATTEMPTS;
 export const EMAIL_UPGRADE_TTL_MS = 30 * 60 * 1000;
 
 export const GENERIC_STUDENT_AUTH_ERROR = "Invalid Student ID or PIN.";
@@ -112,18 +119,11 @@ export function courseHasChildStudentAccounts(
 }
 
 export function hashPin(pin: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.scryptSync(pin, salt, 32).toString("hex");
-  return `${salt}:${hash}`;
+  return hashSecret(pin);
 }
 
 export function verifyPin(pin: string, stored: string): boolean {
-  const [salt, expectedHex] = stored.split(":");
-  if (!salt || !expectedHex) return false;
-  const actual = crypto.scryptSync(pin, salt, 32);
-  const expected = Buffer.from(expectedHex, "hex");
-  if (actual.length !== expected.length) return false;
-  return crypto.timingSafeEqual(actual, expected);
+  return verifySecret(pin, stored);
 }
 
 function generateStudentId(db: Database): string {
@@ -568,31 +568,19 @@ export function requestEmailUpgrade(
     );
   }
 
-  const code = String(100000 + crypto.randomInt(900000));
+  const { code, codeHash, expiresAt, attempts } = createHashedOneTimeCode(
+    EMAIL_UPGRADE_TTL_MS,
+    nowMs,
+  );
   db.emailUpgrades ??= {};
   db.emailUpgrades[oldIdent] = {
     oldEmail: oldIdent,
     newEmail,
-    codeHash: hashPin(code),
-    expiresAt: new Date(nowMs + EMAIL_UPGRADE_TTL_MS).toISOString(),
-    attempts: 0,
+    codeHash,
+    expiresAt,
+    attempts,
   };
   return { code, newEmail };
-}
-
-function verifyEmailUpgradeCode(
-  input: string,
-  token: { codeHash?: string; code?: string },
-): boolean {
-  if (token.codeHash) {
-    return verifyPin(input, token.codeHash);
-  }
-  if (token.code) {
-    const a = Buffer.from(input, "utf8");
-    const b = Buffer.from(token.code, "utf8");
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  }
-  return false;
 }
 
 export function confirmEmailUpgrade(
@@ -603,35 +591,32 @@ export function confirmEmailUpgrade(
 ): StudentAccount {
   const oldIdent = currentIdent.trim().toLowerCase();
   const token = db.emailUpgrades?.[oldIdent];
-  if (!token) {
-    throw new StudentError("No pending email upgrade found.", 404);
-  }
-  if (Date.parse(token.expiresAt) <= nowMs) {
-    delete db.emailUpgrades[oldIdent];
-    throw new StudentError("Confirmation code expired. Request a new one.", 400);
-  }
-  if ((token.attempts ?? 0) >= MAX_EMAIL_UPGRADE_ATTEMPTS) {
-    delete db.emailUpgrades[oldIdent];
-    throw new StudentError(
-      "Too many incorrect attempts. Request a new confirmation code.",
-      429,
-    );
-  }
-  if (!verifyEmailUpgradeCode(codeInput.trim(), token)) {
-    token.attempts = (token.attempts ?? 0) + 1;
-    if (token.attempts >= MAX_EMAIL_UPGRADE_ATTEMPTS) {
+  const check = verifyHashedOneTimeCode(token, codeInput, {
+    maxAttempts: MAX_EMAIL_UPGRADE_ATTEMPTS,
+    nowMs,
+  });
+  if (!check.ok) {
+    if (check.shouldDelete && db.emailUpgrades) {
       delete db.emailUpgrades[oldIdent];
+    }
+    if (check.reason === "missing") {
+      throw new StudentError("No pending email upgrade found.", 404);
+    }
+    if (check.reason === "expired") {
+      throw new StudentError("Confirmation code expired. Request a new one.", 400);
+    }
+    if (check.reason === "locked") {
       throw new StudentError(
         "Too many incorrect attempts. Request a new confirmation code.",
         429,
       );
     }
-    const remaining = MAX_EMAIL_UPGRADE_ATTEMPTS - token.attempts;
     throw new StudentError(
-      `Incorrect confirmation code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`,
+      `Incorrect confirmation code. ${check.remainingAttempts} attempt${check.remainingAttempts === 1 ? "" : "s"} remaining.`,
       400,
     );
   }
+  const verifiedToken = token!;
 
   const student = Object.values(db.students ?? {}).find(
     (s) => studentIdentifier(s) === oldIdent,
@@ -639,15 +624,15 @@ export function confirmEmailUpgrade(
   if (!student) {
     throw new StudentError("Student account not found.", 404);
   }
-  if (isEmailTaken(db, token.newEmail, student.id)) {
+  if (isEmailTaken(db, verifiedToken.newEmail, student.id)) {
     throw new StudentError(
       "That email already belongs to another account.",
       409,
     );
   }
 
-  student.email = token.newEmail;
-  migrateIdentityRecords(db, oldIdent, token.newEmail);
+  student.email = verifiedToken.newEmail;
+  migrateIdentityRecords(db, oldIdent, verifiedToken.newEmail);
   delete db.emailUpgrades[oldIdent];
   return student;
 }
