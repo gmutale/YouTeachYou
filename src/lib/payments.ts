@@ -1,6 +1,18 @@
-import type { PaidPassPlan, PassKind, PassPlan } from "./types.ts";
+import type {
+  AnyPassKind,
+  PaidPassPlan,
+  PassKind,
+  PassPlan,
+  UniversityPassKind,
+} from "./types.ts";
 
-export type { PassKind, PassPlan, PaidPassPlan };
+export type {
+  AnyPassKind,
+  PaidPassPlan,
+  PassKind,
+  PassPlan,
+  UniversityPassKind,
+};
 
 export const PASS_KINDS: readonly PassKind[] = [
   "publishing",
@@ -8,6 +20,29 @@ export const PASS_KINDS: readonly PassKind[] = [
   "certificates",
   "builder",
 ] as const;
+
+export const UNIVERSITY_PASS_KINDS: readonly UniversityPassKind[] = [
+  "branding",
+] as const;
+
+export const ALL_PASS_KINDS: readonly AnyPassKind[] = [
+  ...PASS_KINDS,
+  ...UNIVERSITY_PASS_KINDS,
+] as const;
+
+export const DEFAULT_BRANDING_GRACE_DAYS = 30;
+
+export function getBrandingGraceDays(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = env.YTY_BRANDING_GRACE_DAYS;
+  if (!raw?.trim()) return DEFAULT_BRANDING_GRACE_DAYS;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3650) {
+    return DEFAULT_BRANDING_GRACE_DAYS;
+  }
+  return parsed;
+}
 
 export interface PassPlanOption {
   plan: PaidPassPlan;
@@ -18,10 +53,11 @@ export interface PassPlanOption {
 }
 
 export interface PassPricingInfo {
-  kind: PassKind;
+  kind: AnyPassKind;
   name: string;
   returnPath: string;
   requiresApproval: boolean;
+  perUniversity?: boolean;
   monthlyCents: number | null;
   annualCents: number | null;
   hasAnyPrice: boolean;
@@ -39,18 +75,19 @@ export interface PassPriceConfig {
   name: string;
   returnPath: string;
   requiresApproval: boolean;
+  perUniversity?: boolean;
   monthlyDescription: string;
   annualDescription: string;
 }
 
 /**
- * Single source of truth for all four passes and their pricing.
+ * Single source of truth for all passes and their pricing.
  * - Publishing Pass: $7/mo, $59/yr (reworked lower now that voice & certificates are separate).
  * - Builder Pass: $12/mo, $99/yr (reworked for standalone Prompt-to-Build with expiry).
- * - Enhanced Voice Pass and Certificate Pass prices are unset by default until
- *   configured via environment variables; Buy buttons stay hidden while unset.
+ * - Enhanced Voice Pass, Certificate Pass, and per-university Branding Pass prices
+ *   are unset by default until configured via environment variables; Buy buttons stay hidden while unset.
  */
-export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
+export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
   publishing: {
     defaultMonthlyCents: 700,
     defaultAnnualCents: 5900,
@@ -103,6 +140,20 @@ export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
     annualDescription:
       "12 months of Prompt to Build AI drafting and curriculum generation (save 31%)",
   },
+  branding: {
+    defaultMonthlyCents: null,
+    defaultAnnualCents: null,
+    monthlyEnvVar: "YTY_PASS_BRANDING_MONTHLY_CENTS",
+    annualEnvVar: "YTY_PASS_BRANDING_ANNUAL_CENTS",
+    name: "Branding Pass",
+    returnPath: "/passes?pass=branding",
+    requiresApproval: false,
+    perUniversity: true,
+    monthlyDescription:
+      "1 month of custom university branding (logo, icon, colours, banner, font, footer, and branded student sign-in)",
+    annualDescription:
+      "12 months of custom university branding (logo, icon, colours, banner, font, footer, and branded student sign-in)",
+  },
 };
 
 export function normalizePassKind(raw: unknown): PassKind | null {
@@ -115,6 +166,13 @@ export function normalizePassKind(raw: unknown): PassKind | null {
   }
   if (cleaned === "builder") return "builder";
   return null;
+}
+
+export function normalizeAnyPassKind(raw: unknown): AnyPassKind | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "branding" || cleaned === "brand") return "branding";
+  return normalizePassKind(cleaned);
 }
 
 export function formatUsdPriceLabel(cents: number, plan: PaidPassPlan): string {
@@ -139,7 +197,7 @@ function parseConfiguredCents(
 }
 
 export function getPassPricing(
-  kind: PassKind,
+  kind: AnyPassKind,
   env: Record<string, string | undefined> = process.env,
 ): PassPricingInfo {
   const cfg = PASS_PRICE_CONFIG[kind];
@@ -179,6 +237,7 @@ export function getPassPricing(
     name: cfg.name,
     returnPath: cfg.returnPath,
     requiresApproval: cfg.requiresApproval,
+    ...(cfg.perUniversity ? { perUniversity: true } : {}),
     monthlyCents,
     annualCents,
     hasAnyPrice: monthly !== null || annual !== null,
@@ -188,17 +247,18 @@ export function getPassPricing(
 
 export function getAllPassPricing(
   env: Record<string, string | undefined> = process.env,
-): Record<PassKind, PassPricingInfo> {
+): Record<AnyPassKind, PassPricingInfo> {
   return {
     publishing: getPassPricing("publishing", env),
     voice: getPassPricing("voice", env),
     certificates: getPassPricing("certificates", env),
     builder: getPassPricing("builder", env),
+    branding: getPassPricing("branding", env),
   };
 }
 
 export function getPassPlanPrice(
-  kind: PassKind,
+  kind: AnyPassKind,
   plan: PaidPassPlan,
   env: Record<string, string | undefined> = process.env,
 ): PassPlanOption | null {
@@ -206,7 +266,7 @@ export function getPassPlanPrice(
 }
 
 export function isPassPriceConfigured(
-  kind: PassKind,
+  kind: AnyPassKind,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   return getPassPricing(kind, env).hasAnyPrice;
@@ -304,7 +364,9 @@ function appendQueryParam(baseUrl: string, key: string, rawValue: string): strin
 export async function createStripeCheckoutSession(params: {
   email: string;
   plan: PaidPassPlan;
-  pass?: PassKind | "publisher";
+  pass?: AnyPassKind | "publisher";
+  universityId?: string;
+  universityName?: string;
   origin: string;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
@@ -329,12 +391,21 @@ export async function createStripeCheckoutSession(params: {
     );
   }
 
-  const pass = normalizePassKind(params.pass ?? "publishing");
+  const pass = normalizeAnyPassKind(params.pass ?? "publishing");
   if (!pass) {
     throw new PaymentConfigError(
       "Invalid pass type.",
       400,
       "INVALID_PASS_KIND",
+    );
+  }
+
+  const universityId = params.universityId?.trim() || undefined;
+  if (pass === "branding" && !universityId) {
+    throw new PaymentConfigError(
+      "Choose a university for this Branding Pass.",
+      400,
+      "UNIVERSITY_ID_REQUIRED",
     );
   }
 
@@ -347,13 +418,25 @@ export async function createStripeCheckoutSession(params: {
     );
   }
 
-  const returnBase = `${params.origin}${PASS_PRICE_CONFIG[pass].returnPath}`;
+  let returnBase = `${params.origin}${PASS_PRICE_CONFIG[pass].returnPath}`;
+  if (pass === "branding" && universityId) {
+    returnBase = appendQueryParam(
+      returnBase,
+      "university",
+      encodeURIComponent(universityId),
+    );
+  }
   const successUrl = appendQueryParam(
     returnBase,
     "session_id",
     "{CHECKOUT_SESSION_ID}",
   );
   const cancelUrl = appendQueryParam(returnBase, "canceled", "1");
+
+  const productName =
+    pass === "branding" && params.universityName?.trim()
+      ? `You Teach You — ${chosen.label} (${params.universityName.trim()})`
+      : `You Teach You — ${chosen.label}`;
 
   const body = new URLSearchParams({
     mode: "payment",
@@ -363,11 +446,12 @@ export async function createStripeCheckoutSession(params: {
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "usd",
     "line_items[0][price_data][unit_amount]": String(chosen.cents),
-    "line_items[0][price_data][product_data][name]": `You Teach You — ${chosen.label}`,
+    "line_items[0][price_data][product_data][name]": productName,
     "line_items[0][price_data][product_data][description]": chosen.interval,
     "metadata[email]": normEmail,
     "metadata[plan]": params.plan,
     "metadata[pass]": pass,
+    ...(universityId ? { "metadata[universityId]": universityId } : {}),
   });
 
   const res = await fetchFn("https://api.stripe.com/v1/checkout/sessions", {
@@ -401,7 +485,8 @@ export async function verifyStripeCheckoutSession(
   paid: boolean;
   email?: string;
   plan?: PaidPassPlan;
-  pass?: PassKind;
+  pass?: AnyPassKind;
+  universityId?: string;
 }> {
   const env = options?.env ?? process.env;
   const fetchFn = options?.fetchImpl ?? fetch;
@@ -419,18 +504,25 @@ export async function verifyStripeCheckoutSession(
   const data = (await res.json()) as {
     payment_status?: string;
     customer_email?: string;
-    metadata?: { email?: string; plan?: string; pass?: string };
+    metadata?: {
+      email?: string;
+      plan?: string;
+      pass?: string;
+      universityId?: string;
+    };
   };
 
   const plan: PaidPassPlan =
     data.metadata?.plan === "annual" ? "annual" : "monthly";
-  const pass: PassKind =
-    normalizePassKind(data.metadata?.pass) ?? "publishing";
+  const pass: AnyPassKind =
+    normalizeAnyPassKind(data.metadata?.pass) ?? "publishing";
+  const universityId = data.metadata?.universityId?.trim() || undefined;
 
   return {
     paid: data.payment_status === "paid",
     email: (data.metadata?.email || data.customer_email || "").toLowerCase(),
     plan,
     pass,
+    ...(universityId ? { universityId } : {}),
   };
 }

@@ -8,6 +8,7 @@ import {
 } from "./creditsShared.ts";
 import { isChildStudentAccount, studentIdentifier } from "./students.ts";
 import type {
+  AnyPassKind,
   CreditFxRate,
   CreditLedgerEntry,
   CreditSwapCategory,
@@ -21,7 +22,12 @@ import type {
   PassKind,
   University,
 } from "./types";
-import { grantPass, isStudentPinIdentifier } from "./vetting.ts";
+import {
+  canBuyUniversityPass,
+  grantPass,
+  grantUniversityPass,
+  isStudentPinIdentifier,
+} from "./vetting.ts";
 
 export class CreditError extends Error {
   status: number;
@@ -59,6 +65,7 @@ const VALID_SWAP_CATEGORIES: readonly CreditSwapCategory[] = [
   "voice-pass",
   "certificates-pass",
   "builder-pass",
+  "branding-pass",
   "publisher-pass",
   "custom",
 ];
@@ -1115,6 +1122,7 @@ export function requestCreditSwap(
     offerId: string;
     creditsCents?: number;
     payoutDetails?: string;
+    universityId?: string;
   },
 ): CreditSwapRequest {
   ensureCreditStores(db);
@@ -1125,11 +1133,31 @@ export function requestCreditSwap(
   if (!offer || !offer.active) {
     throw new CreditError("This swap offer is no longer active.", 404);
   }
-  if (passKindForSwapCategory(offer.category) && isStudentPinIdentifier(userEmail)) {
+  const offerPassKind = passKindForSwapCategory(offer.category);
+  if (offerPassKind && isStudentPinIdentifier(userEmail)) {
     throw new CreditError(
       "Student ID and PIN accounts cannot hold passes.",
       403,
     );
+  }
+
+  let targetUniversity: University | undefined;
+  if (offerPassKind === "branding") {
+    const uniId = (params.universityId ?? "").trim();
+    if (!uniId) {
+      throw new CreditError(
+        "Choose the university that should receive this Branding Pass.",
+        400,
+      );
+    }
+    const authz = canBuyUniversityPass(db, uniId, userEmail);
+    if (!authz.allowed || !authz.university) {
+      throw new CreditError(
+        authz.error || "You cannot request a Branding Pass for that university.",
+        authz.status,
+      );
+    }
+    targetUniversity = authz.university;
   }
 
   let creditsCents = offer.creditsRequiredCents;
@@ -1169,6 +1197,12 @@ export function requestCreditSwap(
     creditsCents,
     audEquivalentCents: creditsCents,
     payoutDetails: (params.payoutDetails || "").trim().slice(0, 400) || undefined,
+    ...(targetUniversity
+      ? {
+          universityId: targetUniversity.id,
+          universityName: targetUniversity.name,
+        }
+      : {}),
     status: "requested",
     initiatedBy: "user",
     createdAt: now,
@@ -1204,12 +1238,14 @@ export function settleCreditSwapRequest(
     adminEmail: string;
     settlementReference?: string;
     adminNote?: string;
-    activatePass?: PassKind | null;
+    activatePass?: AnyPassKind | null;
     passPlan?: PaidPassPlan;
+    universityId?: string;
     activatePublisherPass?: boolean;
     activateVoicePass?: boolean;
     activateCertificatesPass?: boolean;
     activateBuilderPass?: boolean;
+    activateBrandingPass?: boolean;
   },
 ): { swapRequest: CreditSwapRequest; ledgerEntry: CreditLedgerEntry } {
   ensureCreditStores(db);
@@ -1233,7 +1269,10 @@ export function settleCreditSwapRequest(
 
   const categoryPass = passKindForSwapCategory(req.category);
   const passesToGrant = new Set<PassKind>();
-  if (params.activatePass) {
+  let shouldGrantBranding = false;
+  if (params.activatePass === "branding") {
+    shouldGrantBranding = true;
+  } else if (params.activatePass) {
     passesToGrant.add(params.activatePass);
   } else if (params.activatePass !== null) {
     if (
@@ -1261,13 +1300,37 @@ export function settleCreditSwapRequest(
     ) {
       passesToGrant.add("builder");
     }
+    if (
+      params.activateBrandingPass ||
+      (params.activateBrandingPass !== false && categoryPass === "branding")
+    ) {
+      shouldGrantBranding = true;
+    }
   }
 
-  if (passesToGrant.size > 0 && isStudentPinIdentifier(req.userEmail)) {
+  if (
+    (passesToGrant.size > 0 || shouldGrantBranding) &&
+    isStudentPinIdentifier(req.userEmail)
+  ) {
     throw new CreditError(
       "Student ID and PIN accounts cannot hold passes.",
       400,
     );
+  }
+
+  let brandingUni: University | undefined;
+  if (shouldGrantBranding) {
+    const targetUniId = (params.universityId ?? req.universityId ?? "").trim();
+    if (!targetUniId) {
+      throw new CreditError(
+        "Choose a university to receive this Branding Pass.",
+        400,
+      );
+    }
+    brandingUni = db.universities.find((u) => u.id === targetUniId);
+    if (!brandingUni) {
+      throw new CreditError("Target university not found.", 404);
+    }
   }
 
   const now = new Date().toISOString();
@@ -1280,6 +1343,9 @@ export function settleCreditSwapRequest(
     userEmail: normEmail(req.userEmail),
     kind: "swap",
     deltaCents: -req.creditsCents,
+    ...(brandingUni
+      ? { universityId: brandingUni.id, universityName: brandingUni.name }
+      : {}),
     counterpartyEmail: admin,
     counterpartyName: "Platform owner",
     swapRequestId: req.id,
@@ -1296,6 +1362,10 @@ export function settleCreditSwapRequest(
   req.settledAt = now;
   req.updatedAt = now;
   req.ledgerEntryId = ledgerEntry.id;
+  if (brandingUni) {
+    req.universityId = brandingUni.id;
+    req.universityName = brandingUni.name;
+  }
 
   const plan: PaidPassPlan = params.passPlan === "annual" ? "annual" : "monthly";
   for (const kind of passesToGrant) {
@@ -1303,6 +1373,15 @@ export function settleCreditSwapRequest(
       kind,
       plan,
       name: req.userName,
+      paidAt: now,
+      paymentRef: settlementReference || `credit-swap:${req.id}`,
+    });
+  }
+  if (shouldGrantBranding && brandingUni) {
+    grantUniversityPass(db, brandingUni.id, {
+      kind: "branding",
+      plan,
+      boughtBy: req.userEmail,
       paidAt: now,
       paymentRef: settlementReference || `credit-swap:${req.id}`,
     });
@@ -1341,12 +1420,14 @@ export function executeDirectAdminSwap(
     offerTitle: string;
     settlementReference?: string;
     adminNote?: string;
-    activatePass?: PassKind | null;
+    activatePass?: AnyPassKind | null;
     passPlan?: PaidPassPlan;
+    universityId?: string;
     activatePublisherPass?: boolean;
     activateVoicePass?: boolean;
     activateCertificatesPass?: boolean;
     activateBuilderPass?: boolean;
+    activateBrandingPass?: boolean;
   },
 ): { swapRequest: CreditSwapRequest; ledgerEntry: CreditLedgerEntry } {
   ensureCreditStores(db);
@@ -1378,7 +1459,10 @@ export function executeDirectAdminSwap(
 
   const categoryPass = passKindForSwapCategory(normalizedCategory);
   const passesToGrant = new Set<PassKind>();
-  if (params.activatePass) {
+  let shouldGrantBranding = false;
+  if (params.activatePass === "branding") {
+    shouldGrantBranding = true;
+  } else if (params.activatePass) {
     passesToGrant.add(params.activatePass);
   } else if (params.activatePass !== null) {
     if (
@@ -1406,13 +1490,37 @@ export function executeDirectAdminSwap(
     ) {
       passesToGrant.add("builder");
     }
+    if (
+      params.activateBrandingPass ||
+      (params.activateBrandingPass !== false && categoryPass === "branding")
+    ) {
+      shouldGrantBranding = true;
+    }
   }
 
-  if (passesToGrant.size > 0 && isStudentPinIdentifier(userEmail)) {
+  if (
+    (passesToGrant.size > 0 || shouldGrantBranding) &&
+    isStudentPinIdentifier(userEmail)
+  ) {
     throw new CreditError(
       "Student ID and PIN accounts cannot hold passes.",
       400,
     );
+  }
+
+  let brandingUni: University | undefined;
+  if (shouldGrantBranding) {
+    const targetUniId = (params.universityId ?? "").trim();
+    if (!targetUniId) {
+      throw new CreditError(
+        "Choose a university to receive this Branding Pass.",
+        400,
+      );
+    }
+    brandingUni = db.universities.find((u) => u.id === targetUniId);
+    if (!brandingUni) {
+      throw new CreditError("Target university not found.", 404);
+    }
   }
 
   const now = new Date().toISOString();
@@ -1426,6 +1534,9 @@ export function executeDirectAdminSwap(
     userEmail,
     kind: "swap",
     deltaCents: -creditsCents,
+    ...(brandingUni
+      ? { universityId: brandingUni.id, universityName: brandingUni.name }
+      : {}),
     counterpartyEmail: admin,
     counterpartyName: "Platform owner",
     swapRequestId: swapId,
@@ -1443,6 +1554,9 @@ export function executeDirectAdminSwap(
     userName: displayNameForEmail(db, userEmail),
     creditsCents,
     audEquivalentCents: creditsCents,
+    ...(brandingUni
+      ? { universityId: brandingUni.id, universityName: brandingUni.name }
+      : {}),
     status: "settled",
     settlementReference,
     adminNote,
@@ -1460,6 +1574,15 @@ export function executeDirectAdminSwap(
       kind,
       plan,
       name: swapRequest.userName,
+      paidAt: now,
+      paymentRef: settlementReference || `credit-swap:${swapRequest.id}`,
+    });
+  }
+  if (shouldGrantBranding && brandingUni) {
+    grantUniversityPass(db, brandingUni.id, {
+      kind: "branding",
+      plan,
+      boughtBy: userEmail,
       paidAt: now,
       paymentRef: settlementReference || `credit-swap:${swapRequest.id}`,
     });

@@ -7,13 +7,17 @@ import {
   input,
   universityView,
 } from "@/lib/universities";
-import { canPublishUniversity } from "@/lib/vetting";
+import { canPublishUniversity, getUniversityPassStatus } from "@/lib/vetting";
 
 export async function GET() {
   const user = await getSessionUser();
   const db = readDb();
-  const universities = catalogue(db.universities, user.email, (owner) =>
-    canPublishUniversity(db, owner),
+  const universities = catalogue(
+    db.universities,
+    user.email,
+    (owner) => canPublishUniversity(db, owner),
+    Date.now(),
+    (u) => getUniversityPassStatus(db, u.id, "branding"),
   );
   const preferred = db.preferences[user.email]?.activeUniversityId;
   const activeUniversityId =
@@ -35,7 +39,11 @@ export async function POST(req: Request) {
     getOrCreatePreferences(db, user.email).activeUniversityId = uni.id;
     writeDb(db);
     return Response.json(
-      { university: universityView(uni, user.email, approved) },
+      {
+        university: universityView(uni, user.email, approved, Date.now(), {
+          brandingPassStatus: getUniversityPassStatus(db, uni.id, "branding"),
+        }),
+      },
       { status: 201 },
     );
   } catch (error) {

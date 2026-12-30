@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { computePassExpiry, PASS_KINDS } from "./payments.ts";
+import { hasAnySavedBranding } from "./branding.ts";
+import {
+  computePassExpiry,
+  getBrandingGraceDays,
+  PASS_KINDS,
+} from "./payments.ts";
 import {
   SEED_AUTHORS,
   SEED_GOALS,
@@ -9,7 +14,11 @@ import {
 } from "./seed.ts";
 import type { Database, PassKind, UploadScope, UserPassRecord } from "./types.ts";
 import { extractUploadFilename } from "./uploads.ts";
-import { getAdminEmails, isStudentPinIdentifier } from "./vetting.ts";
+import {
+  getAdminEmails,
+  isApprovedNgoAccount,
+  isStudentPinIdentifier,
+} from "./vetting.ts";
 
 const EXT_TO_MIME: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -57,6 +66,8 @@ export function migrateLegacyUploads(
   const byScope: Record<UploadScope, number> = {
     course: 0,
     logo: 0,
+    icon: 0,
+    banner: 0,
     submission: 0,
     ngo: 0,
     teachback: 0,
@@ -148,6 +159,18 @@ export function migrateLegacyUploads(
     addRecord(uni.logoUrl, {
       ownerEmail: uni.ownerEmail,
       scope: "logo",
+      universityId: uni.id,
+      createdAt: uni.createdAt,
+    });
+    addRecord(uni.iconUrl, {
+      ownerEmail: uni.ownerEmail,
+      scope: "icon",
+      universityId: uni.id,
+      createdAt: uni.createdAt,
+    });
+    addRecord(uni.bannerUrl, {
+      ownerEmail: uni.ownerEmail,
+      scope: "banner",
       universityId: uni.id,
       createdAt: uni.createdAt,
     });
@@ -403,6 +426,113 @@ export function migratePasses(
     migratedSwapOffers,
     migratedSwapRequests,
     accountEmails,
+  };
+}
+
+export interface BrandingGraceMigrationResult {
+  changed: boolean;
+  graceDays: number;
+  graceExpiresAt: string;
+  migratedUniversities: number;
+  universityIds: string[];
+  byCategory: {
+    grantedGrace: number;
+    alreadyCoveredFree: number;
+    alreadyHasPass: number;
+    unbranded: number;
+  };
+}
+
+/**
+ * Idempotent migration granting a configurable grace period (default 30 days,
+ * `YTY_BRANDING_GRACE_DAYS`) to universities that already configured branding
+ * while it was free.
+ * - Universities already covered free (site admin or approved NGO owners) are skipped.
+ * - Universities that already have a `brandingPass` record are untouched.
+ * - Running a second time makes zero changes.
+ */
+export function migrateBrandingGracePeriod(
+  db: Database,
+  options?: {
+    now?: Date | number;
+    graceDays?: number;
+    env?: Record<string, string | undefined>;
+    adminEmails?: string[];
+  },
+): BrandingGraceMigrationResult {
+  const nowMs =
+    typeof options?.now === "number"
+      ? options.now
+      : options?.now instanceof Date
+        ? options.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const graceDays =
+    typeof options?.graceDays === "number" &&
+    Number.isFinite(options.graceDays) &&
+    options.graceDays >= 1
+      ? Math.round(options.graceDays)
+      : getBrandingGraceDays(options?.env);
+  const graceExpiresAt = new Date(
+    nowMs + graceDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const adminSet = new Set(
+    (options?.adminEmails ?? getAdminEmails()).map((e) => e.trim().toLowerCase()),
+  );
+
+  const byCategory = {
+    grantedGrace: 0,
+    alreadyCoveredFree: 0,
+    alreadyHasPass: 0,
+    unbranded: 0,
+  };
+  const universityIds: string[] = [];
+
+  for (const uni of db.universities ?? []) {
+    if (!hasAnySavedBranding(uni)) {
+      byCategory.unbranded += 1;
+      continue;
+    }
+
+    const ownerEmail = (uni.ownerEmail ?? "").trim().toLowerCase();
+    if (!ownerEmail || isStudentPinIdentifier(ownerEmail)) {
+      continue;
+    }
+
+    const ownerAcc = db.accounts?.[ownerEmail];
+    const isAdminOwner =
+      ownerAcc?.role === "admin" || adminSet.has(ownerEmail);
+    const isNgoOwner = isApprovedNgoAccount(db, ownerEmail);
+
+    if (isAdminOwner || isNgoOwner) {
+      byCategory.alreadyCoveredFree += 1;
+      continue;
+    }
+
+    if (uni.brandingPass) {
+      byCategory.alreadyHasPass += 1;
+      continue;
+    }
+
+    uni.brandingPass = {
+      active: true,
+      plan: "grace",
+      paidAt: nowIso,
+      expiresAt: graceExpiresAt,
+      paymentRef: "branding-grace-migration",
+    };
+    byCategory.grantedGrace += 1;
+    universityIds.push(uni.id);
+  }
+
+  return {
+    changed: universityIds.length > 0,
+    graceDays,
+    graceExpiresAt,
+    migratedUniversities: universityIds.length,
+    universityIds,
+    byCategory,
   };
 }
 

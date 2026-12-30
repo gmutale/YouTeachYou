@@ -1226,6 +1226,7 @@ test("remixes use the new university's branding and keep translations that can b
     visibility: "public",
     collabMode: "solo",
   });
+  benUni.brandingPass = { active: true, plan: "monthly" };
   benUni.logoUrl = "/api/uploads/ben-logo.png";
   benUni.brandPrimary = "#1E2D5A";
   benUni.brandAccent = "#7A2E62";

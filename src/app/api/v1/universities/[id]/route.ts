@@ -1,4 +1,5 @@
 import { ApiHttpError, handleApiV1 } from "@/lib/apiV1";
+import { hasBrandingFieldsInPayload } from "@/lib/branding";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { studentIdentifier } from "@/lib/students";
@@ -8,8 +9,16 @@ import {
   deleteUniversityById,
   universityView,
 } from "@/lib/universities";
-import { validateUniversityLogoUrl } from "@/lib/uploads";
-import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
+import {
+  validateUniversityBannerUrl,
+  validateUniversityIconUrl,
+  validateUniversityLogoUrl,
+} from "@/lib/uploads";
+import {
+  canPublishUniversity,
+  getUniversityPassStatus,
+  isApprovedCreator,
+} from "@/lib/vetting";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +27,12 @@ function buildSafeUniversityView(
   uni: (typeof ctx.db.universities)[number],
 ) {
   const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
+  const brandingPassStatus = getUniversityPassStatus(ctx.db, uni.id, "branding");
   const raw = attachRemixNoticesToUniversityView(
     attachMediaVariantsToUniversityView(
-      universityView(uni, ctx.user.email, ownerApproved),
+      universityView(uni, ctx.user.email, ownerApproved, Date.now(), {
+        brandingPassStatus,
+      }),
       ctx.db,
     ),
     ctx.db,
@@ -113,6 +125,14 @@ export async function PATCH(
           "reviewCompletionThresholdPercent",
           "allowStudentPublicPortfolios",
           "studentDisplayNameRule",
+          "logoUrl",
+          "iconUrl",
+          "bannerUrl",
+          "brandPrimary",
+          "brandAccent",
+          "brandFont",
+          "footerText",
+          "footerLinks",
         ];
         if (forbiddenNonContentFields.some((k) => data[k] !== undefined)) {
           ctx.assertBuildAllowed(
@@ -124,11 +144,45 @@ export async function PATCH(
 
       const ownerApproved = canPublishUniversity(ctx.db, uni.ownerEmail);
       const actorApproved = isApprovedCreator(ctx.db, ctx.user.email);
+      const brandingPassStatus = getUniversityPassStatus(
+        ctx.db,
+        uni.id,
+        "branding",
+      );
 
-      if (typeof data.logoUrl === "string" && data.logoUrl.trim()) {
-        const logoCheck = validateUniversityLogoUrl(ctx.db, uni.id, data.logoUrl);
-        if (!logoCheck.ok) {
-          throw new CourseError(logoCheck.error, logoCheck.status);
+      if (hasBrandingFieldsInPayload(data)) {
+        if (!brandingPassStatus.active) {
+          throw new ApiHttpError(
+            403,
+            "BRANDING_PASS_REQUIRED",
+            "Branding settings require an active Branding Pass for this university.",
+            {
+              universityId: uni.id,
+              brandingPass: brandingPassStatus,
+            },
+          );
+        }
+        if (typeof data.logoUrl === "string" && data.logoUrl.trim()) {
+          const logoCheck = validateUniversityLogoUrl(ctx.db, uni.id, data.logoUrl);
+          if (!logoCheck.ok) {
+            throw new CourseError(logoCheck.error, logoCheck.status);
+          }
+        }
+        if (typeof data.iconUrl === "string" && data.iconUrl.trim()) {
+          const iconCheck = validateUniversityIconUrl(ctx.db, uni.id, data.iconUrl);
+          if (!iconCheck.ok) {
+            throw new CourseError(iconCheck.error, iconCheck.status);
+          }
+        }
+        if (typeof data.bannerUrl === "string" && data.bannerUrl.trim()) {
+          const bannerCheck = validateUniversityBannerUrl(
+            ctx.db,
+            uni.id,
+            data.bannerUrl,
+          );
+          if (!bannerCheck.ok) {
+            throw new CourseError(bannerCheck.error, bannerCheck.status);
+          }
         }
       }
 
@@ -147,8 +201,13 @@ export async function PATCH(
         "allowStudentPublicPortfolios",
         "studentDisplayNameRule",
         "logoUrl",
+        "iconUrl",
+        "bannerUrl",
         "brandPrimary",
         "brandAccent",
+        "brandFont",
+        "footerText",
+        "footerLinks",
         "startsAt",
         "endsAt",
         "allowPreview",
@@ -162,7 +221,11 @@ export async function PATCH(
           uni,
           ctx.user.email,
           { action: "updateSettings", ...data },
-          { ownerApproved, actorApproved },
+          {
+            ownerApproved,
+            actorApproved,
+            brandingActive: brandingPassStatus.active,
+          },
         );
       }
 

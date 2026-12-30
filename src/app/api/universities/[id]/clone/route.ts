@@ -6,7 +6,8 @@ import {
   input,
   universityView,
 } from "@/lib/universities";
-import { canPublishUniversity } from "@/lib/vetting";
+import { cloneUniversityBrandingUploads } from "@/lib/uploads";
+import { canPublishUniversity, getUniversityPassStatus } from "@/lib/vetting";
 
 export async function POST(
   req: Request,
@@ -33,6 +34,7 @@ export async function POST(
       sourceApproved,
     );
 
+    cloneUniversityBrandingUploads(db, source, cloned, user.email);
     db.universities.unshift(cloned);
     getOrCreatePreferences(db, user.email).activeUniversityId = cloned.id;
     writeDb(db);
@@ -43,6 +45,14 @@ export async function POST(
           cloned,
           user.email,
           canPublishUniversity(db, user.email),
+          Date.now(),
+          {
+            brandingPassStatus: getUniversityPassStatus(
+              db,
+              cloned.id,
+              "branding",
+            ),
+          },
         ),
       },
       { status: 201 },

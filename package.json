@@ -12,6 +12,7 @@
     "docs:check": "node --experimental-strip-types scripts/check-api-docs.mjs",
     "migrate:uploads": "node scripts/migrate-uploads.mjs",
     "migrate:passes": "node scripts/migrate-passes.mjs",
+    "migrate:branding": "node scripts/migrate-branding.mjs",
     "db:remove-demo": "node scripts/remove-demo-content.mjs"
   },
   "dependencies": {

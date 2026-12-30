@@ -4,7 +4,10 @@ export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
 export type ClonePolicy = "none" | "selected" | "everyone";
 export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PassKind = "publishing" | "voice" | "certificates" | "builder";
+export type UniversityPassKind = "branding";
+export type AnyPassKind = PassKind | UniversityPassKind;
 export type PassPlan = "monthly" | "annual" | "ngo-free";
+export type UniversityPassPlan = PassPlan | "grace";
 export type PaidPassPlan = "monthly" | "annual";
 export type PublisherPlan = PassPlan;
 export type BuilderPlan = PassPlan;
@@ -19,11 +22,39 @@ export interface UserPassRecord {
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
 }
+
+export interface UniversityPassRecord {
+  active: boolean;
+  plan?: UniversityPassPlan;
+  paidAt?: string;
+  expiresAt?: string;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
+  boughtBy?: string;
+}
+
+export type BrandFontId =
+  | "classic"
+  | "modern"
+  | "editorial"
+  | "humanist"
+  | "technical";
+
+export type UniversityFooterLinkKind = "website" | "contact" | "privacy";
+
+export interface UniversityFooterLink {
+  kind?: UniversityFooterLinkKind;
+  label: string;
+  url: string;
+}
+
 export type UploadScope =
   | "course"
   | "submission"
   | "ngo"
   | "logo"
+  | "icon"
+  | "banner"
   | "teachback"
   | "portfolio"
   | "tts";
@@ -556,8 +587,14 @@ export interface University {
   studentDisplayNameRule?: StudentDisplayNameRule; // Defaults to "learner-choice"
   defaultLowDataMode?: boolean;
   logoUrl?: string;
+  iconUrl?: string;
+  bannerUrl?: string;
   brandPrimary?: string;
   brandAccent?: string;
+  brandFont?: BrandFontId;
+  footerText?: string;
+  footerLinks?: UniversityFooterLink[];
+  brandingPass?: UniversityPassRecord;
   startsAt?: string;
   endsAt?: string;
   allowPreview?: boolean;
@@ -857,6 +894,7 @@ export interface Certificate {
   universityLogoUrl?: string;
   universityBrandPrimary?: string;
   universityBrandAccent?: string;
+  universityBrandFont?: BrandFontId;
   courseId: string;
   courseTitle: string;
   learnerEmail: string;
@@ -1236,6 +1274,7 @@ export type CreditSwapCategory =
   | "voice-pass"
   | "certificates-pass"
   | "builder-pass"
+  | "branding-pass"
   | "publisher-pass"
   | "custom";
 
@@ -1348,6 +1387,8 @@ export interface CreditSwapRequest {
   creditsCents: number;
   audEquivalentCents: number;
   payoutDetails?: string;
+  universityId?: string;
+  universityName?: string;
   status: CreditSwapRequestStatus;
   settlementReference?: string;
   adminNote?: string;

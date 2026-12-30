@@ -1,7 +1,8 @@
 import { ApiHttpError, handleApiV1 } from "@/lib/apiV1";
 import { getOrCreatePreferences } from "@/lib/store";
 import { cloneUniversity, universityView } from "@/lib/universities";
-import { canPublishUniversity } from "@/lib/vetting";
+import { cloneUniversityBrandingUploads } from "@/lib/uploads";
+import { canPublishUniversity, getUniversityPassStatus } from "@/lib/vetting";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ export async function POST(
         sourceApproved,
       );
 
+      cloneUniversityBrandingUploads(ctx.db, source, cloned, ctx.user.email);
       ctx.db.universities.unshift(cloned);
       getOrCreatePreferences(ctx.db, ctx.user.email).activeUniversityId =
         cloned.id;
@@ -48,6 +50,14 @@ export async function POST(
             cloned,
             ctx.user.email,
             canPublishUniversity(ctx.db, ctx.user.email),
+            Date.now(),
+            {
+              brandingPassStatus: getUniversityPassStatus(
+                ctx.db,
+                cloned.id,
+                "branding",
+              ),
+            },
           ),
         },
       };

@@ -54,6 +54,7 @@ function setupCourseDb() {
     visibility: "public",
     collabMode: "solo",
   });
+  uni.brandingPass = { active: true, plan: "monthly" };
   changeUniversity(uni, teacher, {
     action: "addCourse",
     courseTitle: "Chemistry",

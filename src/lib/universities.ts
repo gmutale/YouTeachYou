@@ -1,3 +1,13 @@
+import {
+  evaluateBrandColorContrast,
+  hasBrandingFieldsInPayload,
+  hasReadableBrandContrast,
+  normalizeBrandFont,
+  parseFooterLinksInput,
+  parseFooterTextInput,
+  VALID_BRAND_FONT_IDS,
+  type BrandableUniversity,
+} from "./branding.ts";
 import type { MediaItemVariantsInfo } from "./mediaVariants.ts";
 import {
   buildRemixAttribution,
@@ -16,6 +26,7 @@ import {
   type ScheduleWindow,
 } from "./schedule.ts";
 import type {
+  BrandFontId,
   ClonePolicy,
   CollabMode,
   CourseListingType,
@@ -31,8 +42,13 @@ import type {
   TeachBackTaskConfig,
   TeacherAudioRecording,
   University,
+  UniversityFooterLink,
   Visibility,
 } from "./types";
+import {
+  isPassRecordExpired,
+  type UniversityPassStatus,
+} from "./vetting.ts";
 
 function normalizeAddress(email: string): string {
   return email ? email.trim().toLowerCase() : "";
@@ -186,14 +202,84 @@ function sanitizeTranslationsForItems(
   return result;
 }
 
+function fallbackUniversityBrandingStatus(
+  uni: University,
+  now: Date | number,
+): UniversityPassStatus {
+  const record = uni.brandingPass;
+  if (!record?.active) {
+    return {
+      kind: "branding",
+      universityId: uni.id,
+      active: false,
+      reason: "no-pass",
+      plan: record?.plan,
+      paidAt: record?.paidAt,
+      expiresAt: record?.expiresAt,
+      paymentRef: record?.paymentRef,
+      boughtBy: record?.boughtBy,
+      isGracePeriod: false,
+    };
+  }
+  const isGrace = record.plan === "grace";
+  if (isPassRecordExpired(record, now)) {
+    return {
+      kind: "branding",
+      universityId: uni.id,
+      active: false,
+      reason: "expired",
+      plan: record.plan,
+      paidAt: record.paidAt,
+      expiresAt: record.expiresAt,
+      paymentRef: record.paymentRef,
+      boughtBy: record.boughtBy,
+      isGracePeriod: isGrace,
+    };
+  }
+  return {
+    kind: "branding",
+    universityId: uni.id,
+    active: true,
+    reason: "active",
+    plan: record.plan,
+    paidAt: record.paidAt,
+    expiresAt: record.expiresAt,
+    paymentRef: record.paymentRef,
+    boughtBy: record.boughtBy,
+    coveredBy: isGrace ? "grace" : "university-pass",
+    isGracePeriod: isGrace,
+  };
+}
+
 export function universityView(
   uni: University,
   email: string,
   ownerApproved = true,
   now: Date | number = Date.now(),
+  options?: {
+    brandingActive?: boolean;
+    brandingPassStatus?: UniversityPassStatus;
+  },
 ) {
   const viewer = role(uni, email, ownerApproved, now);
   if (!viewer.editor && !viewer.listed && !viewer.previewOnly) return null;
+  const brandingPass: UniversityPassStatus =
+    options?.brandingPassStatus ??
+    (options?.brandingActive !== undefined
+      ? {
+          ...fallbackUniversityBrandingStatus(uni, now),
+          active: options.brandingActive,
+          reason: options.brandingActive
+            ? "active"
+            : fallbackUniversityBrandingStatus(uni, now).reason === "expired"
+              ? "expired"
+              : "no-pass",
+        }
+      : fallbackUniversityBrandingStatus(uni, now));
+  const brandingActive =
+    options?.brandingActive !== undefined
+      ? options.brandingActive
+      : brandingPass.active;
   const done = new Set(completedIds(uni, email));
   const courses = uni.courses.flatMap((course) => {
     const rights = access(uni, course, email, ownerApproved, now);
@@ -350,9 +436,27 @@ export function universityView(
     allowStudentPublicPortfolios: Boolean(uni.allowStudentPublicPortfolios),
     studentDisplayNameRule: uni.studentDisplayNameRule ?? "learner-choice",
     defaultLowDataMode: Boolean(uni.defaultLowDataMode),
-    logoUrl: uni.logoUrl,
-    brandPrimary: uni.brandPrimary,
-    brandAccent: uni.brandAccent,
+    logoUrl: brandingActive ? uni.logoUrl : undefined,
+    iconUrl: brandingActive ? uni.iconUrl : undefined,
+    bannerUrl: brandingActive ? uni.bannerUrl : undefined,
+    brandPrimary: brandingActive ? uni.brandPrimary : undefined,
+    brandAccent: brandingActive ? uni.brandAccent : undefined,
+    brandFont: brandingActive ? uni.brandFont : undefined,
+    footerText: brandingActive ? uni.footerText : undefined,
+    footerLinks: brandingActive ? uni.footerLinks : undefined,
+    brandingPass,
+    savedBranding: viewer.editor
+      ? ({
+          logoUrl: uni.logoUrl,
+          iconUrl: uni.iconUrl,
+          bannerUrl: uni.bannerUrl,
+          brandPrimary: uni.brandPrimary,
+          brandAccent: uni.brandAccent,
+          brandFont: uni.brandFont,
+          footerText: uni.footerText,
+          footerLinks: uni.footerLinks,
+        } satisfies BrandableUniversity)
+      : undefined,
     startsAt: uni.startsAt,
     endsAt: uni.endsAt,
     allowPreview: Boolean(uni.allowPreview),
@@ -380,9 +484,20 @@ export function catalogue(
   email: string,
   isOwnerApproved: (ownerEmail: string) => boolean = () => true,
   now: Date | number = Date.now(),
+  getBrandingStatus?: (uni: University) => UniversityPassStatus,
 ) {
   return universities
-    .map((u) => universityView(u, email, isOwnerApproved(u.ownerEmail), now))
+    .map((u) =>
+      universityView(
+        u,
+        email,
+        isOwnerApproved(u.ownerEmail),
+        now,
+        getBrandingStatus
+          ? { brandingPassStatus: getBrandingStatus(u) }
+          : undefined,
+      ),
+    )
     .filter((u) => u !== null);
 }
 
@@ -553,24 +668,47 @@ function hexColor(value: unknown): string | undefined {
   if (!/^#[0-9a-fA-F]{6}$/.test(s)) {
     throw new CourseError("Use a 6-digit hex colour like #174B41.");
   }
-  if (!hasReadableContrast(s)) {
+  const check = evaluateBrandColorContrast(s);
+  if (!check.ok) {
     throw new CourseError(
-      "Choose a darker brand colour so text stays readable on ivory paper.",
+      `Choose a darker brand colour so text stays readable on every screen (failed on: ${check.failedSurfaces.join(", ")}; minimum contrast 4.5:1).`,
     );
   }
   return s;
 }
 
 export function hasReadableContrast(hex: string): boolean {
-  const r = parseInt(hex.slice(1, 3), 16) / 255;
-  const g = parseInt(hex.slice(3, 5), 16) / 255;
-  const b = parseInt(hex.slice(5, 7), 16) / 255;
-  const lin = (c: number) =>
-    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-  // Ivory #FAF9F4 has relative luminance ~0.953; require >= 4.5:1 contrast
-  const ratio = (0.953 + 0.05) / (L + 0.05);
-  return ratio >= 4.5;
+  return hasReadableBrandContrast(hex);
+}
+
+function parseBrandImagePath(
+  value: unknown,
+  label: string,
+): string | undefined {
+  const raw = text(value, 500);
+  if (!raw) return undefined;
+  if (
+    !raw.startsWith("/api/uploads/") ||
+    raw.includes("..") ||
+    raw.includes("?") ||
+    raw.includes("#")
+  ) {
+    throw new CourseError(
+      `Upload a ${label} image instead of using an outside link.`,
+    );
+  }
+  return raw;
+}
+
+function parseBrandFontInput(value: unknown): BrandFontId | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const parsed = normalizeBrandFont(value);
+  if (!parsed) {
+    throw new CourseError(
+      `Choose one of the bundled fonts: ${VALID_BRAND_FONT_IDS.join(", ")}.`,
+    );
+  }
+  return parsed === "classic" ? undefined : parsed;
 }
 function emailList(value: unknown): string[] {
   if (Array.isArray(value)) {
@@ -812,6 +950,7 @@ export function changeUniversity(
   options: {
     ownerApproved?: boolean;
     actorApproved?: boolean;
+    brandingActive?: boolean;
     now?: Date | number;
   } = {},
 ) {
@@ -819,6 +958,9 @@ export function changeUniversity(
   const ownerApproved = options.ownerApproved ?? true;
   const actorApproved = options.actorApproved ?? true;
   const now = options.now ?? Date.now();
+  const brandingActive =
+    options.brandingActive ??
+    fallbackUniversityBrandingStatus(uni, now).active;
   requireAccess(!!email);
   const { owner, editor, listed } = role(uni, email, ownerApproved, now);
   requireAccess(editor || listed);
@@ -911,26 +1053,45 @@ export function changeUniversity(
           body.studentDisplayNameRule,
         );
       }
-      if (body.logoUrl !== undefined) {
-        const logo = text(body.logoUrl, 500);
-        if (
-          logo &&
-          (!logo.startsWith("/api/uploads/") ||
-            logo.includes("..") ||
-            logo.includes("?") ||
-            logo.includes("#"))
-        ) {
+      if (hasBrandingFieldsInPayload(body)) {
+        if (!brandingActive) {
           throw new CourseError(
-            "Upload a logo image instead of using an outside link.",
+            "Branding settings require an active Branding Pass for this university.",
+            403,
           );
         }
-        uni.logoUrl = logo || undefined;
-      }
-      if (body.brandPrimary !== undefined) {
-        uni.brandPrimary = hexColor(body.brandPrimary);
-      }
-      if (body.brandAccent !== undefined) {
-        uni.brandAccent = hexColor(body.brandAccent);
+        if (body.logoUrl !== undefined) {
+          uni.logoUrl = parseBrandImagePath(body.logoUrl, "logo");
+        }
+        if (body.iconUrl !== undefined) {
+          uni.iconUrl = parseBrandImagePath(body.iconUrl, "icon");
+        }
+        if (body.bannerUrl !== undefined) {
+          uni.bannerUrl = parseBrandImagePath(body.bannerUrl, "banner");
+        }
+        if (body.brandPrimary !== undefined) {
+          uni.brandPrimary = hexColor(body.brandPrimary);
+        }
+        if (body.brandAccent !== undefined) {
+          uni.brandAccent = hexColor(body.brandAccent);
+        }
+        if (body.brandFont !== undefined) {
+          uni.brandFont = parseBrandFontInput(body.brandFont);
+        }
+        if (body.footerText !== undefined) {
+          const parsedText = parseFooterTextInput(body.footerText);
+          if (!parsedText.ok) {
+            throw new CourseError(parsedText.error, 400);
+          }
+          uni.footerText = parsedText.value;
+        }
+        if (body.footerLinks !== undefined) {
+          const parsedLinks = parseFooterLinksInput(body.footerLinks);
+          if (!parsedLinks.ok) {
+            throw new CourseError(parsedLinks.error, 400);
+          }
+          uni.footerLinks = parsedLinks.links;
+        }
       }
       if (body.startsAt !== undefined || body.endsAt !== undefined) {
         const schedule = parseScheduleOrCourseError(() =>
@@ -1513,6 +1674,22 @@ export function cloneUniversity(
       name: source.name,
       ownerName: source.ownerName,
     },
+    // Copy branding settings, but NEVER copy the Branding Pass —
+    // the clone shows the default look until it has its own Branding Pass.
+    ...(source.logoUrl ? { logoUrl: source.logoUrl } : {}),
+    ...(source.iconUrl ? { iconUrl: source.iconUrl } : {}),
+    ...(source.bannerUrl ? { bannerUrl: source.bannerUrl } : {}),
+    ...(source.brandPrimary ? { brandPrimary: source.brandPrimary } : {}),
+    ...(source.brandAccent ? { brandAccent: source.brandAccent } : {}),
+    ...(source.brandFont ? { brandFont: source.brandFont } : {}),
+    ...(source.footerText ? { footerText: source.footerText } : {}),
+    ...(source.footerLinks && source.footerLinks.length > 0
+      ? {
+          footerLinks: source.footerLinks.map(
+            (l): UniversityFooterLink => ({ ...l }),
+          ),
+        }
+      : {}),
     courses: visibleCourses.map((c) =>
       cloneCourseModule(c, {
         sourceUni: source,

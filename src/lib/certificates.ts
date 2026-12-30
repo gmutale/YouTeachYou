@@ -20,6 +20,7 @@ import {
   canIssueCertificates,
   canPublishUniversity,
   getPassStatus,
+  hasUniversityPass,
 } from "./vetting.ts";
 
 export const DEFAULT_CERT_VERIFY_RATE_LIMIT_MAX = 30;
@@ -227,13 +228,20 @@ export function issueCertificate(
     id = generateCertificateId();
   }
 
+  const brandingActive = hasUniversityPass(db, uni.id, "branding", params.now);
+
   const cert: Certificate = {
     id,
     universityId: uni.id,
     universityName: uni.name,
-    universityLogoUrl: uni.logoUrl,
-    universityBrandPrimary: uni.brandPrimary,
-    universityBrandAccent: uni.brandAccent,
+    ...(brandingActive
+      ? {
+          universityLogoUrl: uni.logoUrl,
+          universityBrandPrimary: uni.brandPrimary,
+          universityBrandAccent: uni.brandAccent,
+          universityBrandFont: uni.brandFont,
+        }
+      : {}),
     courseId: course.id,
     courseTitle: tr?.title || course.title,
     learnerEmail: learner,
@@ -453,6 +461,7 @@ export type CertificateLookupResult =
         logoUrl?: string;
         brandPrimary?: string;
         brandAccent?: string;
+        brandFont?: Certificate["universityBrandFont"];
       };
     };
 
@@ -565,6 +574,9 @@ export function lookupCertificateById(
           logoUrl: cert.universityLogoUrl,
           brandPrimary: cert.universityBrandPrimary,
           brandAccent: cert.universityBrandAccent,
+          ...(cert.universityBrandFont
+            ? { brandFont: cert.universityBrandFont }
+            : {}),
         }
       : undefined,
   };

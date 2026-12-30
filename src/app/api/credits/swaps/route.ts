@@ -40,6 +40,7 @@ export async function POST(req: Request) {
     creditsCents?: number;
     creditsAmount?: number | string;
     payoutDetails?: string;
+    universityId?: string;
   } | null;
 
   if (!body?.offerId) {
@@ -63,6 +64,8 @@ export async function POST(req: Request) {
       offerId: body.offerId,
       creditsCents,
       payoutDetails: body.payoutDetails,
+      universityId:
+        typeof body.universityId === "string" ? body.universityId : undefined,
     });
     writeDb(db);
     const summary = getUserCreditSummary(db, user.email);

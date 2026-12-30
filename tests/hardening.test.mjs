@@ -288,6 +288,7 @@ test("university brand colour contrast check rejects low-contrast colours and ou
     visibility: "private",
     collabMode: "solo",
   });
+  uni.brandingPass = { active: true, plan: "monthly" };
   assert.throws(
     () =>
       changeUniversity(uni, "teacher@example.org", {

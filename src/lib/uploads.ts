@@ -1,3 +1,6 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { canAccessUploadViaPortfolio } from "./portfolioAccess.ts";
 import {
   effectiveScheduleWindow,
@@ -5,9 +8,14 @@ import {
   isScheduleActive,
 } from "./schedule.ts";
 import { canViewTeachBack } from "./teachBackAccess.ts";
-import type { Database, UploadRecord, UploadScope } from "./types.ts";
+import type { Database, University, UploadRecord, UploadScope } from "./types.ts";
 import { universityView } from "./universities.ts";
-import { canPublishUniversity, hasPass, isApprovedCreator } from "./vetting.ts";
+import {
+  canPublishUniversity,
+  hasPass,
+  hasUniversityPass,
+  isApprovedCreator,
+} from "./vetting.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 export const DEFAULT_MAX_VIDEO_UPLOAD_MB = 100;
@@ -201,12 +209,18 @@ export function validateUploadRequest(
     return { ok: true, scope: "portfolio" };
   }
 
-  if (rawScope === "logo") {
+  if (rawScope === "logo" || rawScope === "icon" || rawScope === "banner") {
+    const label =
+      rawScope === "icon"
+        ? "University icon"
+        : rawScope === "banner"
+          ? "University banner"
+          : "University logo";
     if (!isAllowedLogoType(params.mimeType)) {
       return {
         ok: false,
         status: 400,
-        error: "University logo must be a PNG, JPEG, WebP, or GIF image.",
+        error: `${label} must be a PNG, JPEG, WebP, or GIF image.`,
       };
     }
     const universityId = params.universityId?.trim();
@@ -214,21 +228,29 @@ export function validateUploadRequest(
       return {
         ok: false,
         status: 400,
-        error: "universityId is required for a university logo.",
+        error: `universityId is required for a ${label.toLowerCase()}.`,
       };
     }
     const uni = db.universities.find((u) => u.id === universityId);
     if (!uni) {
       return { ok: false, status: 404, error: "University not found." };
     }
-    if (uni.ownerEmail !== email && !isAdmin) {
+    if (uni.ownerEmail.toLowerCase() !== email && !isAdmin) {
       return {
         ok: false,
         status: 403,
-        error: "Only the university owner can upload a university logo.",
+        error: `Only the university owner can upload a ${label.toLowerCase()}.`,
       };
     }
-    return { ok: true, scope: "logo", universityId: uni.id };
+    if (!isAdmin && !hasUniversityPass(db, uni.id, "branding", now)) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          "Uploading university branding images requires an active Branding Pass for this university.",
+      };
+    }
+    return { ok: true, scope: rawScope, universityId: uni.id };
   }
 
   if (rawScope === "course") {
@@ -620,33 +642,132 @@ export function validatePortfolioFileUrl(
   return { ok: true, record };
 }
 
-export function validateUniversityLogoUrl(
+export type BrandImageScope = "logo" | "icon" | "banner";
+
+export function validateUniversityBrandImageUrl(
   db: Database,
   universityId: string,
-  logoUrl: string | undefined,
+  imageUrl: string | undefined,
+  expectedScope: BrandImageScope,
 ): { ok: true } | { ok: false; status: number; error: string } {
-  if (!logoUrl) return { ok: true };
-  const filename = extractUploadFilename(logoUrl);
+  if (!imageUrl) return { ok: true };
+  const label =
+    expectedScope === "icon"
+      ? "icon"
+      : expectedScope === "banner"
+        ? "banner"
+        : "logo";
+  const filename = extractUploadFilename(imageUrl);
   if (!filename) {
     return {
       ok: false,
       status: 400,
-      error: "Upload a logo image instead of using an outside link.",
+      error: `Upload a ${label} image instead of using an outside link.`,
     };
   }
   const record = db.uploads?.[filename];
   if (
     !record ||
-    record.scope !== "logo" ||
+    record.scope !== expectedScope ||
     record.universityId !== universityId
   ) {
     return {
       ok: false,
       status: 400,
-      error: "Logo must be an image uploaded for this university.",
+      error: `University ${label} must be an image uploaded for this university.`,
+    };
+  }
+  if (!isAllowedLogoType(record.mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `University ${label} must be a PNG, JPEG, WebP, or GIF image.`,
     };
   }
   return { ok: true };
+}
+
+export function validateUniversityLogoUrl(
+  db: Database,
+  universityId: string,
+  logoUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  return validateUniversityBrandImageUrl(db, universityId, logoUrl, "logo");
+}
+
+export function validateUniversityIconUrl(
+  db: Database,
+  universityId: string,
+  iconUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  return validateUniversityBrandImageUrl(db, universityId, iconUrl, "icon");
+}
+
+export function validateUniversityBannerUrl(
+  db: Database,
+  universityId: string,
+  bannerUrl: string | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  return validateUniversityBrandImageUrl(db, universityId, bannerUrl, "banner");
+}
+
+/**
+ * Duplicates uploaded branding images (logo, icon, banner) onto new private
+ * upload records owned by `clonerEmail` for `cloned.id` so a cloned university
+ * owns independent copies of its branding assets without linking back to the
+ * source university's uploads.
+ */
+export function cloneUniversityBrandingUploads(
+  db: Database,
+  source: University,
+  cloned: University,
+  clonerEmail: string,
+  uploadDir?: string,
+): void {
+  const dir =
+    uploadDir ??
+    path.join(
+      process.env.YTY_DATA_DIR || path.join(process.cwd(), "data"),
+      "uploads",
+    );
+  const fields: Array<{
+    key: "logoUrl" | "iconUrl" | "bannerUrl";
+    scope: BrandImageScope;
+  }> = [
+    { key: "logoUrl", scope: "logo" },
+    { key: "iconUrl", scope: "icon" },
+    { key: "bannerUrl", scope: "banner" },
+  ];
+  db.uploads ??= {};
+  const nowIso = new Date().toISOString();
+
+  for (const { key, scope } of fields) {
+    const srcUrl = source[key];
+    if (!srcUrl) continue;
+    const srcFilename = extractUploadFilename(srcUrl);
+    if (!srcFilename) continue;
+    const srcRecord = db.uploads[srcFilename];
+    if (!srcRecord) continue;
+
+    const newFilename = `${crypto.randomUUID().slice(0, 8)}-${srcFilename.replace(/^[a-f0-9]{8}-/i, "")}`;
+    const srcPath = path.join(dir, srcFilename);
+    if (fs.existsSync(srcPath)) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.copyFileSync(srcPath, path.join(dir, newFilename));
+    }
+    db.uploads[newFilename] = {
+      filename: newFilename,
+      ownerEmail: clonerEmail.trim().toLowerCase(),
+      scope,
+      universityId: cloned.id,
+      mimeType: srcRecord.mimeType,
+      size: srcRecord.size,
+      createdAt: nowIso,
+      variant: "original",
+      processingStatus: "none",
+    };
+    cloned[key] = `/api/uploads/${encodeURIComponent(newFilename)}`;
+  }
 }
 
 export function canAccessUpload(
@@ -708,18 +829,49 @@ export function canAccessUpload(
     return canAccessUploadViaPortfolio(db, record, email, options);
   }
 
-  if (record.scope === "logo") {
+  if (
+    record.scope === "logo" ||
+    record.scope === "icon" ||
+    record.scope === "banner"
+  ) {
     if (!record.universityId) return false;
     const uni = db.universities.find((u) => u.id === record.universityId);
     if (!uni) return false;
-    return (
+    if (
       universityView(
         uni,
         email,
-        canPublishUniversity(db, uni.ownerEmail),
+        canPublishUniversity(db, uni.ownerEmail, now),
         now,
       ) !== null
-    );
+    ) {
+      return true;
+    }
+    // Allow logo & icon on branded student sign-in page for universities with student accounts
+    if (
+      (record.scope === "logo" || record.scope === "icon") &&
+      hasUniversityPass(db, uni.id, "branding", now) &&
+      Object.values(db.students ?? {}).some((s) => s.universityId === uni.id)
+    ) {
+      return true;
+    }
+    // Already-issued publicly verifiable certificates keep their logo even after pass expiry
+    if (record.scope === "logo") {
+      const targetUrl = `/api/uploads/${encodeURIComponent(record.filename)}`;
+      const rawUrl = `/api/uploads/${record.filename}`;
+      if (
+        (db.certificates ?? []).some(
+          (c) =>
+            c.publicVerificationEnabled &&
+            !c.withdrawnAt &&
+            c.publicFields.universityName &&
+            (c.universityLogoUrl === targetUrl || c.universityLogoUrl === rawUrl),
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   if (record.scope === "teachback") {

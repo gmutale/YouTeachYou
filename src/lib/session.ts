@@ -5,6 +5,7 @@ import { getAllPassPricing, type PassPricingInfo } from "./payments";
 import { readDb, writeDb } from "./store";
 import { isEnhancedTtsConfigured } from "./tts/config";
 import type {
+  AnyPassKind,
   BuilderPlan,
   CreatorStatus,
   DataModePreference,
@@ -31,7 +32,7 @@ export interface SessionUser {
   isStudentPinAccount: boolean;
   creatorStatus: CreatorStatus;
   passes: Record<PassKind, PassStatus>;
-  passPricing: Record<PassKind, PassPricingInfo>;
+  passPricing: Record<AnyPassKind, PassPricingInfo>;
   publishingPaid: boolean;
   publisherPlan?: PublisherPlan;
   passReason: PassStatusReason;

@@ -31,7 +31,7 @@ import type {
 } from "./types.ts";
 import type { CourseView } from "./universities.ts";
 import { canAccessUpload, extractUploadFilename } from "./uploads.ts";
-import { hasPass } from "./vetting.ts";
+import { hasPass, hasUniversityPass } from "./vetting.ts";
 
 export const DEFAULT_MAX_PACKAGE_INLINE_MB = 50;
 
@@ -408,6 +408,27 @@ export function buildOfflineCoursePackage(params: {
     now,
   });
 
+  const brandingActive = hasUniversityPass(db, uni.id, "branding", now);
+  const inlineSmallBrandImage = (url: string | undefined): string | undefined => {
+    if (!url) return undefined;
+    const filename = extractUploadFilename(url);
+    if (!filename) return undefined;
+    const rec = db.uploads?.[filename];
+    const fullPath = path.join(uploadDir, filename);
+    if (!fs.existsSync(fullPath)) return undefined;
+    const stat = fs.statSync(fullPath);
+    if (stat.size > 512 * 1024) return undefined;
+    const mime = rec?.mimeType || "image/png";
+    const b64 = fs.readFileSync(fullPath).toString("base64");
+    return `data:${mime};base64,${b64}`;
+  };
+  const universityLogoDataUrl = brandingActive
+    ? inlineSmallBrandImage(uni.logoUrl)
+    : undefined;
+  const universityIconDataUrl = brandingActive
+    ? inlineSmallBrandImage(uni.iconUrl)
+    : undefined;
+
   return {
     format: "youteachyou-course-v1",
     exportedAt: new Date(now).toISOString(),
@@ -417,9 +438,21 @@ export function buildOfflineCoursePackage(params: {
     totalMediaBytes,
     universityId: uni.id,
     universityName: uni.name,
-    universityLogoUrl: uni.logoUrl,
-    universityBrandPrimary: uni.brandPrimary,
-    universityBrandAccent: uni.brandAccent,
+    ...(brandingActive
+      ? {
+          universityLogoUrl: uni.logoUrl,
+          ...(universityLogoDataUrl ? { universityLogoDataUrl } : {}),
+          universityIconUrl: uni.iconUrl,
+          ...(universityIconDataUrl ? { universityIconDataUrl } : {}),
+          universityBrandPrimary: uni.brandPrimary,
+          universityBrandAccent: uni.brandAccent,
+          ...(uni.brandFont ? { universityBrandFont: uni.brandFont } : {}),
+          ...(uni.footerText ? { universityFooterText: uni.footerText } : {}),
+          ...(uni.footerLinks && uni.footerLinks.length > 0
+            ? { universityFooterLinks: uni.footerLinks }
+            : {}),
+        }
+      : {}),
     universityStartsAt: uni.startsAt,
     universityEndsAt: uni.endsAt,
     ownerName: uni.ownerName,

@@ -1,8 +1,8 @@
 import type {
+  AnyPassKind,
   CreditSwapCategory,
   EngagementCreditKind,
   MonetaryPaymentProvider,
-  PassKind,
 } from "./types";
 
 /** 1 University credit = 100 credit-cents = AU$1.00. */
@@ -62,18 +62,20 @@ export const CREDIT_SWAP_CATEGORIES: readonly {
   { value: "voice-pass", label: "Enhanced Voice Pass" },
   { value: "certificates-pass", label: "Certificate Pass" },
   { value: "builder-pass", label: "Builder Pass" },
+  { value: "branding-pass", label: "Branding Pass (per university)" },
   { value: "custom", label: "Custom swap" },
 ];
 
 export function passKindForSwapCategory(
   category: CreditSwapCategory | string | undefined,
-): PassKind | null {
+): AnyPassKind | null {
   if (category === "publishing-pass" || category === "publisher-pass") {
     return "publishing";
   }
   if (category === "voice-pass") return "voice";
   if (category === "certificates-pass") return "certificates";
   if (category === "builder-pass") return "builder";
+  if (category === "branding-pass") return "branding";
   return null;
 }
 

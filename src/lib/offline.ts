@@ -7,6 +7,7 @@ import {
   isEncryptedEnvelope,
 } from "./offlineAuth.ts";
 import type {
+  BrandFontId,
   Certificate,
   CourseTranslation,
   MediaVariantKind,
@@ -15,6 +16,7 @@ import type {
   OfflineTeachBack,
   Quiz,
   TtsSentenceTiming,
+  UniversityFooterLink,
 } from "./types";
 
 export type OfflinePackageMode = "light" | "full" | "custom";
@@ -79,8 +81,14 @@ export interface OfflineCoursePackage {
   universityId: string;
   universityName: string;
   universityLogoUrl?: string;
+  universityLogoDataUrl?: string;
+  universityIconUrl?: string;
+  universityIconDataUrl?: string;
   universityBrandPrimary?: string;
   universityBrandAccent?: string;
+  universityBrandFont?: BrandFontId;
+  universityFooterText?: string;
+  universityFooterLinks?: UniversityFooterLink[];
   universityStartsAt?: string;
   universityEndsAt?: string;
   ownerName: string;

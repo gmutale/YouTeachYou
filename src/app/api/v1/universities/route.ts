@@ -11,7 +11,7 @@ import {
   createUniversity,
   universityView,
 } from "@/lib/universities";
-import { canPublishUniversity } from "@/lib/vetting";
+import { canPublishUniversity, getUniversityPassStatus } from "@/lib/vetting";
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +45,12 @@ export async function GET(req: Request) {
       const mineOnly = searchParams.get("mine") === "true";
       const includeStudents = ctx.hasScope("students:write");
 
-      let list = catalogue(ctx.db.universities, ctx.user.email, (owner) =>
-        canPublishUniversity(ctx.db, owner),
+      let list = catalogue(
+        ctx.db.universities,
+        ctx.user.email,
+        (owner) => canPublishUniversity(ctx.db, owner),
+        Date.now(),
+        (u) => getUniversityPassStatus(ctx.db, u.id, "branding"),
       ).map((u) => stripStudentAccountsFromRoster(ctx.db, u, includeStudents)!);
 
       if (mineOnly) {
@@ -113,7 +117,9 @@ export async function POST(req: Request) {
         summary: `Created private university "${uni.name}"`,
       });
 
-      const view = universityView(uni, ctx.user.email, approved);
+      const view = universityView(uni, ctx.user.email, approved, Date.now(), {
+        brandingPassStatus: getUniversityPassStatus(ctx.db, uni.id, "branding"),
+      });
       return {
         status: 201,
         body: { university: view },

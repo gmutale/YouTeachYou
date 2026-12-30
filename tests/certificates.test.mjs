@@ -39,6 +39,7 @@ function setupCertScenario(db) {
     visibility: "public",
     collabMode: "solo",
   });
+  uni.brandingPass = { active: true, plan: "monthly" };
   uni.brandPrimary = "#174B41";
   uni.brandAccent = "#8F2D19";
   changeUniversity(uni, teacher, {

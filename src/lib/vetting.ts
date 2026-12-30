@@ -13,6 +13,9 @@ import type {
   PassKind,
   PassPlan,
   PaymentMethod,
+  UniversityPassKind,
+  UniversityPassPlan,
+  UniversityPassRecord,
   UserAccount,
   UserPassRecord,
 } from "./types.ts";
@@ -48,6 +51,19 @@ function isSiteAdmin(db: Database, email: string): boolean {
   const norm = (email ?? "").trim().toLowerCase();
   if (!norm || isStudentPinIdentifier(norm)) return false;
   return isAdminEmail(norm) || db.accounts?.[norm]?.role === "admin";
+}
+
+export function isApprovedNgoAccount(db: Database, email: string): boolean {
+  const norm = (email ?? "").trim().toLowerCase();
+  if (!norm || isStudentPinIdentifier(norm)) return false;
+  const account = db.accounts?.[norm];
+  if (!account) return false;
+  if (account.ngoStatus === "approved") return true;
+  return (
+    account.ngoStatus !== "rejected" &&
+    account.publisherPlan === "ngo-free" &&
+    account.publishingPaid !== false
+  );
 }
 
 function syncLegacyFieldsFromPasses(account: UserAccount): void {
@@ -660,6 +676,370 @@ export function grantNgoFreePasses(
   }
   syncLegacyFieldsFromPasses(account);
   return account;
+}
+
+export type UniversityPassStatusReason =
+  | "active"
+  | "not-found"
+  | "student-account"
+  | "no-pass"
+  | "expired";
+
+export type UniversityPassCoverageSource =
+  | "admin"
+  | "ngo-free"
+  | "grace"
+  | "university-pass";
+
+export interface UniversityPassStatus {
+  kind: UniversityPassKind;
+  universityId: string;
+  active: boolean;
+  reason: UniversityPassStatusReason;
+  plan?: UniversityPassPlan;
+  paidAt?: string;
+  expiresAt?: string;
+  paymentRef?: string;
+  boughtBy?: string;
+  coveredBy?: UniversityPassCoverageSource;
+  isGracePeriod: boolean;
+}
+
+/**
+ * Single canonical server-side per-university pass evaluator, extending prompt 15's
+ * pass check (`hasPass` / `getPassStatus`) to university-scoped passes (`branding`).
+ *
+ * - Site admins' universities are covered free.
+ * - Approved not-for-profit owners' universities are covered free (every university they own).
+ * - Student ID and PIN accounts can never hold a pass.
+ * - Otherwise evaluates `uni.brandingPass` (including migration grace periods and expiry).
+ */
+export function getUniversityPassStatus(
+  db: Database,
+  universityId: string,
+  kind: UniversityPassKind = "branding",
+  now: Date | number = Date.now(),
+): UniversityPassStatus {
+  const id = (universityId ?? "").trim();
+  const uni = (db.universities ?? []).find((u) => u.id === id);
+  if (!uni) {
+    return {
+      kind,
+      universityId: id,
+      active: false,
+      reason: "not-found",
+      isGracePeriod: false,
+    };
+  }
+
+  const ownerEmail = (uni.ownerEmail ?? "").trim().toLowerCase();
+  if (isStudentPinIdentifier(ownerEmail)) {
+    return {
+      kind,
+      universityId: uni.id,
+      active: false,
+      reason: "student-account",
+      isGracePeriod: false,
+    };
+  }
+
+  const record = kind === "branding" ? uni.brandingPass : undefined;
+
+  if (isSiteAdmin(db, ownerEmail)) {
+    return {
+      kind,
+      universityId: uni.id,
+      active: true,
+      reason: "active",
+      plan: record?.plan,
+      paidAt: record?.paidAt,
+      expiresAt: record?.expiresAt,
+      paymentRef: record?.paymentRef,
+      boughtBy: record?.boughtBy,
+      coveredBy: "admin",
+      isGracePeriod: false,
+    };
+  }
+
+  if (isApprovedNgoAccount(db, ownerEmail)) {
+    const ownerAccount = db.accounts?.[ownerEmail];
+    return {
+      kind,
+      universityId: uni.id,
+      active: true,
+      reason: "active",
+      plan: "ngo-free",
+      paidAt: record?.paidAt ?? ownerAccount?.paidAt,
+      paymentRef: "ngo-free",
+      boughtBy: record?.boughtBy,
+      coveredBy: "ngo-free",
+      isGracePeriod: false,
+    };
+  }
+
+  if (!record?.active) {
+    return {
+      kind,
+      universityId: uni.id,
+      active: false,
+      reason: "no-pass",
+      plan: record?.plan,
+      paidAt: record?.paidAt,
+      expiresAt: record?.expiresAt,
+      paymentRef: record?.paymentRef,
+      boughtBy: record?.boughtBy,
+      isGracePeriod: false,
+    };
+  }
+
+  const isGrace = record.plan === "grace";
+  if (isPassRecordExpired(record, now)) {
+    return {
+      kind,
+      universityId: uni.id,
+      active: false,
+      reason: "expired",
+      plan: record.plan,
+      paidAt: record.paidAt,
+      expiresAt: record.expiresAt,
+      paymentRef: record.paymentRef,
+      boughtBy: record.boughtBy,
+      isGracePeriod: isGrace,
+    };
+  }
+
+  return {
+    kind,
+    universityId: uni.id,
+    active: true,
+    reason: "active",
+    plan: record.plan,
+    paidAt: record.paidAt,
+    expiresAt: record.expiresAt,
+    paymentRef: record.paymentRef,
+    boughtBy: record.boughtBy,
+    coveredBy: isGrace ? "grace" : "university-pass",
+    isGracePeriod: isGrace,
+  };
+}
+
+/**
+ * Single generic per-university pass check (e.g. `hasUniversityPass(db, universityId, "branding", now)`).
+ */
+export function hasUniversityPass(
+  db: Database,
+  universityId: string,
+  kind: UniversityPassKind = "branding",
+  now: Date | number = Date.now(),
+): boolean {
+  return getUniversityPassStatus(db, universityId, kind, now).active;
+}
+
+/**
+ * Checks whether `buyerEmail` is allowed to buy a Branding Pass for `universityId`:
+ * - Student ID and PIN accounts and guests can never buy a pass.
+ * - Allowed for the university's owner, a collaborator who can edit the university
+ *   (`collabMode !== "solo"`), or a site admin.
+ */
+export function canBuyUniversityPass(
+  db: Database,
+  universityId: string,
+  buyerEmail: string,
+  options?: { isAdmin?: boolean },
+): { allowed: boolean; status: number; error?: string; university?: Database["universities"][number] } {
+  const norm = (buyerEmail ?? "").trim().toLowerCase();
+  if (!norm) {
+    return { allowed: false, status: 401, error: "Sign in first." };
+  }
+  if (isStudentPinIdentifier(norm)) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "Student ID and PIN accounts are free for learning and cannot buy passes.",
+    };
+  }
+  const uni = (db.universities ?? []).find((u) => u.id === universityId);
+  if (!uni) {
+    return { allowed: false, status: 404, error: "University not found." };
+  }
+  const isOwner = uni.ownerEmail.trim().toLowerCase() === norm;
+  const isCollaborator =
+    uni.collabMode !== "solo" &&
+    (uni.collaborators ?? []).some((c) => c.trim().toLowerCase() === norm);
+  const admin = Boolean(options?.isAdmin) || isSiteAdmin(db, norm);
+  if (!isOwner && !isCollaborator && !admin) {
+    return {
+      allowed: false,
+      status: 403,
+      error:
+        "Only this university's owner or a collaborator who can edit it can buy its Branding Pass.",
+    };
+  }
+  return { allowed: true, status: 200, university: uni };
+}
+
+/**
+ * Grants or renews a per-university pass (e.g. Branding Pass) on a single university.
+ */
+export function grantUniversityPass(
+  db: Database,
+  universityId: string,
+  params: {
+    kind?: UniversityPassKind;
+    plan: UniversityPassPlan;
+    boughtBy?: string;
+    paidAt?: string;
+    expiresAt?: string | null;
+    paymentMethod?: PaymentMethod;
+    paymentRef?: string;
+    now?: Date | number;
+  },
+): UniversityPassRecord {
+  const kind: UniversityPassKind = params.kind ?? "branding";
+  const buyer = params.boughtBy?.trim().toLowerCase();
+  if (buyer && isStudentPinIdentifier(buyer)) {
+    throw new Error("Student ID and PIN accounts cannot buy or hold passes.");
+  }
+  const uni = (db.universities ?? []).find((u) => u.id === universityId);
+  if (!uni) {
+    throw new Error("University not found.");
+  }
+  if (isStudentPinIdentifier(uni.ownerEmail)) {
+    throw new Error("Student ID and PIN accounts cannot hold passes.");
+  }
+
+  const nowMs =
+    typeof params.now === "number"
+      ? params.now
+      : params.now instanceof Date
+        ? params.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const existing = kind === "branding" ? uni.brandingPass : undefined;
+  let expiresAt: string | undefined;
+  if (params.expiresAt === null) {
+    expiresAt = undefined;
+  } else if (typeof params.expiresAt === "string" && params.expiresAt.trim()) {
+    expiresAt = new Date(Date.parse(params.expiresAt.trim())).toISOString();
+  } else if (params.plan === "ngo-free") {
+    expiresAt = undefined;
+  } else if (params.plan === "grace") {
+    expiresAt = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
+  } else {
+    const existingExpMs =
+      existing?.active && existing.plan !== "grace" && existing.expiresAt
+        ? Date.parse(existing.expiresAt)
+        : NaN;
+    const baseMs =
+      Number.isFinite(existingExpMs) && existingExpMs > nowMs
+        ? existingExpMs
+        : nowMs;
+    expiresAt = computePassExpiry(params.plan, baseMs);
+  }
+
+  const record: UniversityPassRecord = {
+    active: true,
+    plan: params.plan,
+    paidAt: params.paidAt || nowIso,
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+    ...(params.paymentRef ? { paymentRef: params.paymentRef } : {}),
+    ...(buyer ? { boughtBy: buyer } : {}),
+  };
+
+  if (kind === "branding") {
+    uni.brandingPass = record;
+  }
+  return record;
+}
+
+/**
+ * Extends a single university's pass by one plan length or to an explicit expiry date.
+ */
+export function extendUniversityPass(
+  db: Database,
+  universityId: string,
+  params: {
+    kind?: UniversityPassKind;
+    plan?: PaidPassPlan;
+    expiresAt?: string;
+    paymentRef?: string;
+    boughtBy?: string;
+    now?: Date | number;
+  },
+): UniversityPassRecord {
+  const kind: UniversityPassKind = params.kind ?? "branding";
+  const uni = (db.universities ?? []).find((u) => u.id === universityId);
+  if (!uni) {
+    throw new Error("University not found.");
+  }
+  if (isStudentPinIdentifier(uni.ownerEmail)) {
+    throw new Error("Student ID and PIN accounts cannot hold passes.");
+  }
+  const nowMs =
+    typeof params.now === "number"
+      ? params.now
+      : params.now instanceof Date
+        ? params.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const existing = kind === "branding" ? uni.brandingPass : undefined;
+  const plan: PaidPassPlan =
+    params.plan ?? (existing?.plan === "annual" ? "annual" : "monthly");
+
+  let expiresAt: string;
+  if (params.expiresAt && Number.isFinite(Date.parse(params.expiresAt))) {
+    expiresAt = new Date(Date.parse(params.expiresAt)).toISOString();
+  } else {
+    const existingExpMs = existing?.expiresAt
+      ? Date.parse(existing.expiresAt)
+      : NaN;
+    const baseMs =
+      existing?.active && Number.isFinite(existingExpMs) && existingExpMs > nowMs
+        ? existingExpMs
+        : nowMs;
+    expiresAt = computePassExpiry(plan, baseMs);
+  }
+
+  const record: UniversityPassRecord = {
+    active: true,
+    plan,
+    paidAt: existing?.paidAt || nowIso,
+    expiresAt,
+    paymentMethod: existing?.paymentMethod,
+    paymentRef: params.paymentRef ?? existing?.paymentRef ?? "admin-extend",
+    boughtBy: params.boughtBy?.trim().toLowerCase() ?? existing?.boughtBy,
+  };
+
+  if (kind === "branding") {
+    uni.brandingPass = record;
+  }
+  return record;
+}
+
+/**
+ * Revokes a single university's pass while keeping all saved branding settings intact.
+ */
+export function revokeUniversityPass(
+  db: Database,
+  universityId: string,
+  kind: UniversityPassKind = "branding",
+): UniversityPassRecord {
+  const uni = (db.universities ?? []).find((u) => u.id === universityId);
+  if (!uni) {
+    throw new Error("University not found.");
+  }
+  const existing = kind === "branding" ? uni.brandingPass : undefined;
+  const record: UniversityPassRecord = {
+    ...(existing ?? {}),
+    active: false,
+  };
+  if (kind === "branding") {
+    uni.brandingPass = record;
+  }
+  return record;
 }
 
 export interface LectureStreamView extends LectureStream {

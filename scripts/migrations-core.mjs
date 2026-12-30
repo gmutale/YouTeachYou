@@ -95,6 +95,8 @@ export function migrateLegacyUploadsCore(db, uploadDir) {
   const byScope = {
     course: 0,
     logo: 0,
+    icon: 0,
+    banner: 0,
     submission: 0,
     ngo: 0,
   };
@@ -149,6 +151,18 @@ export function migrateLegacyUploadsCore(db, uploadDir) {
     addRecord(uni.logoUrl, {
       ownerEmail: uni.ownerEmail,
       scope: "logo",
+      universityId: uni.id,
+      createdAt: uni.createdAt,
+    });
+    addRecord(uni.iconUrl, {
+      ownerEmail: uni.ownerEmail,
+      scope: "icon",
+      universityId: uni.id,
+      createdAt: uni.createdAt,
+    });
+    addRecord(uni.bannerUrl, {
+      ownerEmail: uni.ownerEmail,
+      scope: "banner",
       universityId: uni.id,
       createdAt: uni.createdAt,
     });
@@ -482,5 +496,108 @@ export function migratePassesCore(db, options = {}) {
     migratedSwapOffers,
     migratedSwapRequests,
     accountEmails,
+  };
+}
+
+function getBrandingGraceDaysCore(env = process.env) {
+  const raw = env?.YTY_BRANDING_GRACE_DAYS;
+  if (!raw || !raw.trim()) return 30;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3650) return 30;
+  return parsed;
+}
+
+function hasAnySavedBrandingCore(uni) {
+  if (!uni) return false;
+  return Boolean(
+    uni.logoUrl ||
+      uni.iconUrl ||
+      uni.bannerUrl ||
+      uni.brandPrimary ||
+      uni.brandAccent ||
+      (uni.brandFont && uni.brandFont !== "classic") ||
+      uni.footerText ||
+      (Array.isArray(uni.footerLinks) && uni.footerLinks.length > 0),
+  );
+}
+
+export function migrateBrandingGracePeriodCore(db, options = {}) {
+  const nowMs =
+    typeof options.now === "number"
+      ? options.now
+      : options.now instanceof Date
+        ? options.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const graceDays =
+    typeof options.graceDays === "number" &&
+    Number.isFinite(options.graceDays) &&
+    options.graceDays >= 1
+      ? Math.round(options.graceDays)
+      : getBrandingGraceDaysCore(options.env);
+  const graceExpiresAt = new Date(
+    nowMs + graceDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const adminSet = new Set(
+    (options.adminEmails ?? getAdminEmailsCore(options.env)).map((e) =>
+      e.trim().toLowerCase(),
+    ),
+  );
+
+  const byCategory = {
+    grantedGrace: 0,
+    alreadyCoveredFree: 0,
+    alreadyHasPass: 0,
+    unbranded: 0,
+  };
+  const universityIds = [];
+
+  for (const uni of db.universities ?? []) {
+    if (!hasAnySavedBrandingCore(uni)) {
+      byCategory.unbranded += 1;
+      continue;
+    }
+
+    const ownerEmail = String(uni.ownerEmail || "").trim().toLowerCase();
+    if (!ownerEmail || ownerEmail.startsWith("student:")) continue;
+
+    const ownerAcc = db.accounts?.[ownerEmail];
+    const isAdminOwner =
+      ownerAcc?.role === "admin" || adminSet.has(ownerEmail);
+    const isNgoOwner =
+      ownerAcc?.ngoStatus === "approved" ||
+      (ownerAcc?.ngoStatus !== "rejected" &&
+        ownerAcc?.publisherPlan === "ngo-free" &&
+        ownerAcc?.publishingPaid !== false);
+
+    if (isAdminOwner || isNgoOwner) {
+      byCategory.alreadyCoveredFree += 1;
+      continue;
+    }
+
+    if (uni.brandingPass) {
+      byCategory.alreadyHasPass += 1;
+      continue;
+    }
+
+    uni.brandingPass = {
+      active: true,
+      plan: "grace",
+      paidAt: nowIso,
+      expiresAt: graceExpiresAt,
+      paymentRef: "branding-grace-migration",
+    };
+    byCategory.grantedGrace += 1;
+    universityIds.push(uni.id);
+  }
+
+  return {
+    changed: universityIds.length > 0,
+    graceDays,
+    graceExpiresAt,
+    migratedUniversities: universityIds.length,
+    universityIds,
+    byCategory,
   };
 }

@@ -10,7 +10,7 @@ import {
   updateSwapOffer,
   upsertFxRate,
 } from "@/lib/credits";
-import { normalizePassKind } from "@/lib/payments";
+import { normalizeAnyPassKind } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import type { CreditSwapCategory, PaidPassPlan } from "@/lib/types";
@@ -148,7 +148,7 @@ export async function POST(req: Request) {
         body?.activatePass === null
           ? null
           : typeof body?.activatePass === "string"
-            ? (normalizePassKind(body.activatePass) ?? undefined)
+            ? (normalizeAnyPassKind(body.activatePass) ?? undefined)
             : undefined;
       const passPlan: PaidPassPlan | undefined =
         body?.passPlan === "annual"
@@ -167,6 +167,10 @@ export async function POST(req: Request) {
           typeof body?.adminNote === "string" ? body.adminNote : undefined,
         activatePass,
         passPlan,
+        universityId:
+          typeof body?.universityId === "string"
+            ? body.universityId
+            : undefined,
         activatePublisherPass:
           typeof body?.activatePublisherPass === "boolean"
             ? body.activatePublisherPass
@@ -182,6 +186,10 @@ export async function POST(req: Request) {
         activateBuilderPass:
           typeof body?.activateBuilderPass === "boolean"
             ? body.activateBuilderPass
+            : undefined,
+        activateBrandingPass:
+          typeof body?.activateBrandingPass === "boolean"
+            ? body.activateBrandingPass
             : undefined,
       });
       writeDb(db);
@@ -204,7 +212,7 @@ export async function POST(req: Request) {
         body?.activatePass === null
           ? null
           : typeof body?.activatePass === "string"
-            ? (normalizePassKind(body.activatePass) ?? undefined)
+            ? (normalizeAnyPassKind(body.activatePass) ?? undefined)
             : undefined;
       const passPlan: PaidPassPlan | undefined =
         body?.passPlan === "annual"
@@ -229,6 +237,10 @@ export async function POST(req: Request) {
           typeof body?.adminNote === "string" ? body.adminNote : undefined,
         activatePass,
         passPlan,
+        universityId:
+          typeof body?.universityId === "string"
+            ? body.universityId
+            : undefined,
         activatePublisherPass:
           typeof body?.activatePublisherPass === "boolean"
             ? body.activatePublisherPass
@@ -244,6 +256,10 @@ export async function POST(req: Request) {
         activateBuilderPass:
           typeof body?.activateBuilderPass === "boolean"
             ? body.activateBuilderPass
+            : undefined,
+        activateBrandingPass:
+          typeof body?.activateBrandingPass === "boolean"
+            ? body.activateBrandingPass
             : undefined,
       });
       writeDb(db);
