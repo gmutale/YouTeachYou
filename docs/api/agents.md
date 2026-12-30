@@ -12,7 +12,10 @@ This short reference lists the exact call order, required fields, limits, and sa
 
 Verify:
 - `token.scopes` includes `read` and `content:write` (plus `publish` if you plan to publish, and `students:write` only if managing student accounts).
-- `user.canPublish === true` before attempting to publish a university. If `false`, stop after creating drafts and tell the human to complete administrator vetting or activate a Publisher Pass at `/publish`.
+- `user.passes.publishing.active === true` (`user.canPublish === true`) before attempting to publish a university, create student accounts, or upload course files. If `false`, stop after creating drafts and tell the human to complete administrator vetting or activate a Publishing Pass at `/publish`.
+- `user.passes.certificates.active === true` on the university owner before issuing certificates (`POST /api/v1/certificates`).
+- `user.passes.voice.active === true` before requesting or generating ElevenLabs enhanced audio endpoints.
+- `user.passes.builder.active === true` when running Prompt-to-Build with a build token.
 
 ## 2. Standard order of calls to build a full university
 

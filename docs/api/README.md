@@ -14,7 +14,7 @@ When you use the You Teach You website in a browser, the browser remembers who y
 
 Think of a token like a spare key with a label and specific locks it can open:
 
-- **It acts only as you.** A token can never do more than your account can do in the website. The exact same ownership, collaborator, creator vetting, Publisher Pass, visibility, consent, and children's-account safeguards apply.
+- **It acts only as you.** A token can never do more than your account can do in the website. The exact same ownership, collaborator, creator vetting, four separate passes (Publishing, Enhanced Voice, Certificate, and Builder), visibility, consent, and children's-account safeguards apply.
 - **It only opens the locks (scopes) you choose:**
   - `read` — read your universities, courses, lessons, quizzes, learning paths, lecture streams, certificates, audit log, and creator-visible enrolments, hand-ins, and progress.
   - `content:write` — create, edit, reorder, and delete drafts (universities, courses, lessons, uploads, transcripts, translations, quizzes, learning paths, lecture streams, discussion and study circle settings, certificates, and hand-in reviews).
@@ -47,7 +47,33 @@ Every API write is recorded in your **API activity** audit log on `/account` (sh
 - **Everything created through the API starts private.** Universities, courses, learning paths, certificates, and even live lecture streams start as private drafts when created via `/api/v1`.
 - **Publishing requires two things:**
   1. Your token must include the `publish` scope.
-  2. Your account must be eligible to publish in the website (approved by administrator vetting, plus an active Publisher Pass for universities).
+  2. Your account must be eligible to publish in the website (approved by administrator vetting, plus an active **Publishing Pass** for universities).
+- **Four separate passes checked on the server:**
+  - **Publishing Pass** (`passes.publishing`, requires creator approval): publishing and sharing universities and courses, student ID & PIN accounts, and course uploads.
+  - **Enhanced Voice Pass** (`passes.voice`, pass only): reading/generating ElevenLabs enhanced audio (`/api/v1/universities/{id}/courses/{courseId}/audio` and lesson audio).
+  - **Certificate Pass** (`passes.certificates`, requires creator approval): issuing new certificates (`POST /api/v1/certificates`, checked against the university owner's pass; already-issued certificates always stay valid and verifiable).
+  - **Builder Pass** (`passes.builder`, pass only): Prompt-to-Build and its short-lived build tokens.
+  - Approved not-for-profit accounts receive all four passes free. Student ID & PIN accounts never hold passes.
+
+### Checking your passes (`GET /api/v1/me`)
+
+Call `GET /api/v1/me` to inspect each pass's status (`active`, `expired`, `no-pass`, `not-approved`, `student-account`), plan, and expiry timestamp:
+
+```bash
+curl -sS --fail-with-body "$YTY_BASE_URL/api/v1/me" \
+  -H "Authorization: Bearer $YTY_TOKEN" \
+  | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(d.user.passes);'
+```
+
+```javascript
+const res = await fetch(`${process.env.YTY_BASE_URL}/api/v1/me`, {
+  headers: { Authorization: `Bearer ${process.env.YTY_TOKEN}` },
+});
+const { user } = await res.json();
+for (const [kind, info] of Object.entries(user.passes)) {
+  console.log(kind, info.status, info.plan, info.expiresAt ?? "no expiry");
+}
+```
 - **Publish a whole university in one call:** `POST /api/v1/universities/{id}/publish` sets the university to `public` and publishes every course that has at least one lesson or material (or a chosen list of `courseIds`), reporting what was published and anything skipped (such as empty courses).
 - **Always preview first with `?dryRun=true`:** `POST /api/v1/universities/{id}/publish?dryRun=true` changes nothing and returns the exact list of courses that would be published or skipped. The same **Publish everything** button with a course-by-course confirmation also appears in your university's **Settings** panel in the website.
 

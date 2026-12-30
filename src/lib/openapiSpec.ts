@@ -219,9 +219,9 @@ export function getOpenApiSpec(): OpenApiDocument {
       get: {
         operationId: "getCurrentAccount",
         tags: ["Account & Audit"],
-        summary: "Read the signed-in user account and current API token metadata.",
+        summary: "Read the signed-in user account, four-pass statuses, and current API token metadata.",
         description:
-          "Returns the account associated with the Bearer token, including creator vetting status, Publisher Pass status, and token scopes.",
+          "Returns the account associated with the Bearer token, including creator vetting status, each of the four passes (publishing, voice, certificates, builder) with status, plan, and expiry, and token scopes.",
         security: [{ bearerAuth: ["read"] }],
         "x-requiredScopes": ["read"],
         "x-codeSamples": makeCodeSamples("GET", "/api/v1/me"),
@@ -3072,6 +3072,55 @@ export function getOpenApiSpec(): OpenApiDocument {
             nextOffset: { type: ["integer", "null"], description: "Offset to request for the next page, or null if this is the last page.", example: 20 },
           },
         },
+        PassStatusSummary: {
+          type: "object",
+          properties: {
+            active: {
+              type: "boolean",
+              description: "Whether this pass is currently active and usable on the server.",
+              example: true,
+            },
+            status: {
+              type: "string",
+              enum: [
+                "active",
+                "expired",
+                "no-pass",
+                "not-approved",
+                "guest",
+                "student-account",
+              ],
+              description: "Detailed server-evaluated pass status reason.",
+              example: "active",
+            },
+            plan: {
+              type: ["string", "null"],
+              enum: ["monthly", "annual", "ngo-free", null],
+              description: "Plan attached to the pass, or null when no plan is recorded.",
+              example: "annual",
+            },
+            expiresAt: {
+              type: ["string", "null"],
+              format: "date-time",
+              description: "ISO-8601 expiry timestamp, or null for non-expiring passes (such as free not-for-profit or admin passes) or when unset.",
+              example: "2027-01-01T00:00:00.000Z",
+            },
+            requiresApproval: {
+              type: "boolean",
+              description: "Whether using this pass also requires an approved creator account (true for publishing and certificates; false for voice and builder).",
+              example: true,
+            },
+          },
+        },
+        AccountPasses: {
+          type: "object",
+          properties: {
+            publishing: { $ref: "#/components/schemas/PassStatusSummary" },
+            voice: { $ref: "#/components/schemas/PassStatusSummary" },
+            certificates: { $ref: "#/components/schemas/PassStatusSummary" },
+            builder: { $ref: "#/components/schemas/PassStatusSummary" },
+          },
+        },
         AccountStatus: {
           type: "object",
           properties: {
@@ -3079,8 +3128,9 @@ export function getOpenApiSpec(): OpenApiDocument {
             name: { type: "string", description: "Display name.", example: "Dr. Elena Vance" },
             isAdmin: { type: "boolean", description: "Whether the user is a site administrator.", example: false },
             creatorStatus: { type: "string", enum: ["pending", "approved", "suspended"], description: "Creator vetting status.", example: "approved" },
-            publishingPaid: { type: "boolean", description: "Whether a Publisher Pass is active.", example: true },
-            canPublish: { type: "boolean", description: "True when both vetted and holding an active Publisher Pass.", example: true },
+            publishingPaid: { type: "boolean", description: "Whether an unexpired Publishing Pass is held (legacy boolean; prefer passes.publishing).", example: true },
+            canPublish: { type: "boolean", description: "True when both vetted and holding an active Publishing Pass.", example: true },
+            passes: { $ref: "#/components/schemas/AccountPasses" },
           },
         },
         ApiTokenSummary: {

@@ -541,7 +541,9 @@ export function DevelopersGuide({
           <ol className="list-decimal pl-6 space-y-2 text-sm text-[#172f31]">
             <li>
               <code>GET /api/v1/me</code> — verify <code>token.scopes</code> and{" "}
-              <code>user.canPublish</code> before starting.
+              <code>user.passes</code> (<code>publishing</code>,{" "}
+              <code>voice</code>, <code>certificates</code>,{" "}
+              <code>builder</code>) before starting.
             </li>
             <li>
               <code>POST /api/v1/universities</code> — create a private
