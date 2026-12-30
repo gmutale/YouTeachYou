@@ -1210,6 +1210,189 @@ export function getOpenApiSpec(): OpenApiDocument {
       },
     },
 
+    "/api/v1/universities/{id}/courses/{courseId}/audio": {
+      get: {
+        operationId: "getCourseEnhancedAudioStatus",
+        tags: ["Courses"],
+        summary: "Check enhanced audio (TTS) status for a course.",
+        description:
+          "Returns per-lesson enhanced audio readiness (ready, out-of-date, none, or unsupported-language), estimated characters to generate, and cached audio sizes. Requires an active pass.",
+        security: [{ bearerAuth: ["read"] }],
+        "x-requiredScopes": ["read"],
+        parameters: [
+          pathParam("id", "Unique university ID.", "uni-123"),
+          pathParam("courseId", "Unique course ID.", "course-123"),
+          queryParam("language", "Optional language key or BCP-47 tag (default: course base language).", { type: "string", example: "en" }),
+        ],
+        "x-codeSamples": makeCodeSamples(
+          "GET",
+          "/api/v1/universities/{id}/courses/{courseId}/audio",
+          { query: "language=en" },
+        ),
+        responses: {
+          "200": {
+            description: "Enhanced audio status summary for the course.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                configured: { type: "boolean", description: "Whether a cloud TTS provider key is configured on the server.", example: true },
+                course: { $ref: "#/components/schemas/CourseEnhancedAudioStatus" },
+              },
+            }),
+          },
+          ...errRefs([400, 401, 403, 404, 429]),
+        },
+      },
+      post: {
+        operationId: "generateCourseEnhancedAudio",
+        tags: ["Courses"],
+        summary: "Estimate or generate enhanced audio for all lessons in a course.",
+        description:
+          "Pass estimateOnly: true to preview total characters to generate before confirming. When estimateOnly is false, generates and caches enhanced audio for missing or out-of-date lessons using the configured TTS provider. Requires course editor permission and an active pass.",
+        security: [{ bearerAuth: ["content:write"] }],
+        "x-requiredScopes": ["content:write"],
+        parameters: [
+          pathParam("id", "Unique university ID.", "uni-123"),
+          pathParam("courseId", "Unique course ID.", "course-123"),
+          IDEMPOTENCY_PARAM,
+        ],
+        requestBody: {
+          required: false,
+          content: jsonContent({
+            type: "object",
+            properties: {
+              language: { type: "string", description: "Optional language key or tag (default: base course language).", example: "en" },
+              voiceId: { type: "string", description: "Optional provider voice ID override.", example: "21m00Tcm4TlvDq8ikWAM" },
+              estimateOnly: { type: "boolean", description: "When true, returns character count estimate without calling the TTS provider.", example: true },
+            },
+          }),
+        },
+        "x-codeSamples": makeCodeSamples(
+          "POST",
+          "/api/v1/universities/{id}/courses/{courseId}/audio",
+          { body: { language: "en", estimateOnly: true }, idempotent: true },
+        ),
+        responses: {
+          "200": {
+            description: "Character estimate returned (when estimateOnly is true).",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                estimateOnly: { type: "boolean", description: "Whether this call was a dry-run estimate.", example: true },
+                course: { $ref: "#/components/schemas/CourseEnhancedAudioStatus" },
+                generatedCount: { type: "integer", description: "Number of lessons newly generated.", example: 0 },
+                cachedCount: { type: "integer", description: "Number of lessons reused from cache.", example: 2 },
+              },
+            }),
+          },
+          "201": {
+            description: "Enhanced audio generated and cached.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                estimateOnly: { type: "boolean", description: "False when audio was generated.", example: false },
+                course: { $ref: "#/components/schemas/CourseEnhancedAudioStatus" },
+                generatedCount: { type: "integer", description: "Number of lessons newly generated.", example: 3 },
+                cachedCount: { type: "integer", description: "Number of lessons reused from cache.", example: 1 },
+              },
+            }),
+          },
+          ...errRefs([400, 401, 403, 404, 409, 429]),
+        },
+      },
+    },
+
+    "/api/v1/universities/{id}/courses/{courseId}/items/{itemId}/audio": {
+      get: {
+        operationId: "getLessonEnhancedAudioStatus",
+        tags: ["Courses"],
+        summary: "Check enhanced audio (TTS) status for a single lesson.",
+        description:
+          "Returns whether enhanced audio is ready, out-of-date, missing, or unsupported for this lesson and language, including audio URL and sentence timings when ready. Requires an active pass.",
+        security: [{ bearerAuth: ["read"] }],
+        "x-requiredScopes": ["read"],
+        parameters: [
+          pathParam("id", "Unique university ID.", "uni-123"),
+          pathParam("courseId", "Unique course ID.", "course-123"),
+          pathParam("itemId", "Unique lesson item ID.", "item-123"),
+          queryParam("language", "Optional language key or BCP-47 tag (default: base language).", { type: "string", example: "en" }),
+        ],
+        "x-codeSamples": makeCodeSamples(
+          "GET",
+          "/api/v1/universities/{id}/courses/{courseId}/items/{itemId}/audio",
+          { query: "language=en" },
+        ),
+        responses: {
+          "200": {
+            description: "Enhanced audio status for the lesson.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                configured: { type: "boolean", description: "Whether a cloud TTS provider key is configured.", example: true },
+                lesson: { $ref: "#/components/schemas/LessonEnhancedAudioStatus" },
+              },
+            }),
+          },
+          ...errRefs([400, 401, 403, 404, 429]),
+        },
+      },
+      post: {
+        operationId: "generateLessonEnhancedAudio",
+        tags: ["Courses"],
+        summary: "Request or regenerate enhanced audio for a single lesson.",
+        description:
+          "Returns cached audio with zero provider calls when fresh, or generates and saves enhanced audio once for all pass holders. Pass regenerate: true as a course editor to refresh out-of-date audio after edits, or estimateOnly: true to preview character count. Requires an active pass.",
+        security: [{ bearerAuth: ["content:write"] }],
+        "x-requiredScopes": ["content:write"],
+        parameters: [
+          pathParam("id", "Unique university ID.", "uni-123"),
+          pathParam("courseId", "Unique course ID.", "course-123"),
+          pathParam("itemId", "Unique lesson item ID.", "item-123"),
+          IDEMPOTENCY_PARAM,
+        ],
+        requestBody: {
+          required: false,
+          content: jsonContent({
+            type: "object",
+            properties: {
+              language: { type: "string", description: "Optional language key or tag.", example: "en" },
+              voiceId: { type: "string", description: "Optional provider voice ID override.", example: "21m00Tcm4TlvDq8ikWAM" },
+              estimateOnly: { type: "boolean", description: "Preview character count without calling the TTS provider.", example: false },
+              regenerate: { type: "boolean", description: "Regenerate out-of-date audio after a lesson edit (course editors only).", example: false },
+            },
+          }),
+        },
+        "x-codeSamples": makeCodeSamples(
+          "POST",
+          "/api/v1/universities/{id}/courses/{courseId}/items/{itemId}/audio",
+          { body: { language: "en", regenerate: false }, idempotent: true },
+        ),
+        responses: {
+          "200": {
+            description: "Cached enhanced audio returned or character estimate computed.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                cached: { type: "boolean", description: "True when served from saved cache with no new provider call.", example: true },
+                lesson: { $ref: "#/components/schemas/LessonEnhancedAudioStatus" },
+              },
+            }),
+          },
+          "201": {
+            description: "New enhanced audio generated, saved, and returned.",
+            content: jsonContent({
+              type: "object",
+              properties: {
+                cached: { type: "boolean", description: "False when newly synthesized.", example: false },
+                lesson: { $ref: "#/components/schemas/LessonEnhancedAudioStatus" },
+              },
+            }),
+          },
+          ...errRefs([400, 401, 403, 404, 409, 429]),
+        },
+      },
+    },
+
     "/api/v1/universities/{id}/courses/{courseId}/translations": {
       get: {
         operationId: "getCourseTranslations",
@@ -3177,6 +3360,41 @@ export function getOpenApiSpec(): OpenApiDocument {
             mimeType: { type: "string", description: "Validated MIME type.", example: "application/pdf" },
             scope: { type: "string", description: "Upload access scope.", example: "course" },
             processingStatus: { type: "string", description: "Background low-data media processing state.", example: "none" },
+          },
+        },
+        LessonEnhancedAudioStatus: {
+          type: "object",
+          properties: {
+            universityId: { type: "string", description: "University ID.", example: "uni-123" },
+            courseId: { type: "string", description: "Course ID.", example: "course-123" },
+            itemId: { type: "string", description: "Lesson item ID.", example: "item-123" },
+            itemTitle: { type: "string", description: "Lesson title.", example: "Lesson 1: Safe Wiring" },
+            languageKey: { type: "string", description: "Translation key or default.", example: "default" },
+            languageTag: { type: "string", description: "Normalized BCP-47 language tag.", example: "en" },
+            provider: { type: "string", description: "Active TTS provider ID.", example: "elevenlabs" },
+            supported: { type: "boolean", description: "Whether the active TTS provider supports this language.", example: true },
+            status: { type: "string", enum: ["ready", "out-of-date", "none", "unsupported-language", "no-text"], description: "Current enhanced audio state for this lesson.", example: "ready" },
+            voiceId: { type: ["string", "null"], description: "Selected provider voice ID for this language.", example: "21m00Tcm4TlvDq8ikWAM" },
+            charCount: { type: "integer", description: "Character count of canonical lesson text.", example: 420 },
+            audioUrl: { type: "string", description: "Access-checked private audio URL when status is ready.", example: "/api/uploads/tts-elevenlabs-abc123.mp3" },
+            sizeBytes: { type: "integer", description: "Audio file size in bytes when ready.", example: 64512 },
+          },
+        },
+        CourseEnhancedAudioStatus: {
+          type: "object",
+          properties: {
+            universityId: { type: "string", description: "University ID.", example: "uni-123" },
+            courseId: { type: "string", description: "Course ID.", example: "course-123" },
+            courseTitle: { type: "string", description: "Course title.", example: "Foundations of Solar Wiring" },
+            languageTag: { type: "string", description: "Normalized BCP-47 language tag.", example: "en" },
+            provider: { type: "string", description: "Active TTS provider ID.", example: "elevenlabs" },
+            supported: { type: "boolean", description: "Whether the provider supports this language.", example: true },
+            totalItems: { type: "integer", description: "Total lesson items evaluated.", example: 4 },
+            readyCount: { type: "integer", description: "Number of lessons with fresh cached enhanced audio.", example: 2 },
+            outOfDateCount: { type: "integer", description: "Number of lessons whose enhanced audio is out of date after edits.", example: 1 },
+            missingCount: { type: "integer", description: "Number of lessons without enhanced audio yet.", example: 1 },
+            estimatedCharsToGenerate: { type: "integer", description: "Total characters that would be sent to the TTS provider to make missing/out-of-date audio.", example: 1250 },
+            totalCachedBytes: { type: "integer", description: "Total size in bytes of ready enhanced audio files in this course.", example: 148200 },
           },
         },
       },
