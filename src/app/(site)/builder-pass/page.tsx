@@ -8,7 +8,13 @@ import {
 } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import { getAllPassStatuses, grantPass, isStudentPinIdentifier } from "@/lib/vetting";
+import {
+  canBuyUniversityPass,
+  getAllPassStatuses,
+  getUniversityPassStatus,
+  grantPass,
+  isStudentPinIdentifier,
+} from "@/lib/vetting";
 
 export default async function BuilderPassPage({
   searchParams,
@@ -32,6 +38,7 @@ export default async function BuilderPassPage({
     );
   }
 
+  const db = readDb();
   let justPaid = false;
   if (params.session_id && !user.isStudentPinAccount) {
     const verification = await verifyStripeCheckoutSession(params.session_id);
@@ -39,7 +46,6 @@ export default async function BuilderPassPage({
       const targetEmail = (verification.email || user.email).trim().toLowerCase();
       if (!isStudentPinIdentifier(targetEmail)) {
         const plan = verification.plan === "annual" ? "annual" : "monthly";
-        const db = readDb();
         grantPass(db, targetEmail, {
           kind: "builder",
           plan,
@@ -55,9 +61,29 @@ export default async function BuilderPassPage({
     }
   }
 
+  const editableUniversities = user.isStudentPinAccount
+    ? []
+    : db.universities
+        .filter(
+          (u) =>
+            canBuyUniversityPass(db, u.id, user.email, {
+              isAdmin: user.isAdmin,
+            }).allowed,
+        )
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          isOwner:
+            u.ownerEmail.trim().toLowerCase() ===
+            user.email.trim().toLowerCase(),
+          brandingPass: getUniversityPassStatus(db, u.id, "branding"),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
   return (
     <BuilderPassCheckout
       user={user}
+      editableUniversities={editableUniversities}
       pricingByKind={getAllPassPricing()}
       stripeLive={isStripeConfigured()}
       justPaid={justPaid}

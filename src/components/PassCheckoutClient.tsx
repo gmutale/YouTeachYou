@@ -13,23 +13,45 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  formatBrandingPlanLabel,
+  formatBrandingStatusLabel,
+  formatBrandingString,
+  getBrandingUiStrings,
+} from "@/lib/brandingI18n";
+import {
   formatPassDate,
   formatPassesString,
   formatPassPlanLabel,
   formatPassStatusLabel,
   getPassesUiStrings,
 } from "@/lib/passesI18n";
-import { PASS_KINDS, type PassPricingInfo } from "@/lib/payments";
+import { ALL_PASS_KINDS, type PassPricingInfo } from "@/lib/payments";
 import type { SessionUser } from "@/lib/session";
-import type { PaidPassPlan, PassKind, PaymentMethod } from "@/lib/types";
+import type {
+  AnyPassKind,
+  PaidPassPlan,
+  PassKind,
+  PaymentMethod,
+} from "@/lib/types";
+import type { UniversityPassStatus } from "@/lib/vetting";
+
+export interface UniversityBrandingCheckoutOption {
+  id: string;
+  name: string;
+  isOwner: boolean;
+  brandingPass: UniversityPassStatus;
+}
 
 interface PassCheckoutClientProps {
   user: SessionUser;
-  initialPass: PassKind;
-  pricingByKind: Record<PassKind, PassPricingInfo>;
+  initialPass: AnyPassKind;
+  initialUniversityId?: string;
+  editableUniversities?: UniversityBrandingCheckoutOption[];
+  pricingByKind: Record<AnyPassKind, PassPricingInfo>;
   stripeLive: boolean;
-  justPaidPass?: PassKind | null;
+  justPaidPass?: AnyPassKind | null;
   canceled?: boolean;
+  initialError?: string | null;
   showTabs?: boolean;
 }
 
@@ -62,14 +84,30 @@ const METHODS: Array<{
 export function PassCheckoutClient({
   user,
   initialPass,
+  initialUniversityId,
+  editableUniversities = [],
   pricingByKind,
   stripeLive,
   justPaidPass = null,
   canceled = false,
+  initialError = null,
   showTabs = true,
 }: PassCheckoutClientProps) {
   const s = getPassesUiStrings(user.preferredLanguage);
-  const [activeKind, setActiveKind] = useState<PassKind>(initialPass);
+  const b = getBrandingUiStrings(user.preferredLanguage);
+  const [activeKind, setActiveKind] = useState<AnyPassKind>(initialPass);
+  const [selectedUniId, setSelectedUniId] = useState<string>(() => {
+    if (
+      initialUniversityId &&
+      editableUniversities.some((u) => u.id === initialUniversityId)
+    ) {
+      return initialUniversityId;
+    }
+    return editableUniversities[0]?.id ?? "";
+  });
+  const [uniStatusOverrides, setUniStatusOverrides] = useState<
+    Record<string, UniversityPassStatus>
+  >({});
   const pricing = pricingByKind[activeKind];
   const defaultPlan: PaidPassPlan = pricing.plans.monthly
     ? "monthly"
@@ -79,7 +117,7 @@ export function PassCheckoutClient({
   const [activatedPasses, setActivatedPasses] = useState<
     Partial<Record<PassKind, { plan: PaidPassPlan; expiresAt?: string | null }>>
   >(() =>
-    justPaidPass
+    justPaidPass && justPaidPass !== "branding"
       ? {
           [justPaidPass]: {
             plan:
@@ -104,7 +142,7 @@ export function PassCheckoutClient({
   const [donationDollars, setDonationDollars] = useState(10);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(
-    canceled ? s.checkoutCanceled : null,
+    initialError ?? (canceled ? s.checkoutCanceled : null),
   );
 
   const selectedPlan: PaidPassPlan = pricing.plans[plan]
@@ -114,15 +152,31 @@ export function PassCheckoutClient({
       : "annual";
   const selectedPlanOption = pricing.plans[selectedPlan];
 
-  const passStatus = user.passes[activeKind];
-  const localActivated = activatedPasses[activeKind];
-  const hasPassRecord =
-    Boolean(localActivated) ||
-    passStatus.reason === "active" ||
-    passStatus.reason === "not-approved";
-  const isNgoPass =
-    user.ngoStatus === "approved" || passStatus.plan === "ngo-free";
-  const activeExpiry = localActivated?.expiresAt ?? passStatus.expiresAt;
+  const isBrandingTab = activeKind === "branding";
+  const selectedUni = editableUniversities.find((u) => u.id === selectedUniId);
+  const selectedUniStatus: UniversityPassStatus | undefined = selectedUni
+    ? (uniStatusOverrides[selectedUni.id] ?? selectedUni.brandingPass)
+    : undefined;
+
+  const userPassStatus = !isBrandingTab ? user.passes[activeKind] : undefined;
+  const localActivated = !isBrandingTab
+    ? activatedPasses[activeKind]
+    : undefined;
+  const hasPassRecord = isBrandingTab
+    ? Boolean(selectedUniStatus?.active && !selectedUniStatus?.isGracePeriod)
+    : Boolean(localActivated) ||
+      userPassStatus?.reason === "active" ||
+      userPassStatus?.reason === "not-approved";
+  const isNgoPass = isBrandingTab
+    ? selectedUniStatus?.coveredBy === "ngo-free"
+    : user.ngoStatus === "approved" || userPassStatus?.plan === "ngo-free";
+  const activeExpiry = isBrandingTab
+    ? selectedUniStatus?.expiresAt
+    : (localActivated?.expiresAt ?? userPassStatus?.expiresAt);
+  const passDisplayName = (kind: AnyPassKind) =>
+    kind === "branding" ? b.passName : s.passNames[kind];
+  const passDisplayDescription = (kind: AnyPassKind) =>
+    kind === "branding" ? b.passDescription : s.passDescriptions[kind];
 
   async function handleProofUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -174,6 +228,7 @@ export function PassCheckoutClient({
 
   async function handleCheckout() {
     if (!selectedPlanOption) return;
+    if (isBrandingTab && !selectedUniId) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -184,6 +239,7 @@ export function PassCheckoutClient({
           plan: selectedPlan,
           method,
           pass: activeKind,
+          ...(isBrandingTab ? { universityId: selectedUniId } : {}),
         }),
       });
       const data = (await res.json()) as {
@@ -191,6 +247,7 @@ export function PassCheckoutClient({
         paid?: boolean;
         sandbox?: boolean;
         expiresAt?: string | null;
+        brandingPass?: UniversityPassStatus;
         error?: string;
       };
       if (!res.ok) {
@@ -202,17 +259,24 @@ export function PassCheckoutClient({
         return;
       }
       if (data.paid) {
-        setActivatedPasses((prev) => ({
-          ...prev,
-          [activeKind]: {
-            plan: selectedPlan,
-            expiresAt: data.expiresAt ?? null,
-          },
-        }));
+        if (isBrandingTab && selectedUniId && data.brandingPass) {
+          setUniStatusOverrides((prev) => ({
+            ...prev,
+            [selectedUniId]: data.brandingPass!,
+          }));
+        } else if (!isBrandingTab) {
+          setActivatedPasses((prev) => ({
+            ...prev,
+            [activeKind]: {
+              plan: selectedPlan,
+              expiresAt: data.expiresAt ?? null,
+            },
+          }));
+        }
         setMessage(
           formatPassesString(
             data.sandbox ? s.sandboxActivatedNotice : s.passActivatedNotice,
-            { pass: s.passNames[activeKind] },
+            { pass: passDisplayName(activeKind) },
           ),
         );
       }
@@ -244,9 +308,10 @@ export function PassCheckoutClient({
     <div className="space-y-6 max-w-3xl">
       <section className="space-y-2">
         <div className="kicker">{s.passesKicker}</div>
-        <h1>{s.passNames[activeKind]}</h1>
+        <h1>{passDisplayName(activeKind)}</h1>
         <p className="text-sm opacity-85">
-          {s.passDescriptions[activeKind]} {s.passesSubtitle}
+          {passDisplayDescription(activeKind)}{" "}
+          {isBrandingTab ? b.perUniversityNote : s.passesSubtitle}
         </p>
       </section>
 
@@ -256,11 +321,16 @@ export function PassCheckoutClient({
           role="tablist"
           aria-label={s.passesHeading}
         >
-          {PASS_KINDS.map((kind) => {
-            const st = user.passes[kind];
+          {ALL_PASS_KINDS.map((kind) => {
             const isSelected = kind === activeKind;
             const isActive =
-              Boolean(activatedPasses[kind]) || st.reason === "active";
+              kind === "branding"
+                ? editableUniversities.some(
+                    (u) =>
+                      (uniStatusOverrides[u.id] ?? u.brandingPass).active,
+                  )
+                : Boolean(activatedPasses[kind]) ||
+                  user.passes[kind].reason === "active";
             return (
               <button
                 key={kind}
@@ -277,7 +347,7 @@ export function PassCheckoutClient({
                 }}
                 className={`btn compact ${isSelected ? "" : "pale"}`}
               >
-                <span>{s.passNames[kind]}</span>
+                <span>{passDisplayName(kind)}</span>
                 {isActive && (
                   <CheckCircle2
                     className="h-3.5 w-3.5"
@@ -290,96 +360,191 @@ export function PassCheckoutClient({
         </div>
       )}
 
-      {/* Status summary */}
-      <section className="panel grid gap-4 sm:grid-cols-2" aria-live="polite">
-        <div className="space-y-1">
-          <div className="kicker">{s.passNames[activeKind]}</div>
-          <div className="row font-semibold">
-            {hasPassRecord ? (
-              <>
-                <CheckCircle2
-                  className="h-4 w-4 text-[#1F6F54]"
-                  aria-hidden="true"
-                />
-                <span>
-                  {localActivated
-                    ? s.statusActive
-                    : formatPassStatusLabel(s, passStatus.reason)}
-                </span>
-              </>
-            ) : passStatus.reason === "expired" ? (
-              <>
-                <Clock
-                  className="h-4 w-4 text-[#D94E28]"
-                  aria-hidden="true"
-                />
-                <span>{s.statusExpired}</span>
-              </>
-            ) : (
-              <>
-                <ShieldCheck
-                  className="h-4 w-4 text-[#D94E28]"
-                  aria-hidden="true"
-                />
-                <span>{s.statusNotActive}</span>
-              </>
-            )}
-          </div>
-          <p className="text-xs opacity-80 !mb-0">
-            {s.planLabel}:{" "}
-            <strong>
-              {formatPassPlanLabel(
-                s,
-                localActivated?.plan ?? passStatus.plan,
-                user.isAdmin,
-              )}
-            </strong>{" "}
-            · {s.expiryLabel}:{" "}
-            <strong>
-              {activeExpiry
-                ? formatPassesString(
-                    passStatus.reason === "expired" && !localActivated
-                      ? s.endedOn
-                      : s.expiresOn,
-                    {
-                      date: formatPassDate(
-                        activeExpiry,
-                        user.preferredLanguage,
-                      ),
-                    },
-                  )
-                : hasPassRecord || user.isAdmin
-                  ? s.noExpiry
-                  : "—"}
-            </strong>
-          </p>
-        </div>
+      {/* University picker for Branding Pass */}
+      {isBrandingTab && (
+        <section className="panel space-y-3">
+          {editableUniversities.length === 0 ? (
+            <div className="space-y-2">
+              <p className="text-sm !m-0">{b.noEditableUniversitiesNote}</p>
+              <Link href="/university?new=1" className="btn compact">
+                {b.createUniversityLink}
+              </Link>
+            </div>
+          ) : (
+            <div className="fields !py-0">
+              <label>
+                {b.chooseUniversityLabel}
+                <select
+                  value={selectedUniId}
+                  onChange={(e) => {
+                    setSelectedUniId(e.target.value);
+                    setMessage(null);
+                  }}
+                >
+                  {editableUniversities.map((u) => {
+                    const st = uniStatusOverrides[u.id] ?? u.brandingPass;
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({formatBrandingStatusLabel(b, st.reason, st.isGracePeriod)})
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <small>{b.chooseUniversityHint}</small>
+            </div>
+          )}
+        </section>
+      )}
 
-        {pricing.requiresApproval && (
+      {/* Status summary */}
+      {(!isBrandingTab || selectedUni) && (
+        <section className="panel grid gap-4 sm:grid-cols-2" aria-live="polite">
           <div className="space-y-1">
-            <div className="kicker">{s.requiresApprovalNote}</div>
+            <div className="kicker">
+              {isBrandingTab && selectedUni
+                ? `${b.passName} · ${selectedUni.name}`
+                : passDisplayName(activeKind)}
+            </div>
             <div className="row font-semibold">
-              {user.creatorStatus === "approved" || user.isAdmin ? (
+              {isBrandingTab && selectedUniStatus ? (
+                selectedUniStatus.active ? (
+                  <>
+                    {selectedUniStatus.isGracePeriod ? (
+                      <Clock className="h-4 w-4 text-[#D94E28]" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 text-[#1F6F54]" aria-hidden="true" />
+                    )}
+                    <span>
+                      {formatBrandingStatusLabel(
+                        b,
+                        selectedUniStatus.reason,
+                        selectedUniStatus.isGracePeriod,
+                      )}
+                    </span>
+                  </>
+                ) : selectedUniStatus.reason === "expired" ? (
+                  <>
+                    <Clock className="h-4 w-4 text-[#D94E28]" aria-hidden="true" />
+                    <span>{b.statusExpired}</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4 text-[#D94E28]" aria-hidden="true" />
+                    <span>{b.statusNotActive}</span>
+                  </>
+                )
+              ) : hasPassRecord ? (
                 <>
                   <CheckCircle2
                     className="h-4 w-4 text-[#1F6F54]"
                     aria-hidden="true"
                   />
-                  <span>{s.statusActive}</span>
+                  <span>
+                    {localActivated
+                      ? s.statusActive
+                      : formatPassStatusLabel(
+                          s,
+                          userPassStatus?.reason ?? "no-pass",
+                        )}
+                  </span>
                 </>
-              ) : (
+              ) : userPassStatus?.reason === "expired" ? (
                 <>
                   <Clock
                     className="h-4 w-4 text-[#D94E28]"
                     aria-hidden="true"
                   />
-                  <span>{s.statusNotApproved}</span>
+                  <span>{s.statusExpired}</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck
+                    className="h-4 w-4 text-[#D94E28]"
+                    aria-hidden="true"
+                  />
+                  <span>{s.statusNotActive}</span>
                 </>
               )}
             </div>
+            <p className="text-xs opacity-80 !mb-0">
+              {s.planLabel}:{" "}
+              <strong>
+                {isBrandingTab && selectedUniStatus
+                  ? formatBrandingPlanLabel(
+                      b,
+                      selectedUniStatus.plan,
+                      selectedUniStatus.coveredBy,
+                    )
+                  : formatPassPlanLabel(
+                      s,
+                      localActivated?.plan ?? userPassStatus?.plan,
+                      user.isAdmin,
+                    )}
+              </strong>{" "}
+              · {s.expiryLabel}:{" "}
+              <strong>
+                {activeExpiry
+                  ? formatPassesString(
+                      ((isBrandingTab
+                        ? selectedUniStatus?.reason === "expired"
+                        : userPassStatus?.reason === "expired" &&
+                          !localActivated)
+                        ? s.endedOn
+                        : s.expiresOn),
+                      {
+                        date: formatPassDate(
+                          activeExpiry,
+                          user.preferredLanguage,
+                        ),
+                      },
+                    )
+                  : hasPassRecord || (!isBrandingTab && user.isAdmin)
+                    ? s.noExpiry
+                    : "—"}
+              </strong>
+            </p>
+            {isBrandingTab &&
+              selectedUniStatus?.active &&
+              selectedUniStatus.isGracePeriod &&
+              selectedUniStatus.expiresAt && (
+                <p className="text-xs text-[#8c3517] !mt-1 !mb-0">
+                  {formatBrandingString(b.graceNotice, {
+                    date: formatPassDate(
+                      selectedUniStatus.expiresAt,
+                      user.preferredLanguage,
+                    ),
+                  })}
+                </p>
+              )}
           </div>
-        )}
-      </section>
+
+          {pricing.requiresApproval && (
+            <div className="space-y-1">
+              <div className="kicker">{s.requiresApprovalNote}</div>
+              <div className="row font-semibold">
+                {user.creatorStatus === "approved" || user.isAdmin ? (
+                  <>
+                    <CheckCircle2
+                      className="h-4 w-4 text-[#1F6F54]"
+                      aria-hidden="true"
+                    />
+                    <span>{s.statusActive}</span>
+                  </>
+                ) : (
+                  <>
+                    <Clock
+                      className="h-4 w-4 text-[#D94E28]"
+                      aria-hidden="true"
+                    />
+                    <span>{s.statusNotApproved}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {message && (
         <div className="panel" role="status" aria-live="polite">
@@ -394,23 +559,34 @@ export function PassCheckoutClient({
               {isNgoPass
                 ? s.ngoApprovedHeading
                 : formatPassesString(s.passActivatedNotice, {
-                    pass: s.passNames[activeKind],
+                    pass: passDisplayName(activeKind),
                   })}
             </h2>
             <p className="text-sm opacity-85">
               {isNgoPass
-                ? s.ngoApprovedNote
+                ? isBrandingTab
+                  ? b.ngoCoveredNotice
+                  : s.ngoApprovedNote
                 : pricing.requiresApproval &&
                     user.creatorStatus !== "approved" &&
                     !user.isAdmin
                   ? activeKind === "certificates"
                     ? s.lockedCertPendingNote
                     : s.lockedPublishPendingNote
-                  : s.passDescriptions[activeKind]}
+                  : passDisplayDescription(activeKind)}
             </p>
             <div className="row flow">
-              <Link className="btn compact" href="/university">
-                My university
+              <Link
+                className="btn compact"
+                href={
+                  isBrandingTab && selectedUni
+                    ? `/university?id=${encodeURIComponent(selectedUni.id)}`
+                    : "/university"
+                }
+              >
+                {isBrandingTab && selectedUni
+                  ? selectedUni.name
+                  : "My university"}
               </Link>
               <Link className="btn compact pale" href="/account">
                 {s.passesHeading}
@@ -489,12 +665,12 @@ export function PassCheckoutClient({
             </section>
           )}
         </div>
-      ) : (
+      ) : !isBrandingTab || selectedUni ? (
         <div className="space-y-6">
           <section className="panel space-y-5">
             {availablePlans.length === 0 ? (
               <div role="status" className="space-y-2">
-                <div className="kicker">{s.passNames[activeKind]}</div>
+                <div className="kicker">{passDisplayName(activeKind)}</div>
                 <p className="text-sm opacity-85 !mb-0">{s.priceNotSetNote}</p>
               </div>
             ) : (
@@ -573,7 +749,7 @@ export function PassCheckoutClient({
                       {busy
                         ? s.checkoutProcessing
                         : formatPassesString(s.payButton, {
-                            pass: s.passNames[activeKind],
+                            pass: passDisplayName(activeKind),
                             price: selectedPlanOption.priceLabel,
                           })}
                     </button>
@@ -641,7 +817,7 @@ export function PassCheckoutClient({
             )}
           </section>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

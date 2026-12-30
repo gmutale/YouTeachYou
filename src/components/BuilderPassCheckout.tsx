@@ -2,12 +2,16 @@
 
 import type { PassPricingInfo } from "@/lib/payments";
 import type { SessionUser } from "@/lib/session";
-import type { PassKind } from "@/lib/types";
-import { PassCheckoutClient } from "./PassCheckoutClient";
+import type { AnyPassKind } from "@/lib/types";
+import {
+  PassCheckoutClient,
+  type UniversityBrandingCheckoutOption,
+} from "./PassCheckoutClient";
 
 interface BuilderPassCheckoutProps {
   user: SessionUser;
-  pricingByKind: Record<PassKind, PassPricingInfo>;
+  pricingByKind: Record<AnyPassKind, PassPricingInfo>;
+  editableUniversities?: UniversityBrandingCheckoutOption[];
   stripeLive: boolean;
   justPaid: boolean;
   canceled: boolean;
@@ -16,6 +20,7 @@ interface BuilderPassCheckoutProps {
 export function BuilderPassCheckout({
   user,
   pricingByKind,
+  editableUniversities,
   stripeLive,
   justPaid,
   canceled,
@@ -24,6 +29,7 @@ export function BuilderPassCheckout({
     <PassCheckoutClient
       user={user}
       initialPass="builder"
+      editableUniversities={editableUniversities}
       pricingByKind={pricingByKind}
       stripeLive={stripeLive}
       justPaidPass={justPaid ? "builder" : null}

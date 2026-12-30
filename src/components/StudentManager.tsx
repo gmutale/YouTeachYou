@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Award, KeyRound, MailCheck, UserPlus } from "lucide-react";
+import { Award, KeyRound, Link2, MailCheck, UserPlus } from "lucide-react";
+import { getBrandingUiStrings } from "@/lib/brandingI18n";
 import { formatPassesString, getPassesUiStrings } from "@/lib/passesI18n";
 import type { Certificate } from "@/lib/types";
 import { CertificatesPanel } from "./CertificatesPanel";
@@ -73,6 +74,7 @@ export function StudentManager({
   onNotice: (msg: string) => void;
 }) {
   const passStrings = getPassesUiStrings(languageTag);
+  const brandStrings = getBrandingUiStrings(languageTag);
   const [learners, setLearners] = useState<LearnerRow[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [studentId, setStudentId] = useState("");
@@ -163,6 +165,24 @@ export function StudentManager({
       </summary>
 
       <div className="mt-3 space-y-4">
+        <div className="row flow">
+          <button
+            type="button"
+            className="btn compact pale"
+            onClick={async () => {
+              const url = `${window.location.origin}/signin?university=${encodeURIComponent(universityId)}`;
+              try {
+                await navigator.clipboard.writeText(url);
+                onNotice(brandStrings.studentSignInLinkCopied);
+              } catch {
+                onNotice(url);
+              }
+            }}
+          >
+            <Link2 size={14} aria-hidden="true" />
+            {brandStrings.copyStudentSignInLink}
+          </button>
+        </div>
         {isOwner && (
           <form onSubmit={handleCreate} className="fields">
             <label>

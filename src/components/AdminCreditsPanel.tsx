@@ -27,6 +27,7 @@ interface AdminCreditsPanelProps {
   initialOffers: CreditSwapOffer[];
   initialSwapRequests: CreditSwapRequest[];
   initialMonetary: MonetaryTransaction[];
+  universities?: Array<{ id: string; name: string; ownerEmail: string }>;
 }
 
 export function AdminCreditsPanel({
@@ -35,6 +36,7 @@ export function AdminCreditsPanel({
   initialOffers,
   initialSwapRequests,
   initialMonetary,
+  universities = [],
 }: AdminCreditsPanelProps) {
   const router = useRouter();
   const [summaries, setSummaries] =
@@ -75,6 +77,9 @@ export function AdminCreditsPanel({
   const [directRef, setDirectRef] = useState("");
   const [directNote, setDirectNote] = useState("");
   const [directActivatePass, setDirectActivatePass] = useState(false);
+  const [directUniversityId, setDirectUniversityId] = useState(
+    universities[0]?.id ?? "",
+  );
 
   // FX rate form
   const [fxCurrency, setFxCurrency] = useState("USD");
@@ -197,6 +202,11 @@ export function AdminCreditsPanel({
                     {formatMoneyFromCents(req.audEquivalentCents, "AUD")})
                   </div>
                 </div>
+                {req.universityName && (
+                  <div className="text-xs text-[#39504d]">
+                    Target university: <strong>{req.universityName}</strong>
+                  </div>
+                )}
                 {req.payoutDetails && (
                   <div className="text-xs text-[#39504d]">
                     User payout details: <strong>{req.payoutDetails}</strong>
@@ -240,6 +250,9 @@ export function AdminCreditsPanel({
                           adminNote: settleNotes[req.id] || undefined,
                           activatePass:
                             passKindForSwapCategory(req.category) ?? undefined,
+                          ...(req.universityId
+                            ? { universityId: req.universityId }
+                            : {}),
                         },
                         `Settled swap for ${req.userEmail} (${formatCreditsLabel(req.creditsCents)}).`,
                       )
@@ -295,6 +308,9 @@ export function AdminCreditsPanel({
                 activatePass:
                   passKindForSwapCategory(directCategory) ??
                   (directActivatePass ? "publishing" : undefined),
+                ...(directCategory === "branding-pass" && directUniversityId
+                  ? { universityId: directUniversityId }
+                  : {}),
               },
               `Direct swap settled for ${directUserEmail}.`,
             );
@@ -377,6 +393,24 @@ export function AdminCreditsPanel({
               placeholder="Note (optional)"
             />
           </div>
+          {directCategory === "branding-pass" && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[#506763]">
+                University to receive Branding Pass
+              </span>
+              <select
+                required
+                value={directUniversityId}
+                onChange={(e) => setDirectUniversityId(e.target.value)}
+              >
+                {universities.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.ownerEmail})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="inline-flex items-center gap-2 text-xs">
             <input
               type="checkbox"
@@ -470,7 +504,25 @@ export function AdminCreditsPanel({
             />
           </div>
           <div className="row between flow">
-            <label className="inline-flex items-center gap-2 text-xs">
+            {directCategory === "branding-pass" && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-[#506763]">
+                University to receive Branding Pass
+              </span>
+              <select
+                required
+                value={directUniversityId}
+                onChange={(e) => setDirectUniversityId(e.target.value)}
+              >
+                {universities.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.ownerEmail})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="inline-flex items-center gap-2 text-xs">
               <input
                 type="checkbox"
                 checked={offerVariable}

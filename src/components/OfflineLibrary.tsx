@@ -105,6 +105,7 @@ import { MeetupReminderBanner } from "./MeetupReminderBanner";
 import { QuizPanel } from "./QuizPanel";
 import { TeachBackPanel } from "./TeachBackPanel";
 import { StudyCircleView } from "./StudyCircleView";
+import { UniversityFooterBar } from "./UniversityFooterBar";
 import {
   ReadAloudBlock,
   type ReadAloudLanguageOption,
@@ -1550,7 +1551,11 @@ export function OfflineLibrary() {
             const brandInput = {
               brandPrimary: pkg.universityBrandPrimary,
               brandAccent: pkg.universityBrandAccent,
-              logoUrl: pkg.universityLogoUrl,
+              brandFont: pkg.universityBrandFont,
+              logoUrl: pkg.universityLogoDataUrl || pkg.universityLogoUrl,
+              iconUrl: pkg.universityIconDataUrl || pkg.universityIconUrl,
+              footerText: pkg.universityFooterText,
+              footerLinks: pkg.universityFooterLinks,
             };
             const branded = hasUniversityBranding(brandInput);
             const brandStyle = universityBrandStyle(brandInput);
@@ -1566,6 +1571,16 @@ export function OfflineLibrary() {
                 <div className="row between flow">
                   <div>
                     <div className="kicker">
+                      {brandInput.logoUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={brandInput.logoUrl}
+                          alt=""
+                          width={20}
+                          height={20}
+                          className="uni-logo h-5 w-5"
+                        />
+                      )}
                       {pkg.universityName} · {pkg.department} ·{" "}
                       {pkg.packageMode === "light"
                         ? "Light package"
@@ -2003,6 +2018,11 @@ export function OfflineLibrary() {
                         />
                       </div>
                     )}
+                    <UniversityFooterBar
+                      universityName={pkg.universityName}
+                      footerText={pkg.universityFooterText}
+                      footerLinks={pkg.universityFooterLinks}
+                    />
                   </>
                 )}
               </section>

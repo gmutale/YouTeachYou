@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { UniversityBuilder } from "@/components/UniversityBuilder";
 import { getCreatorBuildQuota, listBuildsForUser } from "@/lib/ai/buildManager";
 import { getAiBuildLimits, isAiProviderConfigured } from "@/lib/ai/config";
@@ -14,7 +15,48 @@ import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canPublishUniversity, getPassStatus } from "@/lib/vetting";
+import {
+  canPublishUniversity,
+  getPassStatus,
+  getUniversityPassStatus,
+} from "@/lib/vetting";
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ id?: string }>;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  const user = await getSessionUser();
+  const db = readDb();
+  const list = catalogue(
+    db.universities,
+    user.email,
+    (owner) => canPublishUniversity(db, owner),
+    Date.now(),
+    (u) => getUniversityPassStatus(db, u.id, "branding"),
+  );
+  const mine = list.filter((u) => u.mine || u.invited);
+  const active = params.id
+    ? list.find((u) => u.id === params.id)
+    : (mine.find(
+        (u) => u.id === db.preferences[user.email]?.activeUniversityId,
+      ) ?? mine[0]);
+
+  if (!active || !active.brandingPass?.active) {
+    return {
+      title: active ? `${active.name} — You Teach You` : "You Teach You",
+    };
+  }
+
+  return {
+    title: `${active.name} — You Teach You`,
+    ...(active.iconUrl
+      ? { icons: { icon: active.iconUrl, apple: active.iconUrl } }
+      : {}),
+    manifest: `/api/universities/${encodeURIComponent(active.id)}/manifest`,
+  };
+}
 
 export default async function UniversityPage({
   searchParams,
@@ -29,8 +71,12 @@ export default async function UniversityPage({
   const user = await getSessionUser();
   const params = await searchParams;
   const db = readDb();
-  const list = catalogue(db.universities, user.email, (owner) =>
-    canPublishUniversity(db, owner),
+  const list = catalogue(
+    db.universities,
+    user.email,
+    (owner) => canPublishUniversity(db, owner),
+    Date.now(),
+    (u) => getUniversityPassStatus(db, u.id, "branding"),
   );
   const mine = list.filter((u) => u.mine || u.invited);
   const activeBase = params.id
@@ -114,6 +160,7 @@ export default async function UniversityPage({
       canIssueCertificates={canIssueCertificates}
       certificatesPassReason={ownerCertPass.reason}
       certificatesPriceConfigured={user.passPricing.certificates.hasAnyPrice}
+      brandingPriceConfigured={user.passPricing.branding.hasAnyPrice}
       isStudentAccount={user.isStudentPinAccount}
     />
   );

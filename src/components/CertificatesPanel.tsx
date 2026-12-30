@@ -75,6 +75,7 @@ export function CertificatesPanel({
           logoUrl: cert.universityLogoUrl,
           brandPrimary: cert.universityBrandPrimary,
           brandAccent: cert.universityBrandAccent,
+          brandFont: cert.universityBrandFont,
         };
         const branded = hasUniversityBranding(brandInput);
         const brandStyle = universityBrandStyle(brandInput);

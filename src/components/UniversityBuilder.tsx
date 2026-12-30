@@ -9,7 +9,6 @@ import {
   CopyPlus,
   Landmark,
   Plus,
-  Upload,
   Users,
 } from "lucide-react";
 import type { CreatorBuildQuota } from "@/lib/ai/buildManager";
@@ -40,8 +39,11 @@ import { ReadAloudSettings } from "./ReadAloud";
 import { ReviewFlagQueuePanel } from "./ReviewFlagQueuePanel";
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { StudentManager } from "./StudentManager";
+import { UniversityBrandingSection } from "./UniversityBrandingSection";
 import { UniversityCirclesOversight } from "./UniversityCirclesOversight";
 import { UniversityCreditsPanel } from "./UniversityCreditsPanel";
+import { UniversityFooterBar } from "./UniversityFooterBar";
+import { UniversityHeadIconSync } from "./UniversityHeadIconSync";
 import { UniversityPortfoliosPanel } from "./UniversityPortfoliosPanel";
 import { UniversitySuggestedPaths } from "./UniversitySuggestedPaths";
 
@@ -68,6 +70,7 @@ type Props = {
   canIssueCertificates?: boolean;
   certificatesPassReason?: string;
   certificatesPriceConfigured?: boolean;
+  brandingPriceConfigured?: boolean;
   isStudentAccount?: boolean;
   courseId?: string;
   requestedId?: string;
@@ -87,15 +90,18 @@ export type Save = (
 function Settings({
   uni,
   save,
+  brandingPriceConfigured = false,
+  isStudentAccount = false,
+  preferredLanguage,
   onPublishedAll,
 }: {
   uni?: UniversityView;
   save: Save;
+  brandingPriceConfigured?: boolean;
+  isStudentAccount?: boolean;
+  preferredLanguage?: string;
   onPublishedAll?: (message: string) => void;
 }) {
-  const [logoUrl, setLogoUrl] = useState(uni?.logoUrl ?? "");
-  const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [logoError, setLogoError] = useState<string | null>(null);
   const [publishPreview, setPublishPreview] =
     useState<PublishUniversityResult | null>(null);
   const [publishBusy, setPublishBusy] = useState(false);
@@ -160,34 +166,6 @@ function Settings({
       setPublishError("Could not reach the server. Check your connection.");
     } finally {
       setPublishBusy(false);
-    }
-  }
-
-  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !uni) return;
-    setUploadingLogo(true);
-    setLogoError(null);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("scope", "logo");
-      fd.append("universityId", uni.id);
-      const res = await fetch("/api/uploads", { method: "POST", body: fd });
-      const data = (await res.json().catch(() => ({}))) as {
-        url?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.url) {
-        setLogoError(data.error || "Could not upload logo.");
-        return;
-      }
-      setLogoUrl(data.url);
-    } catch {
-      setLogoError("Could not upload logo. Check your connection.");
-    } finally {
-      setUploadingLogo(false);
-      e.target.value = "";
     }
   }
 
@@ -365,75 +343,16 @@ function Settings({
             compressed images, and lower-bitrate audio first, and can still
             switch any item to full quality with one tap.
           </small>
-          <div className="w-full space-y-2">
-            <div className="text-sm font-semibold">University logo</div>
-            <input type="hidden" name="logoUrl" value={logoUrl} />
-            <div className="row flow">
-              {logoUrl && (
-                <Image
-                  src={logoUrl}
-                  alt="University logo preview"
-                  width={36}
-                  height={36}
-                  unoptimized
-                  className="uni-logo h-9 w-9 border border-[#d9ded6]"
-                />
-              )}
-              <label className="btn compact pale cursor-pointer">
-                <Upload size={14} />
-                {uploadingLogo
-                  ? "Uploading logo..."
-                  : logoUrl
-                    ? "Replace logo"
-                    : "Upload logo (PNG, JPG, WebP, GIF)"}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={handleLogoUpload}
-                  className="hidden"
-                />
-              </label>
-              {logoUrl && (
-                <button
-                  type="button"
-                  className="text-link text-xs"
-                  onClick={() => setLogoUrl("")}
-                >
-                  Remove logo
-                </button>
-              )}
-            </div>
-            {logoError && (
-              <div className="text-xs text-[#8A1F11]" role="alert">
-                {logoError}
-              </div>
-            )}
-            <small>
-              Logos are uploaded and stored privately by You Teach You — no
-              outside links. Save settings after uploading.
-            </small>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label>
-              Primary brand colour
-              <input
-                name="brandPrimary"
-                placeholder="#174B41"
-                defaultValue={uni.brandPrimary}
-              />
-            </label>
-            <label>
-              Accent colour
-              <input
-                name="brandAccent"
-                placeholder="#DF6131"
-                defaultValue={uni.brandAccent}
-              />
-            </label>
-          </div>
-          <small>
-            Brand colours must have readable contrast on ivory paper.
-          </small>
+          <UniversityBrandingSection
+            universityId={uni.id}
+            universityName={uni.name}
+            universityMotto={uni.motto}
+            brandingPass={uni.brandingPass}
+            initialBranding={uni.savedBranding ?? uni}
+            brandingPriceConfigured={brandingPriceConfigured}
+            isStudentAccount={isStudentAccount}
+            languageTag={preferredLanguage}
+          />
         </>
       )}
       <button className="btn">
@@ -661,6 +580,7 @@ export function UniversityBuilder({
   canIssueCertificates = false,
   certificatesPassReason,
   certificatesPriceConfigured = false,
+  brandingPriceConfigured = false,
   isStudentAccount = false,
   courseId,
   requestedId,
@@ -845,6 +765,11 @@ export function UniversityBuilder({
           className={hasUniversityBranding(uni) ? "uni-branded" : undefined}
           style={universityBrandStyle(uni)}
         >
+          <UniversityHeadIconSync
+            universityId={uni.id}
+            iconUrl={uni.iconUrl}
+            brandingActive={Boolean(uni.brandingPass?.active)}
+          />
           {isLearnerPreview && rawUni && (
             <div
               role="status"
@@ -862,6 +787,18 @@ export function UniversityBuilder({
             </div>
           )}
           <section className="landscape">
+            {uni.bannerUrl && (
+              <div className="uni-banner-wrap">
+                <Image
+                  src={uni.bannerUrl}
+                  alt=""
+                  width={1200}
+                  height={260}
+                  unoptimized
+                  className="uni-banner-img"
+                />
+              </div>
+            )}
             <div className="kicker">
               {uni.logoUrl ? (
                 <Image
@@ -1260,6 +1197,9 @@ export function UniversityBuilder({
                     <Settings
                       uni={uni}
                       save={save}
+                      brandingPriceConfigured={brandingPriceConfigured}
+                      isStudentAccount={isStudentAccount}
+                      preferredLanguage={preferredLanguage}
                       onPublishedAll={(message) => {
                         setNotice(message);
                         router.refresh();
@@ -1271,6 +1211,11 @@ export function UniversityBuilder({
               )}
             </aside>
           </div>
+          <UniversityFooterBar
+            universityName={uni.name}
+            footerText={uni.footerText}
+            footerLinks={uni.footerLinks}
+          />
         </div>
       )}
     </fieldset>

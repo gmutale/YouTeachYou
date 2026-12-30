@@ -18,7 +18,11 @@ import { getPublicCourseReviewSummaryForDiscover } from "@/lib/reviews";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canPublishUniversity, viewStream } from "@/lib/vetting";
+import {
+  canPublishUniversity,
+  getUniversityPassStatus,
+  viewStream,
+} from "@/lib/vetting";
 
 export default async function DiscoverPage({
   searchParams,
@@ -40,8 +44,12 @@ export default async function DiscoverPage({
   ).sort();
   const { q } = await searchParams;
   const query = typeof q === "string" ? q.trim().toLowerCase() : "";
-  const results = catalogue(db.universities, user.email, (owner) =>
-    canPublishUniversity(db, owner),
+  const results = catalogue(
+    db.universities,
+    user.email,
+    (owner) => canPublishUniversity(db, owner),
+    Date.now(),
+    (u) => getUniversityPassStatus(db, u.id, "branding"),
   ).filter((u) => u.listed || u.previewOnly);
   const { t: tReview } = createReviewTranslator(user.preferredLanguage);
   const rawUniMap = new Map(db.universities.map((u) => [u.id, u]));

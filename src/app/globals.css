@@ -412,6 +412,8 @@ details.panel > summary {
 .uni-branded {
   --green: var(--uni-primary, #164a43);
   --accent: var(--uni-accent, #b6421e);
+  --title: var(--uni-title-font, "Source Serif 4 Variable", Georgia, serif);
+  font-family: var(--uni-body-font, "DM Sans Variable", system-ui, sans-serif);
 }
 .uni-branded .kicker {
   color: var(--uni-primary, #34655c);
@@ -438,6 +440,48 @@ details.panel > summary {
   border-radius: 6px;
   object-fit: cover;
   flex: none;
+}
+.uni-banner-wrap {
+  margin: -38px -42px 24px;
+  border-radius: 12px 12px 0 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: #e9e7dc;
+}
+.uni-banner-img {
+  display: block;
+  width: 100%;
+  height: clamp(130px, 22vw, 220px);
+  object-fit: cover;
+}
+.uni-footer {
+  margin-top: 32px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--uni-primary, #164a43);
+  background: #eeefe6;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.uni-footer a {
+  color: var(--uni-primary, var(--green));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 600;
+}
+.uni-footer a:hover {
+  color: var(--uni-accent, var(--accent));
+}
+@media (max-width: 950px) {
+  .uni-banner-wrap {
+    margin: -30px -30px 20px;
+  }
+}
+@media (max-width: 800px) {
+  .uni-banner-wrap {
+    margin: -24px -22px 18px;
+  }
 }
 .read-aloud-trigger {
   display: inline-flex;

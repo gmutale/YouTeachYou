@@ -1,28 +1,44 @@
 import Link from "next/link";
-import { PassCheckoutClient } from "@/components/PassCheckoutClient";
+import {
+  PassCheckoutClient,
+  type UniversityBrandingCheckoutOption,
+} from "@/components/PassCheckoutClient";
+import { confirmPassCheckout, CheckoutFlowError } from "@/lib/passCheckout";
 import { getPassesUiStrings } from "@/lib/passesI18n";
 import {
   getAllPassPricing,
   isStripeConfigured,
-  normalizePassKind,
-  verifyStripeCheckoutSession,
+  normalizeAnyPassKind,
 } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import type { PassKind } from "@/lib/types";
-import { getAllPassStatuses, grantPass, isStudentPinIdentifier } from "@/lib/vetting";
+import type { AnyPassKind } from "@/lib/types";
+import {
+  canBuyUniversityPass,
+  getAllPassStatuses,
+  getUniversityPassStatus,
+} from "@/lib/vetting";
 
 export default async function PassesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ pass?: string; session_id?: string; canceled?: string }>;
+  searchParams: Promise<{
+    pass?: string;
+    university?: string;
+    session_id?: string;
+    canceled?: string;
+  }>;
 }) {
   const params = await searchParams;
-  const initialPass: PassKind = normalizePassKind(params.pass) ?? "publishing";
+  const initialPass: AnyPassKind =
+    normalizeAnyPassKind(params.pass) ?? "publishing";
+  const initialUniversityId = params.university?.trim() || undefined;
   const user = await getSessionUser();
   const s = getPassesUiStrings(user.preferredLanguage);
 
   if (user.isGuest) {
+    const nextQuery = new URLSearchParams({ pass: initialPass });
+    if (initialUniversityId) nextQuery.set("university", initialUniversityId);
     return (
       <section className="panel space-y-3 max-w-xl">
         <div className="kicker">{s.passesKicker}</div>
@@ -30,7 +46,7 @@ export default async function PassesPage({
         <p className="text-sm opacity-85">{s.passesSubtitle}</p>
         <Link
           className="btn compact"
-          href={`/signin?next=${encodeURIComponent(`/passes?pass=${initialPass}`)}`}
+          href={`/signin?next=${encodeURIComponent(`/passes?${nextQuery.toString()}`)}`}
         >
           {s.signInButton}
         </Link>
@@ -38,37 +54,64 @@ export default async function PassesPage({
     );
   }
 
-  let justPaidPass: PassKind | null = null;
+  let justPaidPass: AnyPassKind | null = null;
+  let justPaidUniversityId: string | null = null;
+  let confirmError: string | null = null;
+
+  const db = readDb();
   if (params.session_id && !user.isStudentPinAccount) {
-    const verification = await verifyStripeCheckoutSession(params.session_id);
-    if (verification.paid) {
-      const targetEmail = (verification.email || user.email).trim().toLowerCase();
-      if (!isStudentPinIdentifier(targetEmail)) {
-        const pass = verification.pass ?? initialPass;
-        const plan = verification.plan === "annual" ? "annual" : "monthly";
-        const db = readDb();
-        grantPass(db, targetEmail, {
-          kind: pass,
-          plan,
-          name: user.name,
-          paymentMethod: "card",
-          paymentRef: params.session_id,
-        });
-        writeDb(db);
-        user.passes = getAllPassStatuses(db, user.email);
-        justPaidPass = pass;
+    try {
+      const result = await confirmPassCheckout(db, {
+        sessionId: params.session_id,
+        actorEmail: user.email,
+        actorName: user.name,
+        actorIsAdmin: user.isAdmin,
+        actorIsStudentPin: user.isStudentPinAccount,
+      });
+      writeDb(db);
+      user.passes = getAllPassStatuses(db, user.email);
+      justPaidPass = result.pass;
+      if (result.universityId) {
+        justPaidUniversityId = result.universityId;
+      }
+    } catch (err) {
+      if (err instanceof CheckoutFlowError) {
+        confirmError = err.message;
       }
     }
   }
+
+  const editableUniversities: UniversityBrandingCheckoutOption[] =
+    user.isStudentPinAccount
+      ? []
+      : db.universities
+          .filter(
+            (u) =>
+              canBuyUniversityPass(db, u.id, user.email, {
+                isAdmin: user.isAdmin,
+              }).allowed,
+          )
+          .map((u) => ({
+            id: u.id,
+            name: u.name,
+            isOwner:
+              u.ownerEmail.trim().toLowerCase() ===
+              user.email.trim().toLowerCase(),
+            brandingPass: getUniversityPassStatus(db, u.id, "branding"),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <PassCheckoutClient
       user={user}
       initialPass={justPaidPass ?? initialPass}
+      initialUniversityId={justPaidUniversityId ?? initialUniversityId}
+      editableUniversities={editableUniversities}
       pricingByKind={getAllPassPricing()}
       stripeLive={isStripeConfigured()}
       justPaidPass={justPaidPass}
       canceled={params.canceled === "1"}
+      initialError={confirmError}
       showTabs={true}
     />
   );

@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { AdminCreditsPanel } from "@/components/AdminCreditsPanel";
 import { AdminTtsUsagePanel } from "@/components/AdminTtsUsagePanel";
+import {
+  AdminUniversityPassesPanel,
+  type AdminUniversityBrandingSummary,
+} from "@/components/AdminUniversityPassesPanel";
 import { AdminVettingPanel } from "@/components/AdminVettingPanel";
 import { AiUsagePanel } from "@/components/AiUsagePanel";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
@@ -12,7 +16,12 @@ import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getAdminTtsUsageReport } from "@/lib/tts/service";
 import type { CreatorStatus } from "@/lib/types";
-import { getAllPassStatuses } from "@/lib/vetting";
+import {
+  getAllPassStatuses,
+  getUniversityPassStatus,
+  isApprovedNgoAccount,
+  isStudentPinIdentifier,
+} from "@/lib/vetting";
 
 const STATUS_ORDER: Record<CreatorStatus, number> = {
   pending: 0,
@@ -75,6 +84,20 @@ export default async function AdminPage() {
   const monetaryTransactions = [...(db.monetaryTransactions ?? [])].sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt),
   );
+  const adminUniversities: AdminUniversityBrandingSummary[] = db.universities
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      ownerEmail: u.ownerEmail,
+      ownerName: u.ownerName,
+      visibility: u.visibility,
+      ownerIsNgo: isApprovedNgoAccount(db, u.ownerEmail),
+      ownerIsStudent: isStudentPinIdentifier(u.ownerEmail),
+      brandingPass: u.brandingPass,
+      brandingPassStatus: getUniversityPassStatus(db, u.id, "branding"),
+      createdAt: u.createdAt,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="space-y-8">
@@ -83,12 +106,21 @@ export default async function AdminPage() {
         currentAdminEmail={user.email}
         languageTag={user.preferredLanguage}
       />
+      <AdminUniversityPassesPanel
+        initialUniversities={adminUniversities}
+        languageTag={user.preferredLanguage}
+      />
       <AdminCreditsPanel
         initialUserSummaries={creditSummaries}
         initialFxRates={fxRates}
         initialOffers={swapOffers}
         initialSwapRequests={swapRequests}
         initialMonetary={monetaryTransactions}
+        universities={adminUniversities.map((u) => ({
+          id: u.id,
+          name: u.name,
+          ownerEmail: u.ownerEmail,
+        }))}
       />
       <ReviewFlagQueuePanel languageTag={user.preferredLanguage} />
       <AiUsagePanel

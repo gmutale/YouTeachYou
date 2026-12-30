@@ -120,6 +120,13 @@ export function CreditsHub({
     initialOffers[0] ? (initialOffers[0].creditsRequiredCents / 100).toFixed(2) : "",
   );
   const [swapPayoutDetails, setSwapPayoutDetails] = useState<string>("");
+  const editableUnis = useMemo(
+    () => universities.filter((u) => u.isEditor),
+    [universities],
+  );
+  const [swapUniversityId, setSwapUniversityId] = useState<string>(
+    universities.find((u) => u.isEditor)?.id ?? "",
+  );
 
   // Dispute reason per tx
   const [disputeOpenId, setDisputeOpenId] = useState<string | null>(null);
@@ -301,6 +308,9 @@ export function CreditsHub({
           offerId: swapOfferId,
           creditsAmount: selectedOffer?.variableAmount ? swapAmount : undefined,
           payoutDetails: swapPayoutDetails || undefined,
+          ...(selectedOffer?.category === "branding-pass"
+            ? { universityId: swapUniversityId }
+            : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -921,6 +931,30 @@ export function CreditsHub({
                     />
                   </label>
                 )}
+                {selectedOffer.category === "branding-pass" && (
+                  <label className="block space-y-1 sm:col-span-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-[#506763]">
+                      University to receive Branding Pass
+                    </span>
+                    {editableUnis.length === 0 ? (
+                      <p className="text-xs text-[#8A1F11] !m-0">
+                        You need to own or edit a university to swap credits for a Branding Pass.
+                      </p>
+                    ) : (
+                      <select
+                        required
+                        value={swapUniversityId}
+                        onChange={(e) => setSwapUniversityId(e.target.value)}
+                      >
+                        {editableUnis.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                )}
                 <label className="block space-y-1 sm:col-span-2">
                   <span className="text-xs font-semibold uppercase tracking-wide text-[#506763]">
                     Payout or fulfillment details (e.g. PayPal email, bank BSB/account, or service note)
@@ -944,7 +978,12 @@ export function CreditsHub({
               <button
                 type="submit"
                 className="btn compact"
-                disabled={busy || !selectedOffer || summary.availableCents < (selectedOffer?.creditsRequiredCents ?? 0)}
+                disabled={
+                  busy ||
+                  !selectedOffer ||
+                  summary.availableCents < (selectedOffer?.creditsRequiredCents ?? 0) ||
+                  (selectedOffer.category === "branding-pass" && !swapUniversityId)
+                }
               >
                 Request swap
               </button>

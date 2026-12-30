@@ -20,7 +20,11 @@ import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getUpcomingMeetupRemindersForUser } from "@/lib/studyCircles";
 import { catalogue } from "@/lib/universities";
-import { canPublishUniversity, canViewStream } from "@/lib/vetting";
+import {
+  canPublishUniversity,
+  canViewStream,
+  getUniversityPassStatus,
+} from "@/lib/vetting";
 import { CertificatesPanel } from "@/components/CertificatesPanel";
 import { CourseCover } from "@/components/CourseCover";
 import { MeetupReminderBanner } from "@/components/MeetupReminderBanner";
@@ -38,8 +42,12 @@ export default async function HomePage() {
     passPricing,
   } = await getSessionUser();
   const db = readDb();
-  const unis = catalogue(db.universities, email, (owner) =>
-    canPublishUniversity(db, owner),
+  const unis = catalogue(
+    db.universities,
+    email,
+    (owner) => canPublishUniversity(db, owner),
+    Date.now(),
+    (u) => getUniversityPassStatus(db, u.id, "branding"),
   );
   const courses = unis.flatMap((u) =>
     u.courses

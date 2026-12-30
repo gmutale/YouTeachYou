@@ -1,8 +1,43 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { StudyCircleView } from "@/components/StudyCircleView";
+import { UniversityFooterBar } from "@/components/UniversityFooterBar";
+import { hasUniversityBranding, universityBrandStyle } from "@/lib/branding";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getStudyCircleView, StudyCircleError } from "@/lib/studyCircles";
+import { universityView } from "@/lib/universities";
+import { canPublishUniversity, getUniversityPassStatus } from "@/lib/vetting";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const user = await getSessionUser();
+  const db = readDb();
+  const uni = db.universities.find((u) => u.id === id);
+  if (!uni) return { title: "Study circle — You Teach You" };
+  const status = getUniversityPassStatus(db, uni.id, "branding");
+  const view = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+    Date.now(),
+    { brandingPassStatus: status },
+  );
+  if (!view || !status.active) {
+    return { title: `Study circle — ${uni.name} — You Teach You` };
+  }
+  return {
+    title: `Study circle — ${view.name} — You Teach You`,
+    ...(view.iconUrl
+      ? { icons: { icon: view.iconUrl, apple: view.iconUrl } }
+      : {}),
+    manifest: `/api/universities/${encodeURIComponent(view.id)}/manifest`,
+  };
+}
 
 export default async function StudyCirclePage({
   params,
@@ -66,11 +101,35 @@ export default async function StudyCirclePage({
     );
   }
 
+  const uni = db.universities.find((u) => u.id === id);
+  const uniView = uni
+    ? universityView(
+        uni,
+        user.email,
+        canPublishUniversity(db, uni.ownerEmail),
+        Date.now(),
+        { brandingPassStatus: getUniversityPassStatus(db, uni.id, "branding") },
+      )
+    : null;
+  const branded = Boolean(uniView && hasUniversityBranding(uniView));
+
   return (
-    <StudyCircleView
-      initialCircle={circle}
-      ownerEmail={user.email}
-      preferredLanguage={user.preferredLanguage}
-    />
+    <div
+      className={branded ? "uni-branded" : undefined}
+      style={uniView ? universityBrandStyle(uniView) : undefined}
+    >
+      <StudyCircleView
+        initialCircle={circle}
+        ownerEmail={user.email}
+        preferredLanguage={user.preferredLanguage}
+      />
+      {uniView && (
+        <UniversityFooterBar
+          universityName={uniView.name}
+          footerText={uniView.footerText}
+          footerLinks={uniView.footerLinks}
+        />
+      )}
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
 import {
@@ -10,10 +11,14 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import type { BrandedSignInUniversity } from "@/lib/brandedSignIn";
+import { universityBrandStyle } from "@/lib/branding";
+import { formatBrandingString, getBrandingUiStrings } from "@/lib/brandingI18n";
 import {
   createSignInTranslator,
   SUPPORTED_SIGNIN_LANGUAGES,
 } from "@/lib/signInI18n";
+import { UniversityFooterBar } from "./UniversityFooterBar";
 
 interface SignInClientProps {
   googleEnabled: boolean;
@@ -21,6 +26,7 @@ interface SignInClientProps {
   demoEnabled: boolean;
   destination: string;
   initialLanguage?: string;
+  brandedUniversity?: BrandedSignInUniversity | null;
 }
 
 const DEMO_PERSONAS = [
@@ -47,9 +53,14 @@ export function SignInClient({
   demoEnabled,
   destination,
   initialLanguage = "en",
+  brandedUniversity = null,
 }: SignInClientProps) {
   const [language, setLanguage] = useState(initialLanguage);
   const { t } = createSignInTranslator(language);
+  const b = getBrandingUiStrings(language);
+  const brandStyle = brandedUniversity
+    ? universityBrandStyle(brandedUniversity)
+    : undefined;
 
   const [emailPanelOpen, setEmailPanelOpen] = useState(
     emailSignInEnabled && !googleEnabled,
@@ -190,15 +201,43 @@ export function SignInClient({
   const anyAdultMethod = googleEnabled || emailSignInEnabled;
 
   return (
-    <div className="mx-auto max-w-xl py-4 sm:py-8">
-      <div className="rounded-2xl border border-[#d9ded6] bg-white p-5 shadow-xs sm:p-8">
+    <div
+      className={
+        brandedUniversity
+          ? "mx-auto max-w-xl py-4 sm:py-8 uni-branded"
+          : "mx-auto max-w-xl py-4 sm:py-8"
+      }
+      style={brandStyle}
+    >
+      <div
+        className="rounded-2xl border border-[#d9ded6] bg-white p-5 shadow-xs sm:p-8"
+        style={
+          brandedUniversity
+            ? {
+                borderTop: "4px solid var(--uni-primary, #164a43)",
+              }
+            : undefined
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#d9ded6] bg-[#F7F5F0] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-[#506763]">
-            <ShieldCheck
-              className="h-3.5 w-3.5 text-[#1F6F54]"
-              aria-hidden="true"
-            />
-            {t("accountKicker")}
+            {brandedUniversity?.logoUrl ? (
+              <Image
+                src={brandedUniversity.logoUrl}
+                alt=""
+                width={18}
+                height={18}
+                unoptimized
+                className="uni-logo h-[18px] w-[18px]"
+              />
+            ) : (
+              <ShieldCheck
+                className="h-3.5 w-3.5"
+                style={{ color: "var(--uni-primary, #1F6F54)" }}
+                aria-hidden="true"
+              />
+            )}
+            {brandedUniversity ? brandedUniversity.name : t("accountKicker")}
           </div>
 
           <label className="inline-flex items-center gap-1.5 text-xs text-[#506763]">
@@ -219,10 +258,42 @@ export function SignInClient({
           </label>
         </div>
 
-        <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#173e38] sm:text-3xl">
-          {t("pageHeading")}
-        </h1>
-        <p className="mt-2 text-sm text-[#506763]">{t("pageSubtitle")}</p>
+        {brandedUniversity ? (
+          <div className="mt-4 flex items-start gap-3">
+            {brandedUniversity.logoUrl && (
+              <Image
+                src={brandedUniversity.logoUrl}
+                alt={`${brandedUniversity.name} logo`}
+                width={48}
+                height={48}
+                unoptimized
+                className="uni-logo h-12 w-12 border border-[#d9ded6]"
+              />
+            )}
+            <div className="min-w-0">
+              <h1
+                className="text-2xl font-bold tracking-tight sm:text-3xl"
+                style={{ color: "var(--uni-primary, #173e38)" }}
+              >
+                {formatBrandingString(b.signedInUniversityHeading, {
+                  university: brandedUniversity.name,
+                })}
+              </h1>
+              <p className="mt-1.5 text-sm text-[#506763]">
+                {formatBrandingString(b.signedInUniversitySubtitle, {
+                  university: brandedUniversity.name,
+                })}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
+            <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#173e38] sm:text-3xl">
+              {t("pageHeading")}
+            </h1>
+            <p className="mt-2 text-sm text-[#506763]">{t("pageSubtitle")}</p>
+          </>
+        )}
 
         <div className="mt-6 space-y-4">
           {anyAdultMethod ? (
@@ -505,7 +576,8 @@ export function SignInClient({
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#173e38] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#23544c] disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-60"
+            style={{ backgroundColor: "var(--uni-primary, #173e38)" }}
           >
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             {loading ? t("signingInLabel") : t("studentSignInButton")}
@@ -590,6 +662,13 @@ export function SignInClient({
           </>
         )}
       </div>
+      {brandedUniversity && (
+        <UniversityFooterBar
+          universityName={brandedUniversity.name}
+          footerText={brandedUniversity.footerText}
+          footerLinks={brandedUniversity.footerLinks}
+        />
+      )}
     </div>
   );
 }

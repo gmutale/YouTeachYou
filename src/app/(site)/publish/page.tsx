@@ -8,7 +8,13 @@ import {
 } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import { getAllPassStatuses, grantPass, isStudentPinIdentifier } from "@/lib/vetting";
+import {
+  canBuyUniversityPass,
+  getAllPassStatuses,
+  getUniversityPassStatus,
+  grantPass,
+  isStudentPinIdentifier,
+} from "@/lib/vetting";
 
 export default async function PublishPage({
   searchParams,
@@ -32,6 +38,7 @@ export default async function PublishPage({
     );
   }
 
+  const db = readDb();
   let justPaid = false;
   if (params.session_id && !user.isStudentPinAccount) {
     const verification = await verifyStripeCheckoutSession(params.session_id);
@@ -39,29 +46,50 @@ export default async function PublishPage({
       const targetEmail = (verification.email || user.email).trim().toLowerCase();
       if (!isStudentPinIdentifier(targetEmail)) {
         const pass = verification.pass ?? "publishing";
-        const plan = verification.plan === "annual" ? "annual" : "monthly";
-        const db = readDb();
-        grantPass(db, targetEmail, {
-          kind: pass,
-          plan,
-          name: user.name,
-          paymentMethod: "card",
-          paymentRef: params.session_id,
-        });
-        writeDb(db);
-        user.passes = getAllPassStatuses(db, user.email);
-        user.publishingPaid =
-          user.passes.publishing.reason === "active" ||
-          user.passes.publishing.reason === "not-approved";
-        user.canPublish = user.passes.publishing.active;
-        justPaid = pass === "publishing";
+        if (pass !== "branding") {
+          const plan = verification.plan === "annual" ? "annual" : "monthly";
+          grantPass(db, targetEmail, {
+            kind: pass,
+            plan,
+            name: user.name,
+            paymentMethod: "card",
+            paymentRef: params.session_id,
+          });
+          writeDb(db);
+          user.passes = getAllPassStatuses(db, user.email);
+          user.publishingPaid =
+            user.passes.publishing.reason === "active" ||
+            user.passes.publishing.reason === "not-approved";
+          user.canPublish = user.passes.publishing.active;
+          justPaid = pass === "publishing";
+        }
       }
     }
   }
 
+  const editableUniversities = user.isStudentPinAccount
+    ? []
+    : db.universities
+        .filter(
+          (u) =>
+            canBuyUniversityPass(db, u.id, user.email, {
+              isAdmin: user.isAdmin,
+            }).allowed,
+        )
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          isOwner:
+            u.ownerEmail.trim().toLowerCase() ===
+            user.email.trim().toLowerCase(),
+          brandingPass: getUniversityPassStatus(db, u.id, "branding"),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
   return (
     <PublishCheckout
       user={user}
+      editableUniversities={editableUniversities}
       pricingByKind={getAllPassPricing()}
       stripeLive={isStripeConfigured()}
       justPaid={justPaid}

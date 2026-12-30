@@ -1,12 +1,45 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { CourseDownloadClient } from "@/components/CourseDownloadClient";
+import { UniversityFooterBar } from "@/components/UniversityFooterBar";
+import { hasUniversityBranding, universityBrandStyle } from "@/lib/branding";
 import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { listFreshCourseEnhancedAudio } from "@/lib/tts/service";
 import { universityView } from "@/lib/universities";
-import { canPublishUniversity } from "@/lib/vetting";
+import { canPublishUniversity, getUniversityPassStatus } from "@/lib/vetting";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const user = await getSessionUser();
+  const db = readDb();
+  const uni = db.universities.find((u) => u.id === id);
+  if (!uni) return { title: "Download course — You Teach You" };
+  const status = getUniversityPassStatus(db, uni.id, "branding");
+  const view = universityView(
+    uni,
+    user.email,
+    canPublishUniversity(db, uni.ownerEmail),
+    Date.now(),
+    { brandingPassStatus: status },
+  );
+  if (!view || !status.active) {
+    return { title: `${uni.name} — You Teach You` };
+  }
+  return {
+    title: `Download — ${view.name} — You Teach You`,
+    ...(view.iconUrl
+      ? { icons: { icon: view.iconUrl, apple: view.iconUrl } }
+      : {}),
+    manifest: `/api/universities/${encodeURIComponent(view.id)}/manifest`,
+  };
+}
 
 export default async function CourseDownloadPage({
   params,
@@ -30,10 +63,13 @@ export default async function CourseDownloadPage({
     );
   }
 
+  const brandingStatus = getUniversityPassStatus(db, uni.id, "branding");
   const baseView = universityView(
     uni,
     user.email,
     canPublishUniversity(db, uni.ownerEmail),
+    Date.now(),
+    { brandingPassStatus: brandingStatus },
   );
   const view = attachMediaVariantsToUniversityView(baseView, db);
   const course = view?.courses.find((c) => c.id === courseId);
@@ -82,19 +118,30 @@ export default async function CourseDownloadPage({
     enhancedAudioRecords,
   });
 
+  const branded = hasUniversityBranding(view);
   return (
-    <CourseDownloadClient
-      universityId={uni.id}
-      universityName={uni.name}
-      courseId={course.id}
-      courseTitle={course.title}
-      courseDepartment={course.department}
-      ownerEmail={user.email}
-      initialDataMode={user.dataMode}
-      universityLowDataDefault={Boolean(view.defaultLowDataMode)}
-      hasPass={user.voicePassActive}
-      preferredLanguage={user.preferredLanguage}
-      summary={summary}
-    />
+    <div
+      className={branded ? "uni-branded" : undefined}
+      style={universityBrandStyle(view)}
+    >
+      <CourseDownloadClient
+        universityId={uni.id}
+        universityName={uni.name}
+        courseId={course.id}
+        courseTitle={course.title}
+        courseDepartment={course.department}
+        ownerEmail={user.email}
+        initialDataMode={user.dataMode}
+        universityLowDataDefault={Boolean(view.defaultLowDataMode)}
+        hasPass={user.voicePassActive}
+        preferredLanguage={user.preferredLanguage}
+        summary={summary}
+      />
+      <UniversityFooterBar
+        universityName={view.name}
+        footerText={view.footerText}
+        footerLinks={view.footerLinks}
+      />
+    </div>
   );
 }

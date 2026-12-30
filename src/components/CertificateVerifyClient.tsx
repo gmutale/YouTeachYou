@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { Award, CheckCircle2, Search, ShieldAlert, XCircle } from "lucide-react";
 import { hasUniversityBranding, universityBrandStyle } from "@/lib/branding";
+import type { BrandFontId } from "@/lib/types";
 
 interface LookupResponse {
   status: "valid" | "withdrawn" | "not-found" | "rate-limited";
@@ -25,6 +26,7 @@ interface LookupResponse {
     logoUrl?: string;
     brandPrimary?: string;
     brandAccent?: string;
+    brandFont?: BrandFontId;
   };
 }
 
