@@ -60,6 +60,11 @@ type Props = {
   dataMode?: DataModePreference;
   readAloudSpeed?: number;
   readAloudVoices?: Record<string, string>;
+  readAloudEnhanced?: boolean;
+  enhancedAudioAvailable?: boolean;
+  hasPass?: boolean;
+  passReason?: string;
+  isStudentAccount?: boolean;
   courseId?: string;
   requestedId?: string;
   learnerPreview?: boolean;
@@ -642,6 +647,11 @@ export function UniversityBuilder({
   dataMode = "auto",
   readAloudSpeed,
   readAloudVoices,
+  readAloudEnhanced = false,
+  enhancedAudioAvailable = false,
+  hasPass = false,
+  passReason,
+  isStudentAccount = false,
   courseId,
   requestedId,
   learnerPreview = false,
@@ -1046,6 +1056,10 @@ export function UniversityBuilder({
                   ownerEmail={ownerEmail}
                   preferredLanguage={preferredLanguage}
                   dataMode={dataMode}
+                  enhancedAudioAvailable={enhancedAudioAvailable}
+                  hasPass={hasPass}
+                  passReason={passReason}
+                  isStudentAccount={isStudentAccount}
                   expanded={c.id === courseId}
                   editableUniversities={editableUniversities}
                   onNotice={setNotice}
@@ -1179,6 +1193,11 @@ export function UniversityBuilder({
                 isGuest={guest}
                 initialSpeed={readAloudSpeed}
                 initialVoices={readAloudVoices}
+                initialEnhanced={readAloudEnhanced}
+                enhancedAudioAvailable={enhancedAudioAvailable}
+                hasPass={hasPass}
+                passReason={passReason}
+                isStudentAccount={isStudentAccount}
               />
               {!guest && (
                 <UniversityCreditsPanel

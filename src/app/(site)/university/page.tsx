@@ -100,6 +100,11 @@ export default async function UniversityPage({
       dataMode={user.dataMode}
       readAloudSpeed={user.readAloudSpeed}
       readAloudVoices={user.readAloudVoices}
+      readAloudEnhanced={user.readAloudEnhanced}
+      enhancedAudioAvailable={user.enhancedAudioAvailable}
+      hasPass={user.canPublish}
+      passReason={user.passReason}
+      isStudentAccount={user.isStudentPinAccount}
     />
   );
 }

@@ -9,17 +9,21 @@ import {
   useState,
 } from "react";
 import { usePathname } from "next/navigation";
+import Link from "next/link";
 import {
   Headphones,
+  Loader2,
   Pause,
   Play,
   SkipBack,
   SkipForward,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { parseMarkdown } from "@/lib/markdown";
+import type { OfflineEnhancedAudio } from "@/lib/offline";
 import {
   buildMissingVoiceFallback,
   findWordBoundsInSentence,
@@ -42,10 +46,23 @@ import {
   unregisterActiveReadAloud,
 } from "@/lib/readAloudController";
 import {
+  findActiveParagraphRangeForTime,
+  findActiveSentenceForTime,
+} from "@/lib/tts/alignment";
+import { formatTtsString, getTtsStrings } from "@/lib/tts/i18n";
+import type { TtsSentenceTiming, TtsVoice } from "@/lib/tts/types";
+import {
   useReadAloudPreferences,
   useSpeechSynthesisVoices,
 } from "@/lib/useReadAloudPrefs";
 import { MarkdownContent } from "./MarkdownContent";
+
+export interface ReadAloudTtsContext {
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  languageKey: string;
+}
 
 export interface ReadAloudLanguageOption {
   key: string;
@@ -66,6 +83,7 @@ interface ReadAloudBlockProps {
   text: string;
   contentType: ReadAloudContentType;
   languageTag?: string;
+  uiLanguage?: string;
   label?: string;
   ariaLabel?: string;
   compact?: boolean;
@@ -82,14 +100,33 @@ interface ReadAloudBlockProps {
   textClassName?: string;
   controlsPlacement?: "top" | "bottom";
   teacherAudio?: TeacherAudioOption;
+  ttsContext?: ReadAloudTtsContext;
+  enhancedAudioAvailable?: boolean;
+  hasPass?: boolean;
+  passReason?: string;
+  isStudentAccount?: boolean;
+  lowDataActive?: boolean;
+  offlineEnhancedAudio?: OfflineEnhancedAudio;
   availableLanguages?: ReadAloudLanguageOption[];
   onSelectLanguage?: (languageKey: string) => void;
   onBeforePlay?: () => void;
   children?: (state: ReadAloudRenderState) => React.ReactNode;
 }
 
-type ReaderStatus = "idle" | "playing" | "paused" | "missing-voice";
-type PlaybackSource = "device" | "teacher";
+type ReaderStatus =
+  | "idle"
+  | "loading-enhanced"
+  | "playing"
+  | "paused"
+  | "missing-voice";
+type PlaybackSource = "device" | "enhanced" | "teacher";
+
+interface EnhancedAudioTrack {
+  audioUrl: string;
+  voiceName?: string;
+  durationSeconds?: number;
+  sentenceTimings?: TtsSentenceTiming[];
+}
 
 function renderSentenceWithWordHighlight(
   sentence: SentenceSegment,
@@ -170,6 +207,7 @@ export function ReadAloudBlock({
   text,
   contentType,
   languageTag = "en",
+  uiLanguage,
   label = "Listen",
   ariaLabel,
   compact = false,
@@ -180,6 +218,13 @@ export function ReadAloudBlock({
   textClassName = "whitespace-pre-wrap",
   controlsPlacement = "top",
   teacherAudio,
+  ttsContext,
+  enhancedAudioAvailable = false,
+  hasPass = false,
+  passReason,
+  isStudentAccount = false,
+  lowDataActive = false,
+  offlineEnhancedAudio,
   availableLanguages,
   onSelectLanguage,
   onBeforePlay,
@@ -190,11 +235,36 @@ export function ReadAloudBlock({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeSentenceRef = useRef<HTMLSpanElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const enhancedAudioRef = useRef<HTMLAudioElement | null>(null);
   const genRef = useRef(0);
 
+  const ttsStrings = useMemo(
+    () => getTtsStrings(uiLanguage || languageTag),
+    [uiLanguage, languageTag],
+  );
+
+  const canUseOnlineEnhanced = Boolean(
+    enhancedAudioAvailable && hasPass && ttsContext,
+  );
+  const canUseOfflineEnhanced = Boolean(offlineEnhancedAudio?.dataUrl);
+  const canUseEnhanced = canUseOnlineEnhanced || canUseOfflineEnhanced;
+  const showPassNote = Boolean(
+    enhancedAudioAvailable && !hasPass && ttsContext && !canUseOfflineEnhanced,
+  );
+
   const { supported, voices } = useSpeechSynthesisVoices();
-  const { speed, voicesByLang, setSpeed, setVoiceForLanguage } =
-    useReadAloudPreferences({ isGuest });
+  const {
+    speed,
+    voicesByLang,
+    enhancedVoiceEnabled,
+    setSpeed,
+    setVoiceForLanguage,
+    setEnhancedVoiceEnabled,
+  } = useReadAloudPreferences({
+    isGuest,
+    hasPass: hasPass || canUseOfflineEnhanced,
+    enhancedAudioAvailable: enhancedAudioAvailable || canUseOfflineEnhanced,
+  });
 
   const effectiveFormat = format ?? (children ? "plain" : "markdown");
   const markdownDoc = useMemo(
@@ -221,21 +291,31 @@ export function ReadAloudBlock({
   );
 
   const hasTeacherAudio = Boolean(teacherAudio?.url);
-  const showButton = shouldShowListenButton({
-    contentType,
-    text: speechSourceText,
-    speechSupported: supported,
-    hasTeacherAudio,
-    locked,
-  });
+  const showButton =
+    shouldShowListenButton({
+      contentType,
+      text: speechSourceText,
+      speechSupported: supported,
+      hasTeacherAudio,
+      locked,
+    }) ||
+    (!locked && Boolean(speechSourceText.trim()) && canUseEnhanced);
 
   const [status, setStatus] = useState<ReaderStatus>("idle");
   const [source, setSource] = useState<PlaybackSource>(
-    !supported && hasTeacherAudio ? "teacher" : "device",
+    !supported && hasTeacherAudio
+      ? "teacher"
+      : !supported && canUseEnhanced
+        ? "enhanced"
+        : "device",
   );
   const [activeSentenceIndex, setActiveSentenceIndex] = useState<number | null>(
     null,
   );
+  const [activeParagraphRange, setActiveParagraphRange] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
   const [activeWordRange, setActiveWordRange] = useState<{
     start: number;
     end: number;
@@ -243,6 +323,12 @@ export function ReadAloudBlock({
   const [missingVoice, setMissingVoice] = useState<MissingVoiceFallback | null>(
     null,
   );
+  const [enhancedTrack, setEnhancedTrack] = useState<EnhancedAudioTrack | null>(
+    null,
+  );
+  const [enhancedNotice, setEnhancedNotice] = useState<string | null>(null);
+  const [lowDataSkipped, setLowDataSkipped] = useState(false);
+  const [showPrivacyNote, setShowPrivacyNote] = useState(false);
   const [teacherAudioOpen, setTeacherAudioOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
@@ -261,6 +347,9 @@ export function ReadAloudBlock({
     if (audioRef.current) {
       audioRef.current.playbackRate = speed;
     }
+    if (enhancedAudioRef.current) {
+      enhancedAudioRef.current.playbackRate = speed;
+    }
   }, [speed]);
   useEffect(() => {
     voicesRef.current = voices;
@@ -278,10 +367,15 @@ export function ReadAloudBlock({
       unregisterActiveReadAloud(readerId);
       setStatus("idle");
       setActiveSentenceIndex(null);
+      setActiveParagraphRange(null);
       setActiveWordRange(null);
       setMissingVoice(null);
       if (audioRef.current && !audioRef.current.paused) {
         audioRef.current.pause();
+      }
+      if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+        enhancedAudioRef.current.pause();
+        enhancedAudioRef.current.currentTime = 0;
       }
       if (reason === "user" || reason === "escape") {
         setAnnouncement("Read aloud stopped.");
@@ -304,14 +398,17 @@ export function ReadAloudBlock({
   useEffect(() => {
     genRef.current += 1;
     unregisterActiveReadAloud(readerId);
-    // Reset cleanly via microtask to avoid synchronous setState in effect
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (cancelled) return;
       setStatus("idle");
       setActiveSentenceIndex(null);
+      setActiveParagraphRange(null);
       setActiveWordRange(null);
       setMissingVoice(null);
+      setEnhancedTrack(null);
+      setEnhancedNotice(null);
+      setLowDataSkipped(false);
     });
     return () => {
       cancelled = true;
@@ -495,12 +592,236 @@ export function ReadAloudBlock({
     speakSentenceAtRef.current = speakSentenceAt;
   }, [speakSentenceAt]);
 
+  const startEnhancedPlayback = useCallback(
+    async (options?: { forceOnline?: boolean }) => {
+      // Offline enhanced audio downloaded with the course plays directly with zero data!
+      if (offlineEnhancedAudio?.dataUrl) {
+        genRef.current += 1;
+        setEnhancedNotice(null);
+        setLowDataSkipped(false);
+        setMissingVoice(null);
+        setTeacherAudioOpen(false);
+        setSource("enhanced");
+        setEnhancedTrack({
+          audioUrl: offlineEnhancedAudio.dataUrl,
+          voiceName: offlineEnhancedAudio.voiceName,
+          durationSeconds: offlineEnhancedAudio.durationSeconds,
+          sentenceTimings: offlineEnhancedAudio.sentenceTimings,
+        });
+        setStatus("playing");
+        setAnnouncement(ttsStrings.enhancedVoiceLabel);
+        registerActiveReadAloud({
+          id: readerId,
+          stop: () => {
+            if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+              enhancedAudioRef.current.pause();
+            }
+            setStatus("idle");
+            setActiveSentenceIndex(null);
+            setActiveParagraphRange(null);
+          },
+          containsElement: (el) =>
+            Boolean(el && containerRef.current?.contains(el)),
+        });
+        return;
+      }
+
+      if (!canUseOnlineEnhanced || !ttsContext) {
+        speakSentenceAt(0);
+        return;
+      }
+
+      // Respect low-data mode unless learner explicitly asks
+      if (lowDataActive && !options?.forceOnline) {
+        setLowDataSkipped(true);
+        setEnhancedNotice(ttsStrings.enhancedVoiceLowDataNotice);
+        setSource("device");
+        speakSentenceAt(0);
+        return;
+      }
+
+      setLowDataSkipped(false);
+      setEnhancedNotice(null);
+      setMissingVoice(null);
+      setTeacherAudioOpen(false);
+      setSource("enhanced");
+
+      // Already loaded in this block for the same text & language
+      if (enhancedTrack?.audioUrl) {
+        setStatus("playing");
+        if (enhancedAudioRef.current) {
+          enhancedAudioRef.current.playbackRate = speedRef.current;
+          void enhancedAudioRef.current.play().catch(() => {});
+        }
+        return;
+      }
+
+      const myGen = genRef.current + 1;
+      genRef.current = myGen;
+      setStatus("loading-enhanced");
+      setAnnouncement(ttsStrings.enhancedVoiceLoading);
+
+      try {
+        const res = await fetch("/api/tts/lesson", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            universityId: ttsContext.universityId,
+            courseId: ttsContext.courseId,
+            itemId: ttsContext.itemId,
+            languageKey: ttsContext.languageKey,
+          }),
+        });
+        if (genRef.current !== myGen) return;
+
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          code?: string;
+          lesson?: {
+            audioUrl?: string;
+            voiceName?: string;
+            durationSeconds?: number;
+            sentenceTimings?: TtsSentenceTiming[];
+          };
+        };
+
+        if (!res.ok || !data.lesson?.audioUrl) {
+          const code = data.code || "";
+          if (code === "TTS_PASS_EXPIRED") {
+            void setEnhancedVoiceEnabled(false);
+            setEnhancedNotice(ttsStrings.enhancedVoicePassExpiredNote);
+          } else if (code === "TTS_OUT_OF_DATE") {
+            setEnhancedNotice(ttsStrings.enhancedVoiceOutOfDate);
+          } else if (code === "TTS_LIMIT_REACHED") {
+            setEnhancedNotice(ttsStrings.enhancedVoiceLimitReached);
+          } else if (code === "TTS_UNSUPPORTED_LANGUAGE") {
+            setEnhancedNotice(
+              formatTtsString(ttsStrings.enhancedVoiceUnsupportedLanguage, {
+                language: languageLabel,
+              }),
+            );
+          } else {
+            setEnhancedNotice(
+              data.error || ttsStrings.enhancedVoiceFallbackNotice,
+            );
+          }
+          setSource("device");
+          setStatus("idle");
+          if (supported) {
+            speakSentenceAt(0);
+          }
+          return;
+        }
+
+        setEnhancedTrack({
+          audioUrl: data.lesson.audioUrl,
+          voiceName: data.lesson.voiceName,
+          durationSeconds: data.lesson.durationSeconds,
+          sentenceTimings: data.lesson.sentenceTimings,
+        });
+        setStatus("playing");
+        setAnnouncement(ttsStrings.enhancedVoiceLabel);
+        registerActiveReadAloud({
+          id: readerId,
+          stop: () => {
+            if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+              enhancedAudioRef.current.pause();
+            }
+            setStatus("idle");
+            setActiveSentenceIndex(null);
+            setActiveParagraphRange(null);
+          },
+          containsElement: (el) =>
+            Boolean(el && containerRef.current?.contains(el)),
+        });
+      } catch {
+        if (genRef.current !== myGen) return;
+        setEnhancedNotice(ttsStrings.enhancedVoiceFallbackNotice);
+        setSource("device");
+        setStatus("idle");
+        if (supported) {
+          speakSentenceAt(0);
+        }
+      }
+    },
+    [
+      offlineEnhancedAudio,
+      canUseOnlineEnhanced,
+      ttsContext,
+      lowDataActive,
+      enhancedTrack,
+      ttsStrings,
+      readerId,
+      speakSentenceAt,
+      setEnhancedVoiceEnabled,
+      languageLabel,
+      supported,
+    ],
+  );
+
+  // Auto-play the <audio> element once an enhanced audio track loads
+  useEffect(() => {
+    if (
+      source === "enhanced" &&
+      status === "playing" &&
+      enhancedTrack?.audioUrl &&
+      enhancedAudioRef.current
+    ) {
+      enhancedAudioRef.current.playbackRate = speedRef.current;
+      void enhancedAudioRef.current.play().catch(() => {
+        // Browser may require explicit click on the native audio control
+      });
+    }
+  }, [source, status, enhancedTrack]);
+
+  const handleEnhancedTimeUpdate = useCallback(() => {
+    const audioEl = enhancedAudioRef.current;
+    if (!audioEl || !enhancedTrack) return;
+    const t = audioEl.currentTime;
+    const timings = enhancedTrack.sentenceTimings;
+    if (timings && timings.length > 0) {
+      const idx = findActiveSentenceForTime(timings, t);
+      setActiveSentenceIndex(idx);
+      setActiveParagraphRange(null);
+    } else {
+      const dur =
+        Number.isFinite(audioEl.duration) && audioEl.duration > 0
+          ? audioEl.duration
+          : (enhancedTrack.durationSeconds ?? 0);
+      const para = findActiveParagraphRangeForTime(
+        speechSourceText,
+        t,
+        dur,
+        sentencesRef.current,
+      );
+      setActiveSentenceIndex(null);
+      setActiveParagraphRange(
+        para ? { start: para.start, end: para.end } : null,
+      );
+    }
+  }, [enhancedTrack, speechSourceText]);
+
   const handleListenClick = useCallback(() => {
     onBeforePlay?.();
-    if (!supported && hasTeacherAudio) {
+    if (!supported && hasTeacherAudio && !canUseEnhanced) {
       setSource("teacher");
       setTeacherAudioOpen(true);
       setAnnouncement("Teacher recording ready to play.");
+      return;
+    }
+    if (source === "enhanced" && status === "playing") {
+      if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+        enhancedAudioRef.current.pause();
+      }
+      unregisterActiveReadAloud(readerId);
+      setStatus("paused");
+      setAnnouncement("Paused.");
+      return;
+    }
+    if (source === "enhanced" && status === "paused" && enhancedAudioRef.current) {
+      enhancedAudioRef.current.playbackRate = speed;
+      void enhancedAudioRef.current.play().catch(() => {});
+      setStatus("playing");
       return;
     }
     if (status === "playing") {
@@ -528,11 +849,19 @@ export function ReadAloudBlock({
       }
       return;
     }
+    if (
+      canUseEnhanced &&
+      (enhancedVoiceEnabled || source === "enhanced" || !supported)
+    ) {
+      void startEnhancedPlayback();
+      return;
+    }
     speakSentenceAt(0);
   }, [
     onBeforePlay,
     supported,
     hasTeacherAudio,
+    canUseEnhanced,
     status,
     readerId,
     activeSentenceIndex,
@@ -540,6 +869,8 @@ export function ReadAloudBlock({
     speakSentenceAt,
     source,
     speed,
+    enhancedVoiceEnabled,
+    startEnhancedPlayback,
   ]);
 
   const handleStepSentence = useCallback(
@@ -547,6 +878,17 @@ export function ReadAloudBlock({
       if (sentences.length === 0) return;
       const current = activeSentenceIndex ?? 0;
       const next = Math.min(sentences.length - 1, Math.max(0, current + delta));
+      if (source === "enhanced" && enhancedAudioRef.current) {
+        const timing = enhancedTrack?.sentenceTimings?.find(
+          (t) => t.index === next,
+        );
+        if (timing) {
+          enhancedAudioRef.current.currentTime = timing.startTimeSeconds;
+          setActiveSentenceIndex(next);
+          setAnnouncement(`Sentence ${next + 1} of ${sentences.length}.`);
+        }
+        return;
+      }
       if (status === "playing") {
         speakSentenceAt(next);
       } else {
@@ -556,7 +898,14 @@ export function ReadAloudBlock({
         setAnnouncement(`Sentence ${next + 1} of ${sentences.length}.`);
       }
     },
-    [sentences.length, activeSentenceIndex, status, speakSentenceAt],
+    [
+      sentences.length,
+      activeSentenceIndex,
+      source,
+      enhancedTrack,
+      status,
+      speakSentenceAt,
+    ],
   );
 
   const handleSpeedChange = useCallback(
@@ -566,24 +915,36 @@ export function ReadAloudBlock({
       if (audioRef.current) {
         audioRef.current.playbackRate = nextRate;
       }
-      if (status === "playing" && activeSentenceIndex !== null) {
+      if (enhancedAudioRef.current) {
+        enhancedAudioRef.current.playbackRate = nextRate;
+      }
+      if (
+        source === "device" &&
+        status === "playing" &&
+        activeSentenceIndex !== null
+      ) {
         speakSentenceAt(activeSentenceIndex, nextRate);
       }
     },
-    [setSpeed, status, activeSentenceIndex, speakSentenceAt],
+    [setSpeed, source, status, activeSentenceIndex, speakSentenceAt],
   );
 
   const handleVoiceChange = useCallback(
     (nextVoiceUri: string) => {
       void setVoiceForLanguage(normalizedLang, nextVoiceUri);
       setAnnouncement("Voice updated.");
-      if (status === "playing" && activeSentenceIndex !== null) {
+      if (
+        source === "device" &&
+        status === "playing" &&
+        activeSentenceIndex !== null
+      ) {
         speakSentenceAt(activeSentenceIndex, undefined, nextVoiceUri);
       }
     },
     [
       setVoiceForLanguage,
       normalizedLang,
+      source,
       status,
       activeSentenceIndex,
       speakSentenceAt,
@@ -593,14 +954,64 @@ export function ReadAloudBlock({
   const openTeacherAudio = useCallback(() => {
     genRef.current += 1;
     unregisterActiveReadAloud(readerId);
+    if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+      enhancedAudioRef.current.pause();
+    }
     setStatus("idle");
     setMissingVoice(null);
     setActiveSentenceIndex(null);
+    setActiveParagraphRange(null);
     setActiveWordRange(null);
     setSource("teacher");
     setTeacherAudioOpen(true);
     setAnnouncement("Switched to teacher recording.");
   }, [readerId]);
+
+  const switchToDeviceVoice = useCallback(() => {
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+    }
+    if (enhancedAudioRef.current && !enhancedAudioRef.current.paused) {
+      enhancedAudioRef.current.pause();
+    }
+    setTeacherAudioOpen(false);
+    setShowPrivacyNote(false);
+    setSource("device");
+    void setEnhancedVoiceEnabled(false);
+    speakSentenceAt(activeSentenceIndex ?? 0);
+  }, [setEnhancedVoiceEnabled, speakSentenceAt, activeSentenceIndex]);
+
+  const switchToEnhancedVoice = useCallback(
+    async (forceOnline = false) => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      genRef.current += 1;
+      unregisterActiveReadAloud(readerId);
+      setTeacherAudioOpen(false);
+      if (!enhancedVoiceEnabled && canUseOnlineEnhanced) {
+        setShowPrivacyNote(true);
+        const res = await setEnhancedVoiceEnabled(true);
+        if (!res.ok) {
+          setEnhancedNotice(res.error || ttsStrings.enhancedVoicePassNote);
+          setSource("device");
+          if (supported) speakSentenceAt(0);
+          return;
+        }
+      }
+      void startEnhancedPlayback({ forceOnline });
+    },
+    [
+      readerId,
+      enhancedVoiceEnabled,
+      canUseOnlineEnhanced,
+      setEnhancedVoiceEnabled,
+      ttsStrings.enhancedVoicePassNote,
+      supported,
+      speakSentenceAt,
+      startEnhancedPlayback,
+    ],
+  );
 
   const savedVoiceForCurrent = getSavedVoiceForLanguage(
     voicesByLang,
@@ -612,7 +1023,13 @@ export function ReadAloudBlock({
   );
 
   const isExpandedControls =
-    status === "playing" || status === "paused" || teacherAudioOpen;
+    status === "playing" ||
+    status === "paused" ||
+    status === "loading-enhanced" ||
+    teacherAudioOpen;
+
+  const hasMultipleSources =
+    Number(supported) + Number(canUseEnhanced) + Number(hasTeacherAudio) > 1;
 
   const controlsElement = showButton ? (
     <div className="read-aloud-controls space-y-2">
@@ -640,15 +1057,32 @@ export function ReadAloudBlock({
             >
               {!supported && hasTeacherAudio ? (
                 <Headphones size={14} aria-hidden="true" />
+              ) : enhancedVoiceEnabled && canUseEnhanced ? (
+                <Sparkles size={14} aria-hidden="true" />
               ) : (
                 <Volume2 size={14} aria-hidden="true" />
               )}
               <span>
-                {!supported && hasTeacherAudio
-                  ? "Teacher audio"
-                  : label}
+                {!supported && hasTeacherAudio ? "Teacher audio" : label}
               </span>
             </button>
+            {canUseEnhanced && supported && (
+              <button
+                type="button"
+                className="text-link text-xs"
+                onClick={() =>
+                  enhancedVoiceEnabled
+                    ? switchToDeviceVoice()
+                    : void switchToEnhancedVoice(false)
+                }
+                aria-pressed={enhancedVoiceEnabled}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                {enhancedVoiceEnabled
+                  ? ttsStrings.deviceVoiceLabel
+                  : ttsStrings.enhancedVoiceLabel}
+              </button>
+            )}
             {supported && hasTeacherAudio && (
               <button
                 type="button"
@@ -656,49 +1090,60 @@ export function ReadAloudBlock({
                 onClick={openTeacherAudio}
               >
                 <Headphones size={13} aria-hidden="true" />
-                Teacher recording
+                {ttsStrings.teacherRecordingLabel}
               </button>
             )}
           </>
         ) : (
           <div className="read-aloud-bar">
-            {supported && hasTeacherAudio && (
+            {hasMultipleSources && (
               <div
-                className="inline-flex rounded-md border border-[#b6c5bd] bg-white p-0.5 text-xs"
+                className="inline-flex flex-wrap rounded-md border border-[#b6c5bd] bg-white p-0.5 text-xs"
                 role="group"
-                aria-label="Audio source"
+                aria-label={ttsStrings.audioSourceAriaLabel}
               >
-                <button
-                  type="button"
-                  aria-pressed={source === "device"}
-                  className={`rounded px-2 py-0.5 font-medium ${
-                    source === "device"
-                      ? "bg-[#164a43] text-white"
-                      : "text-[#164a43]"
-                  }`}
-                  onClick={() => {
-                    if (audioRef.current && !audioRef.current.paused) {
-                      audioRef.current.pause();
-                    }
-                    setTeacherAudioOpen(false);
-                    setSource("device");
-                    speakSentenceAt(activeSentenceIndex ?? 0);
-                  }}
-                >
-                  Device voice
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={source === "teacher"}
-                  className={`rounded px-2 py-0.5 font-medium ${
-                    source === "teacher"
-                      ? "bg-[#164a43] text-white"
-                      : "text-[#164a43]"
-                  }`}
-                  onClick={openTeacherAudio}
-                >
-                  Teacher recording
-                </button>
+                {supported && (
+                  <button
+                    type="button"
+                    aria-pressed={source === "device"}
+                    className={`rounded px-2 py-0.5 font-medium ${
+                      source === "device"
+                        ? "bg-[#164a43] text-white"
+                        : "text-[#164a43]"
+                    }`}
+                    onClick={switchToDeviceVoice}
+                  >
+                    {ttsStrings.deviceVoiceLabel}
+                  </button>
+                )}
+                {canUseEnhanced && (
+                  <button
+                    type="button"
+                    aria-pressed={source === "enhanced"}
+                    className={`rounded px-2 py-0.5 font-medium ${
+                      source === "enhanced"
+                        ? "bg-[#164a43] text-white"
+                        : "text-[#164a43]"
+                    }`}
+                    onClick={() => void switchToEnhancedVoice(false)}
+                  >
+                    {ttsStrings.enhancedVoiceLabel}
+                  </button>
+                )}
+                {hasTeacherAudio && (
+                  <button
+                    type="button"
+                    aria-pressed={source === "teacher"}
+                    className={`rounded px-2 py-0.5 font-medium ${
+                      source === "teacher"
+                        ? "bg-[#164a43] text-white"
+                        : "text-[#164a43]"
+                    }`}
+                    onClick={openTeacherAudio}
+                  >
+                    {ttsStrings.teacherRecordingLabel}
+                  </button>
+                )}
               </div>
             )}
 
@@ -807,6 +1252,151 @@ export function ReadAloudBlock({
               </>
             )}
 
+            {source === "enhanced" && (
+              <div className="w-full space-y-1.5">
+                {status === "loading-enhanced" ? (
+                  <div
+                    className="inline-flex items-center gap-1.5 text-xs text-[#164a43]"
+                    role="status"
+                  >
+                    <Loader2
+                      size={14}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
+                    <span>{ttsStrings.enhancedVoiceLoading}</span>
+                  </div>
+                ) : (
+                  enhancedTrack?.audioUrl && (
+                    <>
+                      <div className="row flow items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          className="btn compact"
+                          aria-pressed={status === "playing"}
+                          aria-label={
+                            status === "playing"
+                              ? "Pause enhanced audio"
+                              : "Play enhanced audio"
+                          }
+                          onClick={handleListenClick}
+                        >
+                          {status === "playing" ? (
+                            <>
+                              <Pause size={14} aria-hidden="true" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <Play size={14} aria-hidden="true" />
+                              Resume
+                            </>
+                          )}
+                        </button>
+                        {Boolean(enhancedTrack.sentenceTimings?.length) && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn compact pale"
+                              aria-label="Previous sentence"
+                              disabled={(activeSentenceIndex ?? 0) <= 0}
+                              onClick={() => handleStepSentence(-1)}
+                            >
+                              <SkipBack size={14} aria-hidden="true" />
+                              <span className="sr-only sm:not-sr-only">Back</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn compact pale"
+                              aria-label="Next sentence"
+                              disabled={
+                                sentences.length === 0 ||
+                                (activeSentenceIndex ?? 0) >=
+                                  sentences.length - 1
+                              }
+                              onClick={() => handleStepSentence(1)}
+                            >
+                              <SkipForward size={14} aria-hidden="true" />
+                              <span className="sr-only sm:not-sr-only">Next</span>
+                            </button>
+                          </>
+                        )}
+                        <label className="inline-flex items-center gap-1 text-xs font-medium text-[#164a43]">
+                          <span className="sr-only">Reading speed</span>
+                          <select
+                            aria-label="Enhanced audio speed"
+                            value={String(speed)}
+                            onChange={(e) =>
+                              handleSpeedChange(Number(e.target.value))
+                            }
+                            className="rounded border border-[#b6c5bd] bg-white px-2 py-1 text-xs font-medium text-[#172f31]"
+                          >
+                            {READ_ALOUD_SPEEDS.map((r) => (
+                              <option key={r} value={String(r)}>
+                                {r}x
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {activeSentenceIndex !== null &&
+                          sentences.length > 0 && (
+                            <span className="text-xs font-mono text-[#506763]">
+                              {activeSentenceIndex + 1}/{sentences.length}
+                            </span>
+                          )}
+                        <button
+                          type="button"
+                          className="text-link text-xs"
+                          aria-label="Stop enhanced audio"
+                          onClick={() => stopInternal("user")}
+                        >
+                          <Square size={12} aria-hidden="true" />
+                          Stop
+                        </button>
+                      </div>
+                      <audio
+                        ref={enhancedAudioRef}
+                        controls
+                        preload="auto"
+                        src={enhancedTrack.audioUrl}
+                        onLoadedMetadata={(e) => {
+                          e.currentTarget.playbackRate = speed;
+                        }}
+                        onTimeUpdate={handleEnhancedTimeUpdate}
+                        onPlay={() => setStatus("playing")}
+                        onPause={() => {
+                          if (
+                            enhancedAudioRef.current &&
+                            !enhancedAudioRef.current.ended
+                          ) {
+                            setStatus("paused");
+                          }
+                        }}
+                        onEnded={() => {
+                          unregisterActiveReadAloud(readerId);
+                          setStatus("idle");
+                          setActiveSentenceIndex(null);
+                          setActiveParagraphRange(null);
+                          setAnnouncement("Finished reading.");
+                        }}
+                        onError={() => {
+                          unregisterActiveReadAloud(readerId);
+                          setEnhancedNotice(
+                            ttsStrings.enhancedVoiceFallbackNotice,
+                          );
+                          setSource("device");
+                          setStatus("idle");
+                          if (supported) speakSentenceAt(0);
+                        }}
+                        className="w-full"
+                        aria-label={`${ttsStrings.enhancedVoiceLabel} (${languageLabel})`}
+                      />
+                    </>
+                  )
+                )}
+              </div>
+            )}
+
             {source === "teacher" && teacherAudio?.url && (
               <div className="w-full space-y-1.5">
                 <div className="row between flow text-xs">
@@ -863,6 +1453,55 @@ export function ReadAloudBlock({
           </div>
         )}
       </div>
+
+      {showPrivacyNote && canUseOnlineEnhanced && (
+        <p className="m-0 text-xs text-[#506763]" role="status">
+          {ttsStrings.enhancedVoicePrivacyNote}
+        </p>
+      )}
+
+      {enhancedNotice && (
+        <div
+          className="rounded-lg border border-[#d6b2aa] bg-[#fdf6f4] p-2 text-xs text-[#172f31] row between flow gap-2"
+          role="status"
+        >
+          <span>{enhancedNotice}</span>
+          <div className="row flow gap-2">
+            {lowDataSkipped && canUseOnlineEnhanced && (
+              <button
+                type="button"
+                className="btn compact pale"
+                onClick={() => void switchToEnhancedVoice(true)}
+              >
+                {ttsStrings.enhancedVoiceLoadNowButton}
+              </button>
+            )}
+            <button
+              type="button"
+              className="text-link text-xs"
+              onClick={() => {
+                setEnhancedNotice(null);
+                setLowDataSkipped(false);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showPassNote && isExpandedControls && (
+        <p className="m-0 text-xs text-[#506763]" role="status">
+          {passReason === "expired"
+            ? ttsStrings.enhancedVoicePassExpiredNote
+            : ttsStrings.enhancedVoicePassNote}{" "}
+          {!isStudentAccount && (
+            <Link href="/publish" className="underline font-medium">
+              {ttsStrings.enhancedVoicePassLink}
+            </Link>
+          )}
+        </p>
+      )}
 
       {status === "missing-voice" && missingVoice && (
         <div
@@ -937,7 +1576,7 @@ export function ReadAloudBlock({
     activeSentenceIndex !== null ? (sentences[activeSentenceIndex] ?? null) : null;
   const activeSentenceRange = activeSentence
     ? { start: activeSentence.start, end: activeSentence.end }
-    : null;
+    : activeParagraphRange;
   const globalActiveWordRange =
     activeSentence && activeWordRange
       ? {
@@ -993,19 +1632,42 @@ export function ReadAloudSettings({
   isGuest = true,
   initialSpeed,
   initialVoices,
+  initialEnhanced,
+  enhancedAudioAvailable = false,
+  hasPass = false,
+  passReason,
+  isStudentAccount = false,
 }: {
   preferredLanguage?: string;
   isGuest?: boolean;
   initialSpeed?: number;
   initialVoices?: Record<string, string>;
+  initialEnhanced?: boolean;
+  enhancedAudioAvailable?: boolean;
+  hasPass?: boolean;
+  passReason?: string;
+  isStudentAccount?: boolean;
 }) {
+  const ttsStrings = useMemo(
+    () => getTtsStrings(preferredLanguage),
+    [preferredLanguage],
+  );
   const { supported, voices } = useSpeechSynthesisVoices();
-  const { speed, voicesByLang, setSpeed, setVoiceForLanguage } =
-    useReadAloudPreferences({
-      initialSpeed,
-      initialVoices,
-      isGuest,
-    });
+  const {
+    speed,
+    voicesByLang,
+    enhancedVoiceEnabled,
+    setSpeed,
+    setVoiceForLanguage,
+    setEnhancedVoiceEnabled,
+  } = useReadAloudPreferences({
+    initialSpeed,
+    initialVoices,
+    initialEnhanced,
+    isGuest,
+    hasPass,
+    enhancedAudioAvailable,
+  });
 
   // Group available on-device voices by primary language subtag
   const languageOptions = useMemo(() => {
@@ -1035,10 +1697,36 @@ export function ReadAloudSettings({
       : "en",
   );
   const [statusMsg, setStatusMsg] = useState("");
+  const [enhancedLangSupported, setEnhancedLangSupported] = useState<
+    boolean | null
+  >(null);
+  const [enhancedVoices, setEnhancedVoices] = useState<TtsVoice[]>([]);
 
   const activeLang = languageOptions.some((o) => o.tag === selectedLang)
     ? selectedLang
     : (languageOptions[0]?.tag ?? "en");
+
+  useEffect(() => {
+    if (!enhancedAudioAvailable || !hasPass || isGuest) return;
+    let active = true;
+    fetch(`/api/tts/voices?language=${encodeURIComponent(activeLang)}`, {
+      cache: "no-store",
+    })
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<{ supported?: boolean; voices?: TtsVoice[] }>)
+          : null,
+      )
+      .then((data) => {
+        if (!active || !data) return;
+        setEnhancedLangSupported(data.supported !== false);
+        setEnhancedVoices(data.voices ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [enhancedAudioAvailable, hasPass, isGuest, activeLang]);
 
   const voicesForActiveLang = useMemo(
     () => listVoicesForLanguage(voices, activeLang),
@@ -1046,7 +1734,7 @@ export function ReadAloudSettings({
   );
   const savedVoiceUri = getSavedVoiceForLanguage(voicesByLang, activeLang) ?? "";
 
-  if (!supported) {
+  if (!supported && !(enhancedAudioAvailable && hasPass)) {
     return null;
   }
 
@@ -1060,6 +1748,80 @@ export function ReadAloudSettings({
         Lessons are read aloud using your device&apos;s own voices — no lesson
         text is sent anywhere and it uses zero mobile data.
       </p>
+
+      {enhancedAudioAvailable && (
+        <div className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-2.5 space-y-2">
+          {hasPass ? (
+            <>
+              <label className="inline-flex items-start gap-2 cursor-pointer text-xs font-semibold text-[#172f31]">
+                <input
+                  type="checkbox"
+                  checked={enhancedVoiceEnabled}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    void setEnhancedVoiceEnabled(next).then((res) => {
+                      if (!res.ok) {
+                        setStatusMsg(
+                          res.error || ttsStrings.enhancedVoicePassNote,
+                        );
+                      } else {
+                        setStatusMsg(
+                          next
+                            ? ttsStrings.enhancedVoiceTurnedOnNotice
+                            : ttsStrings.enhancedVoiceTurnedOffNotice,
+                        );
+                      }
+                    });
+                  }}
+                />
+                <span>
+                  <Sparkles
+                    size={13}
+                    className="inline mr-1"
+                    aria-hidden="true"
+                  />
+                  {ttsStrings.enhancedVoiceToggleLabel}
+                </span>
+              </label>
+              <p className="m-0 text-xs opacity-85">
+                {ttsStrings.enhancedVoicePrivacyNote}
+              </p>
+              {enhancedLangSupported === false && (
+                <p
+                  className="m-0 text-xs font-medium text-[#8A1F11]"
+                  role="status"
+                >
+                  {formatTtsString(ttsStrings.enhancedVoiceUnsupportedLanguage, {
+                    language: formatLanguageName(activeLang),
+                  })}
+                </p>
+              )}
+              {enhancedVoiceEnabled &&
+                enhancedLangSupported !== false &&
+                enhancedVoices.length > 0 && (
+                  <small className="block opacity-75">
+                    {enhancedVoices.length} ElevenLabs voice
+                    {enhancedVoices.length === 1 ? "" : "s"} available for{" "}
+                    {formatLanguageName(activeLang)}.
+                  </small>
+                )}
+            </>
+          ) : (
+            <div className="text-xs space-y-1" role="status">
+              <p className="m-0 opacity-85">
+                {passReason === "expired"
+                  ? ttsStrings.enhancedVoicePassExpiredNote
+                  : ttsStrings.enhancedVoicePassNote}
+              </p>
+              {!isStudentAccount && (
+                <Link href="/publish" className="text-link text-xs">
+                  {ttsStrings.enhancedVoicePassLink} →
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <label className="block text-xs font-semibold">
         Reading speed
@@ -1097,35 +1859,37 @@ export function ReadAloudSettings({
         </select>
       </label>
 
-      <label className="block text-xs font-semibold">
-        Voice for {formatLanguageName(activeLang)}
-        {voicesForActiveLang.length > 0 ? (
-          <select
-            aria-label={`Preferred voice for ${formatLanguageName(activeLang)}`}
-            value={savedVoiceUri}
-            onChange={(e) => {
-              void setVoiceForLanguage(activeLang, e.target.value);
-              setStatusMsg(
-                e.target.value
-                  ? `Saved voice for ${formatLanguageName(activeLang)}.`
-                  : `Using automatic voice for ${formatLanguageName(activeLang)}.`,
-              );
-            }}
-            className="mt-1 block w-full rounded border border-[#b6c5bd] bg-white px-2.5 py-2 text-sm font-normal text-[#172f31]"
-          >
-            <option value="">Automatic (best match on this device)</option>
-            {voicesForActiveLang.map((v) => (
-              <option key={v.voiceURI} value={v.voiceURI}>
-                {v.name} ({v.lang})
-              </option>
-            ))}
-          </select>
-        ) : (
-          <small className="mt-1 block font-normal text-[#8A1F11]">
-            This device has no voice for {formatLanguageName(activeLang)}.
-          </small>
-        )}
-      </label>
+      {supported && (
+        <label className="block text-xs font-semibold">
+          Voice for {formatLanguageName(activeLang)}
+          {voicesForActiveLang.length > 0 ? (
+            <select
+              aria-label={`Preferred voice for ${formatLanguageName(activeLang)}`}
+              value={savedVoiceUri}
+              onChange={(e) => {
+                void setVoiceForLanguage(activeLang, e.target.value);
+                setStatusMsg(
+                  e.target.value
+                    ? `Saved voice for ${formatLanguageName(activeLang)}.`
+                    : `Using automatic voice for ${formatLanguageName(activeLang)}.`,
+                );
+              }}
+              className="mt-1 block w-full rounded border border-[#b6c5bd] bg-white px-2.5 py-2 text-sm font-normal text-[#172f31]"
+            >
+              <option value="">Automatic (best match on this device)</option>
+              {voicesForActiveLang.map((v) => (
+                <option key={v.voiceURI} value={v.voiceURI}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <small className="mt-1 block font-normal text-[#8A1F11]">
+              This device has no voice for {formatLanguageName(activeLang)}.
+            </small>
+          )}
+        </label>
+      )}
 
       {statusMsg && (
         <small className="block text-[#164a43]" role="status">

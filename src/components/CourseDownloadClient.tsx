@@ -26,6 +26,7 @@ import {
   registerOfflineAccount,
   unlockOfflineAccount,
 } from "@/lib/offlineAuth";
+import { formatTtsString, getTtsStrings } from "@/lib/tts/i18n";
 import type { DataModePreference } from "@/lib/types";
 import { useLearnerDataMode, useNetworkInfo } from "@/lib/useNetworkInfo";
 
@@ -38,6 +39,8 @@ export function CourseDownloadClient({
   ownerEmail,
   initialDataMode,
   universityLowDataDefault,
+  hasPass = false,
+  preferredLanguage,
   summary,
 }: {
   universityId: string;
@@ -48,8 +51,14 @@ export function CourseDownloadClient({
   ownerEmail: string;
   initialDataMode: DataModePreference;
   universityLowDataDefault: boolean;
+  hasPass?: boolean;
+  preferredLanguage?: string;
   summary: CoursePackageSizeSummary;
 }) {
+  const ttsStrings = useMemo(
+    () => getTtsStrings(preferredLanguage),
+    [preferredLanguage],
+  );
   const connection = useNetworkInfo();
   const { dataMode } = useLearnerDataMode(initialDataMode, !ownerEmail);
   const recommendation = useMemo(
@@ -64,6 +73,8 @@ export function CourseDownloadClient({
 
   const [pickedMode, setPickedMode] = useState<PackageMode | null>(null);
   const mode: PackageMode = pickedMode ?? recommendation.mode;
+  // Enhanced audio is ALWAYS unchecked by default (especially in low-data mode)
+  const [includeEnhancedAudio, setIncludeEnhancedAudio] = useState(false);
 
   const [customChoices, setCustomChoices] = useState<
     Record<string, ItemVariantChoice>
@@ -93,12 +104,17 @@ export function CourseDownloadClient({
     [summary, customChoices],
   );
 
+  const enhancedAudioExtraBytes =
+    hasPass && includeEnhancedAudio && summary.hasEnhancedAudio
+      ? summary.enhancedAudioBytes
+      : 0;
+
   const selectedBytes =
-    mode === "light"
+    (mode === "light"
       ? summary.lightTotalBytes
       : mode === "full"
         ? summary.fullTotalBytes
-        : customSize.totalBytes;
+        : customSize.totalBytes) + enhancedAudioExtraBytes;
 
   const fullLabel = formatMediaSize(summary.fullTotalBytes);
   const lightLabel = formatMediaSize(summary.lightTotalBytes);
@@ -110,6 +126,9 @@ export function CourseDownloadClient({
     params.set("mode", mode);
     if (mode === "custom") {
       params.set("variants", JSON.stringify(customChoices));
+    }
+    if (hasPass && includeEnhancedAudio && summary.hasEnhancedAudio) {
+      params.set("includeEnhancedAudio", "1");
     }
     return `${base}?${params.toString()}`;
   }
@@ -425,6 +444,28 @@ export function CourseDownloadClient({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {hasPass && summary.hasEnhancedAudio && (
+          <div className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-3 space-y-1.5">
+            <label className="inline-flex items-start gap-2 cursor-pointer text-sm font-semibold text-[#172f31]">
+              <input
+                type="checkbox"
+                checked={includeEnhancedAudio}
+                onChange={(e) => setIncludeEnhancedAudio(e.target.checked)}
+              />
+              <span>
+                {formatTtsString(ttsStrings.offlineCheckboxLabel, {
+                  size: formatMediaSize(summary.enhancedAudioBytes),
+                })}
+              </span>
+            </label>
+            <p className="m-0 text-xs opacity-80">
+              {recommendation.mode === "light" || mode === "light"
+                ? ttsStrings.offlineLowDataHint
+                : ttsStrings.offlineStandardHint}
+            </p>
           </div>
         )}
 

@@ -10,6 +10,7 @@ import {
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
+import { listFreshCourseEnhancedAudio } from "@/lib/tts/service";
 import { universityView } from "@/lib/universities";
 import { canPublishUniversity } from "@/lib/vetting";
 
@@ -76,7 +77,19 @@ export async function GET(
 
   const url = new URL(req.url);
   if (url.searchParams.get("summary") === "1") {
-    const summary = calculateCoursePackageSizes(course.items, db.uploads);
+    const unlockedIds = new Set(
+      course.items.filter((i) => !i.locked).map((i) => i.id),
+    );
+    const enhancedAudioRecords = user.canPublish
+      ? listFreshCourseEnhancedAudio(db, {
+          universityId: uni.id,
+          courseId: rawCourse.id,
+          activeItemIds: unlockedIds,
+        })
+      : [];
+    const summary = calculateCoursePackageSizes(course.items, db.uploads, {
+      enhancedAudioRecords,
+    });
     return NextResponse.json(
       { summary },
       { headers: { "Cache-Control": "no-store" } },
@@ -85,6 +98,9 @@ export async function GET(
 
   const mode = parsePackageMode(url.searchParams.get("mode"));
   const customVariants = parseCustomVariants(url.searchParams.get("variants"));
+  const includeEnhancedAudio =
+    url.searchParams.get("includeEnhancedAudio") === "1" ||
+    url.searchParams.get("includeEnhancedAudio") === "true";
 
   const pkg = buildOfflineCoursePackage({
     db,
@@ -95,6 +111,7 @@ export async function GET(
     viewerIsAdmin: user.isAdmin,
     preferredLanguage: user.preferredLanguage,
     mode,
+    includeEnhancedAudio,
     customVariants,
   });
 

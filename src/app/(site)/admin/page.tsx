@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminCreditsPanel } from "@/components/AdminCreditsPanel";
+import { AdminTtsUsagePanel } from "@/components/AdminTtsUsagePanel";
 import { AdminVettingPanel } from "@/components/AdminVettingPanel";
 import { AiUsagePanel } from "@/components/AiUsagePanel";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
@@ -9,6 +10,7 @@ import { listApiAuditLogs } from "@/lib/apiAudit";
 import { getEffectiveFxRates, listAllUserCreditSummaries } from "@/lib/credits";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
+import { getAdminTtsUsageReport } from "@/lib/tts/service";
 import type { CreatorStatus } from "@/lib/types";
 
 const STATUS_ORDER: Record<CreatorStatus, number> = {
@@ -59,6 +61,7 @@ export default async function AdminPage() {
     offset: 0,
   });
   const aiUsage = listAiUsageLogs(db, { limit: 50, offset: 0 });
+  const ttsUsageReport = getAdminTtsUsageReport(db, { limit: 50 });
   const creditSummaries = listAllUserCreditSummaries(db);
   const fxRates = getEffectiveFxRates(db);
   const swapOffers = [...(db.creditSwapOffers ?? [])].sort((a, b) =>
@@ -88,6 +91,10 @@ export default async function AdminPage() {
       <AiUsagePanel
         initialEntries={aiUsage.entries}
         initialSummary={aiUsage.summary}
+      />
+      <AdminTtsUsagePanel
+        initialReport={ttsUsageReport}
+        languageTag={user.preferredLanguage}
       />
       <ApiAuditPanel
         initialEntries={audit.entries}

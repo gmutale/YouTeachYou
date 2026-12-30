@@ -14,6 +14,7 @@ import type {
   OfflineStudyCircle,
   OfflineTeachBack,
   Quiz,
+  TtsSentenceTiming,
 } from "./types";
 
 export type OfflinePackageMode = "light" | "full" | "custom";
@@ -24,6 +25,19 @@ export interface OfflineTeacherAudio {
   fileName?: string;
   mimeType?: string;
   size?: number;
+}
+
+export interface OfflineEnhancedAudio {
+  dataUrl: string;
+  mimeType: string;
+  size: number;
+  provider: string;
+  voiceId: string;
+  voiceName?: string;
+  languageTag: string;
+  textHash: string;
+  durationSeconds?: number;
+  sentenceTimings?: TtsSentenceTiming[];
 }
 
 export interface OfflineCourseItem {
@@ -48,6 +62,8 @@ export interface OfflineCourseItem {
   }>;
   teacherAudio?: OfflineTeacherAudio;
   teacherAudioByLang?: Record<string, OfflineTeacherAudio>;
+  enhancedAudio?: OfflineEnhancedAudio;
+  enhancedAudioByLang?: Record<string, OfflineEnhancedAudio>;
   teachBackTask?: { enabled: boolean; prompt?: string };
 }
 
@@ -57,6 +73,7 @@ export interface OfflineCoursePackage {
   ownerEmail?: string;
   exportedAt: string;
   packageMode?: OfflinePackageMode;
+  includesEnhancedAudio?: boolean;
   includedVariants?: Record<string, OfflineItemVariantChoice>;
   totalMediaBytes?: number;
   universityId: string;

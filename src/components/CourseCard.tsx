@@ -22,7 +22,8 @@ import {
   universityBrandStyle,
 } from "@/lib/branding";
 import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
-import { formatMediaSize } from "@/lib/mediaVariants";
+import { formatMediaSize, resolveDefaultDataMode } from "@/lib/mediaVariants";
+import { useLearnerDataMode, useNetworkInfo } from "@/lib/useNetworkInfo";
 import {
   COURSE_REMIX_TERMS_OPTIONS,
   formatCourseListingLabel,
@@ -58,6 +59,7 @@ import {
 import { ScheduleBadge, ScheduleFields } from "./ScheduleControls";
 import { ShareLink } from "./ShareLink";
 import { CourseCover } from "./CourseCover";
+import { CourseEnhancedAudioPanel } from "./CourseEnhancedAudioPanel";
 import { TranslationEditor } from "./TranslationEditor";
 import type { Save } from "./UniversityBuilder";
 
@@ -615,6 +617,10 @@ export function CourseCard({
   ownerEmail = "",
   preferredLanguage,
   dataMode = "auto",
+  enhancedAudioAvailable = false,
+  hasPass = false,
+  passReason,
+  isStudentAccount = false,
   expanded,
   editableUniversities = [],
   onNotice,
@@ -626,11 +632,23 @@ export function CourseCard({
   ownerEmail?: string;
   preferredLanguage?: string;
   dataMode?: DataModePreference;
+  enhancedAudioAvailable?: boolean;
+  hasPass?: boolean;
+  passReason?: string;
+  isStudentAccount?: boolean;
   expanded: boolean;
   editableUniversities?: { id: string; name: string }[];
   onNotice?: (msg: string) => void;
 }) {
   const courseId = c.id;
+  const connection = useNetworkInfo();
+  const { dataMode: learnerDataMode } = useLearnerDataMode(dataMode, guest);
+  const lowDataActive =
+    resolveDefaultDataMode({
+      learnerSetting: learnerDataMode,
+      universityLowDataDefault: Boolean(uni.defaultLowDataMode),
+      connection,
+    }).mode === "light";
   const remixTargets = [
     ...editableUniversities.filter((u) => u.id !== uni.id),
     ...editableUniversities.filter((u) => u.id === uni.id),
@@ -1231,6 +1249,7 @@ export function CourseCard({
                         }
                         text={itemTextForSpeech}
                         languageTag={activeLanguageTag}
+                        uiLanguage={preferredLanguage}
                         label={
                           item.type === "project"
                             ? "Listen to instructions"
@@ -1247,6 +1266,17 @@ export function CourseCard({
                         renderText={Boolean(itemNotes)}
                         textClassName="whitespace-pre-wrap"
                         teacherAudio={activeTeacherAudio}
+                        ttsContext={{
+                          universityId: uni.id,
+                          courseId: c.id,
+                          itemId: item.id,
+                          languageKey: selectedLang,
+                        }}
+                        enhancedAudioAvailable={enhancedAudioAvailable}
+                        hasPass={hasPass}
+                        passReason={passReason}
+                        isStudentAccount={isStudentAccount}
+                        lowDataActive={lowDataActive}
                         availableLanguages={itemLanguageOptions}
                         onSelectLanguage={(k) => void handleSelectLanguage(k)}
                       />
@@ -1441,6 +1471,19 @@ export function CourseCard({
         )}
         {uni.editor && (
           <TranslationEditor universityId={uni.id} course={c} save={save} />
+        )}
+        {uni.editor && enhancedAudioAvailable && (
+          <CourseEnhancedAudioPanel
+            universityId={uni.id}
+            course={c}
+            activeLanguageKey={selectedLang}
+            activeLanguageTag={activeLanguageTag}
+            hasPass={hasPass}
+            passReason={passReason}
+            preferredLanguage={preferredLanguage}
+            save={save}
+            onNotice={onNotice}
+          />
         )}
       </div>
     </details>

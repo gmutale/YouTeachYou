@@ -4,6 +4,7 @@ import { calculateCoursePackageSizes } from "@/lib/coursePackageSizes";
 import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
+import { listFreshCourseEnhancedAudio } from "@/lib/tts/service";
 import { universityView } from "@/lib/universities";
 import { canPublishUniversity } from "@/lib/vetting";
 
@@ -67,7 +68,19 @@ export default async function CourseDownloadPage({
     );
   }
 
-  const summary = calculateCoursePackageSizes(course.items, db.uploads);
+  const unlockedIds = new Set(
+    course.items.filter((i) => !i.locked).map((i) => i.id),
+  );
+  const enhancedAudioRecords = user.canPublish
+    ? listFreshCourseEnhancedAudio(db, {
+        universityId: uni.id,
+        courseId: course.id,
+        activeItemIds: unlockedIds,
+      })
+    : [];
+  const summary = calculateCoursePackageSizes(course.items, db.uploads, {
+    enhancedAudioRecords,
+  });
 
   return (
     <CourseDownloadClient
@@ -79,6 +92,8 @@ export default async function CourseDownloadPage({
       ownerEmail={user.email}
       initialDataMode={user.dataMode}
       universityLowDataDefault={Boolean(view.defaultLowDataMode)}
+      hasPass={user.canPublish}
+      preferredLanguage={user.preferredLanguage}
       summary={summary}
     />
   );

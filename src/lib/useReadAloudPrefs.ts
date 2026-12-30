@@ -16,6 +16,33 @@ import {
 
 let memorySpeed: number | null = null;
 let memoryVoicesJson: string | null = null;
+let memoryEnhanced: boolean | null = null;
+
+export const READ_ALOUD_ENHANCED_STORAGE_KEY = "yty-read-aloud-enhanced";
+
+function readSavedEnhancedVoice(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(READ_ALOUD_ENHANCED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveEnhancedVoice(enabled: boolean): boolean {
+  if (typeof window !== "undefined") {
+    try {
+      if (enabled) {
+        window.localStorage.setItem(READ_ALOUD_ENHANCED_STORAGE_KEY, "1");
+      } else {
+        window.localStorage.removeItem(READ_ALOUD_ENHANCED_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return enabled;
+}
 
 function subscribePrefs(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
@@ -37,6 +64,11 @@ function getVoicesMapSnapshot(): string {
   return JSON.stringify(readSavedVoicesByLanguage());
 }
 
+function getEnhancedSnapshot(): boolean {
+  if (memoryEnhanced !== null) return memoryEnhanced;
+  return readSavedEnhancedVoice();
+}
+
 function notifyPrefsChange() {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(READ_ALOUD_PREFS_EVENT));
@@ -45,9 +77,15 @@ function notifyPrefsChange() {
 export function useReadAloudPreferences(options?: {
   initialSpeed?: number;
   initialVoices?: Record<string, string>;
+  initialEnhanced?: boolean;
   isGuest?: boolean;
+  hasPass?: boolean;
+  enhancedAudioAvailable?: boolean;
 }) {
   const isGuest = options?.isGuest ?? true;
+  const hasPass = options?.hasPass ?? false;
+  const enhancedAudioAvailable = options?.enhancedAudioAvailable ?? false;
+
   const storedSpeed = useSyncExternalStore(
     subscribePrefs,
     getSpeedSnapshot,
@@ -60,6 +98,11 @@ export function useReadAloudPreferences(options?: {
     subscribePrefs,
     getVoicesMapSnapshot,
     () => JSON.stringify(options?.initialVoices ?? {}),
+  );
+  const storedEnhanced = useSyncExternalStore(
+    subscribePrefs,
+    getEnhancedSnapshot,
+    () => Boolean(options?.initialEnhanced && hasPass && enhancedAudioAvailable),
   );
 
   let voicesByLang: Record<string, string> = {};
@@ -89,6 +132,31 @@ export function useReadAloudPreferences(options?: {
       // Ignore storage errors
     }
   }, [initialSpeed]);
+
+  // Hydrate initial server enhanced setting, or force off when pass has ended
+  const initialEnhanced = options?.initialEnhanced;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!hasPass || !enhancedAudioAvailable) {
+      if (memoryEnhanced === true || readSavedEnhancedVoice()) {
+        memoryEnhanced = saveEnhancedVoice(false);
+        notifyPrefsChange();
+      }
+      return;
+    }
+    if (memoryEnhanced === null && initialEnhanced !== undefined) {
+      try {
+        if (
+          window.localStorage.getItem(READ_ALOUD_ENHANCED_STORAGE_KEY) === null
+        ) {
+          memoryEnhanced = saveEnhancedVoice(Boolean(initialEnhanced));
+          notifyPrefsChange();
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [hasPass, enhancedAudioAvailable, initialEnhanced]);
 
   const setSpeed = useCallback(
     async (nextSpeed: number) => {
@@ -129,11 +197,68 @@ export function useReadAloudPreferences(options?: {
     [isGuest],
   );
 
+  const setEnhancedVoiceEnabled = useCallback(
+    async (
+      nextEnabled: boolean,
+    ): Promise<{ ok: boolean; error?: string; code?: string }> => {
+      if (nextEnabled && (!hasPass || !enhancedAudioAvailable)) {
+        memoryEnhanced = saveEnhancedVoice(false);
+        notifyPrefsChange();
+        return {
+          ok: false,
+          code: "TTS_PASS_REQUIRED",
+          error: "An active pass is required to use the enhanced voice.",
+        };
+      }
+      if (
+        !isGuest &&
+        typeof navigator !== "undefined" &&
+        navigator.onLine
+      ) {
+        try {
+          const res = await fetch("/api/account/read-aloud", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enhancedVoiceEnabled: nextEnabled }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            readAloudEnhanced?: boolean;
+            error?: string;
+            code?: string;
+          };
+          if (!res.ok) {
+            memoryEnhanced = saveEnhancedVoice(false);
+            notifyPrefsChange();
+            return {
+              ok: false,
+              code: data.code,
+              error: data.error || "Could not update enhanced voice setting.",
+            };
+          }
+          const finalVal = Boolean(data.readAloudEnhanced);
+          memoryEnhanced = saveEnhancedVoice(finalVal);
+          notifyPrefsChange();
+          return { ok: true };
+        } catch {
+          // Offline fallback
+        }
+      }
+      memoryEnhanced = saveEnhancedVoice(nextEnabled);
+      notifyPrefsChange();
+      return { ok: true };
+    },
+    [isGuest, hasPass, enhancedAudioAvailable],
+  );
+
   return {
     speed: storedSpeed,
     voicesByLang,
+    enhancedVoiceEnabled: Boolean(
+      hasPass && enhancedAudioAvailable && storedEnhanced,
+    ),
     setSpeed,
     setVoiceForLanguage,
+    setEnhancedVoiceEnabled,
   };
 }
 

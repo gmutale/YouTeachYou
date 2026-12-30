@@ -9,6 +9,7 @@ import {
 import type {
   CuratedItem,
   MediaVariantKind,
+  TtsAudioRecord,
   UploadRecord,
   VariantProcessingStatus,
 } from "./types.ts";
@@ -39,6 +40,9 @@ export interface CoursePackageSizeSummary {
   lightTotalBytes: number;
   hasLightSavings: boolean;
   hasPendingVariants: boolean;
+  enhancedAudioBytes: number;
+  enhancedAudioCount: number;
+  hasEnhancedAudio: boolean;
   items: CourseDownloadItemSummary[];
 }
 
@@ -110,9 +114,11 @@ export function calculateCoursePackageSizes(
   uploads?: Record<string, UploadRecord>,
   options: {
     baseMetadataBytes?: number;
+    enhancedAudioRecords?: ReadonlyArray<Pick<TtsAudioRecord, "itemId" | "sizeBytes" | "stale">>;
   } = {},
 ): CoursePackageSizeSummary {
   const unlocked = items.filter((i) => !i.locked);
+  const unlockedIds = new Set(unlocked.map((i) => i.id));
   let textBytes = 0;
   let fullMediaBytes = 0;
   let lightMediaBytes = 0;
@@ -196,6 +202,17 @@ export function calculateCoursePackageSizes(
       ? options.baseMetadataBytes
       : Math.max(1024, textBytes + 512);
 
+  let enhancedAudioBytes = 0;
+  let enhancedAudioCount = 0;
+  for (const rec of options.enhancedAudioRecords ?? []) {
+    if (rec.stale) continue;
+    if (!unlockedIds.has(rec.itemId)) continue;
+    if (rec.sizeBytes > 0) {
+      enhancedAudioBytes += rec.sizeBytes;
+      enhancedAudioCount += 1;
+    }
+  }
+
   return {
     baseBytes,
     fullMediaBytes,
@@ -204,6 +221,9 @@ export function calculateCoursePackageSizes(
     lightTotalBytes: baseBytes + lightMediaBytes,
     hasLightSavings: lightMediaBytes < fullMediaBytes,
     hasPendingVariants,
+    enhancedAudioBytes,
+    enhancedAudioCount,
+    hasEnhancedAudio: enhancedAudioCount > 0,
     items: summaries,
   };
 }

@@ -18,16 +18,20 @@ import { formatVersionSummary } from "./mediaVariants.ts";
 import type {
   OfflineCourseItem,
   OfflineCoursePackage,
+  OfflineEnhancedAudio,
   OfflineTeacherAudio,
 } from "./offline.ts";
+import { listFreshCourseEnhancedAudio } from "./tts/service.ts";
 import type {
   CourseModule,
   Database,
   TeacherAudioRecording,
+  TtsAudioRecord,
   University,
 } from "./types.ts";
 import type { CourseView } from "./universities.ts";
 import { canAccessUpload, extractUploadFilename } from "./uploads.ts";
+import { canPublishUniversity } from "./vetting.ts";
 
 export const DEFAULT_MAX_PACKAGE_INLINE_MB = 50;
 
@@ -58,6 +62,7 @@ export function buildOfflineCoursePackage(params: {
   viewerIsAdmin?: boolean;
   preferredLanguage?: string;
   mode?: PackageMode;
+  includeEnhancedAudio?: boolean;
   customVariants?: Record<string, ItemVariantChoice>;
   uploadDir?: string;
   env?: Record<string, string | undefined>;
@@ -68,10 +73,80 @@ export function buildOfflineCoursePackage(params: {
   const uploadDir = params.uploadDir ?? getUploadDir(params.env);
   const maxInlineBytes = getMaxPackageInlineBytes(params.env);
   const now = params.now ?? Date.now();
+  const viewerHasPass =
+    Boolean(params.viewerIsAdmin) ||
+    canPublishUniversity(db, viewerEmail, now);
+  const includeEnhancedAudio = Boolean(
+    params.includeEnhancedAudio && viewerHasPass,
+  );
 
   const omittedFiles: Array<{ fileName: string; reason: string }> = [];
   const includedVariants: Record<string, ItemVariantChoice> = {};
   let totalMediaBytes = 0;
+
+  const unlockedItemIds = new Set(
+    viewCourse.items.filter((i) => !i.locked).map((i) => i.id),
+  );
+  const freshEnhancedByItem = new Map<string, TtsAudioRecord[]>();
+  if (includeEnhancedAudio) {
+    const freshRecords = listFreshCourseEnhancedAudio(db, {
+      universityId: uni.id,
+      courseId: rawCourse.id,
+      activeItemIds: unlockedItemIds,
+      uploadDir,
+      env: params.env,
+      now,
+    });
+    for (const rec of freshRecords) {
+      const list = freshEnhancedByItem.get(rec.itemId) ?? [];
+      list.push(rec);
+      freshEnhancedByItem.set(rec.itemId, list);
+    }
+  }
+
+  const embedEnhancedAudio = (
+    rec: TtsAudioRecord,
+  ): OfflineEnhancedAudio | undefined => {
+    const uploadRecord = db.uploads?.[rec.uploadFilename];
+    if (
+      !uploadRecord ||
+      !canAccessUpload(
+        db,
+        uploadRecord,
+        viewerEmail,
+        Boolean(params.viewerIsAdmin),
+        now,
+      )
+    ) {
+      return undefined;
+    }
+    const fullPath = path.join(uploadDir, rec.uploadFilename);
+    if (!fs.existsSync(fullPath)) return undefined;
+    const stat = fs.statSync(fullPath);
+    if (stat.size > maxInlineBytes) {
+      const maxMb = Math.round(maxInlineBytes / (1024 * 1024));
+      omittedFiles.push({
+        fileName: rec.uploadFilename,
+        reason: `Enhanced audio is ${(stat.size / (1024 * 1024)).toFixed(1)} MB (over ${maxMb} MB inline limit)`,
+      });
+      return undefined;
+    }
+    const mime = rec.mimeType || "audio/mpeg";
+    const b64 = fs.readFileSync(fullPath).toString("base64");
+    totalMediaBytes += stat.size;
+    return {
+      dataUrl: `data:${mime};base64,${b64}`,
+      mimeType: mime,
+      size: stat.size,
+      provider: rec.provider,
+      voiceId: rec.voiceId,
+      voiceName: rec.voiceName,
+      languageTag: rec.languageTag,
+      textHash: rec.textHash,
+      durationSeconds: rec.durationSeconds,
+      sentenceTimings: rec.sentenceTimings,
+    };
+  };
 
   const embedTeacherAudio = (
     recording: TeacherAudioRecording | undefined,
@@ -235,6 +310,20 @@ export function buildOfflineCoursePackage(params: {
         }
       }
 
+      let embeddedEnhancedAudio: OfflineEnhancedAudio | undefined;
+      const enhancedAudioByLang: Record<string, OfflineEnhancedAudio> = {};
+      if (includeEnhancedAudio) {
+        for (const rec of freshEnhancedByItem.get(item.id) ?? []) {
+          const embedded = embedEnhancedAudio(rec);
+          if (!embedded) continue;
+          if (rec.languageKey === "default") {
+            embeddedEnhancedAudio = embedded;
+          } else {
+            enhancedAudioByLang[rec.languageKey] = embedded;
+          }
+        }
+      }
+
       return {
         id: item.id,
         type: item.type,
@@ -262,6 +351,12 @@ export function buildOfflineCoursePackage(params: {
         ...(embeddedTeacherAudio ? { teacherAudio: embeddedTeacherAudio } : {}),
         ...(Object.keys(teacherAudioByLang).length > 0
           ? { teacherAudioByLang }
+          : {}),
+        ...(embeddedEnhancedAudio
+          ? { enhancedAudio: embeddedEnhancedAudio }
+          : {}),
+        ...(Object.keys(enhancedAudioByLang).length > 0
+          ? { enhancedAudioByLang }
           : {}),
         ...(item.teachBackTask?.enabled
           ? { teachBackTask: { ...item.teachBackTask } }
@@ -317,6 +412,7 @@ export function buildOfflineCoursePackage(params: {
     format: "youteachyou-course-v1",
     exportedAt: new Date(now).toISOString(),
     packageMode: mode,
+    ...(includeEnhancedAudio ? { includesEnhancedAudio: true } : {}),
     includedVariants,
     totalMediaBytes,
     universityId: uni.id,

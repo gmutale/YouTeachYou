@@ -1684,6 +1684,10 @@ export function OfflineLibrary() {
                           activeLang !== "default"
                             ? item.teacherAudioByLang?.[activeLang]
                             : item.teacherAudio;
+                        const offlineEnhancedAudio =
+                          activeLang !== "default"
+                            ? item.enhancedAudioByLang?.[activeLang]
+                            : item.enhancedAudio;
                         const offlineTeacherAudio:
                           | TeacherAudioOption
                           | undefined = rawOfflineTeacherAudio?.dataUrl
@@ -1785,6 +1789,7 @@ export function OfflineLibrary() {
                                       renderText={Boolean(itemDisplayNotes)}
                                       textClassName="text-xs opacity-85 whitespace-pre-wrap"
                                       teacherAudio={offlineTeacherAudio}
+                                      offlineEnhancedAudio={offlineEnhancedAudio}
                                       availableLanguages={itemLangOptions}
                                       onSelectLanguage={selectCourseLang}
                                     />
