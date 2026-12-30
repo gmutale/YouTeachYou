@@ -296,6 +296,7 @@ export function universityView(
           listingType === "paid"
             ? (course.priceCurrency ?? "USD")
             : undefined,
+        enhancedAudioVoices: course.enhancedAudioVoices ?? {},
         originalChangeNotice: undefined as CourseRemixChangeNotice | undefined,
         translations: viewer.editor
           ? (course.translations ?? {})
@@ -1174,7 +1175,44 @@ export function changeUniversity(
           ? true
           : undefined;
       }
+      if (
+        body.enhancedAudioVoices !== undefined &&
+        body.enhancedAudioVoices &&
+        typeof body.enhancedAudioVoices === "object" &&
+        !Array.isArray(body.enhancedAudioVoices)
+      ) {
+        const nextVoices: Record<string, string> = {};
+        for (const [langKey, val] of Object.entries(
+          body.enhancedAudioVoices as Record<string, unknown>,
+        )) {
+          const cleanLang = text(langKey, 40).toLowerCase();
+          const cleanVoice = text(val, 200);
+          if (cleanLang && cleanVoice) {
+            nextVoices[cleanLang] = cleanVoice;
+          }
+        }
+        course.enhancedAudioVoices =
+          Object.keys(nextVoices).length > 0 ? nextVoices : undefined;
+      }
       // Note: course.remixOrigin is immutable and intentionally never modified here.
+      return;
+    }
+    case "setEnhancedAudioVoice": {
+      requireAccess(editor);
+      const langKey = text(body.language, 40).toLowerCase();
+      if (!langKey) {
+        throw new CourseError("Choose a language for the enhanced voice.");
+      }
+      const voiceId = text(body.voiceId, 200);
+      course.enhancedAudioVoices ??= {};
+      if (voiceId) {
+        course.enhancedAudioVoices[langKey] = voiceId;
+      } else {
+        delete course.enhancedAudioVoices[langKey];
+        if (Object.keys(course.enhancedAudioVoices).length === 0) {
+          course.enhancedAudioVoices = undefined;
+        }
+      }
       return;
     }
     case "dismissRemixNotice": {
@@ -1596,6 +1634,13 @@ export function deleteCourseFromUniversity(
       }
     }
   }
+  if (db.ttsAudioCache) {
+    for (const [key, rec] of Object.entries(db.ttsAudioCache)) {
+      if (rec.universityId === uid && rec.courseId === cid) {
+        delete db.ttsAudioCache[key];
+      }
+    }
+  }
   return { courseId: cid, title: removed.title };
 }
 
@@ -1636,6 +1681,13 @@ export function deleteUniversityById(
     for (const [key, rec] of Object.entries(db.uploads)) {
       if (rec.universityId === uid) {
         delete db.uploads[key];
+      }
+    }
+  }
+  if (db.ttsAudioCache) {
+    for (const [key, rec] of Object.entries(db.ttsAudioCache)) {
+      if (rec.universityId === uid) {
+        delete db.ttsAudioCache[key];
       }
     }
   }

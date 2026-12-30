@@ -4,6 +4,7 @@ import {
   getUploadDir,
   saveTranscriptVariant,
 } from "@/lib/mediaProcessing";
+import { syncCourseTtsAudioStaleness } from "@/lib/tts/service";
 import { changeUniversity, CourseError, universityView } from "@/lib/universities";
 import { extractUploadFilename, validateCourseAudioUrl } from "@/lib/uploads";
 import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
@@ -156,6 +157,7 @@ export async function PATCH(
         );
       }
 
+      syncCourseTtsAudioStaleness(ctx.db, uni.id, courseId);
       const originalName = extractUploadFilename(existing.fileUrl);
       if (
         "transcript" in data &&
@@ -218,6 +220,7 @@ export async function DELETE(
         { ownerApproved, actorApproved },
       );
 
+      syncCourseTtsAudioStaleness(ctx.db, uni.id, courseId);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "item",

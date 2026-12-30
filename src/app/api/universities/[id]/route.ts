@@ -7,6 +7,7 @@ import {
 import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
+import { syncCourseTtsAudioStaleness } from "@/lib/tts/service";
 import {
   changeUniversity,
   CourseError,
@@ -127,6 +128,17 @@ export async function PATCH(
           }
         }
       }
+    }
+
+    if (
+      typeof body.courseId === "string" &&
+      (body.action === "updateItem" ||
+        body.action === "removeItem" ||
+        body.action === "setTranslation" ||
+        body.action === "removeTranslation" ||
+        body.action === "updateCourse")
+    ) {
+      syncCourseTtsAudioStaleness(db, uni.id, body.courseId);
     }
 
     writeDb(db);

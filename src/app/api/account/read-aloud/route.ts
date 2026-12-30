@@ -3,6 +3,8 @@ import { normalizeLanguageTag, normalizeReadAloudSpeed } from "@/lib/readAloud";
 import { getSessionUser } from "@/lib/session";
 import { getOrCreatePreferences, readDb, writeDb } from "@/lib/store";
 import { studentIdentifier } from "@/lib/students";
+import { isEnhancedTtsConfigured } from "@/lib/tts/config";
+import { checkEnhancedAudioPass } from "@/lib/tts/service";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -10,6 +12,11 @@ export async function GET() {
     {
       readAloudSpeed: user.readAloudSpeed ?? 1,
       readAloudVoices: user.readAloudVoices ?? {},
+      readAloudEnhanced: user.readAloudEnhanced,
+      readAloudEnhancedVoices: user.readAloudEnhancedVoices ?? {},
+      enhancedAudioAvailable: user.enhancedAudioAvailable,
+      hasPass: user.canPublish,
+      passReason: user.passReason,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -25,6 +32,9 @@ export async function POST(req: Request) {
     speed?: unknown;
     language?: unknown;
     voiceURI?: unknown;
+    enhancedVoiceEnabled?: unknown;
+    enhancedLanguage?: unknown;
+    enhancedVoiceId?: unknown;
   } | null;
 
   if (!body || typeof body !== "object") {
@@ -33,6 +43,8 @@ export async function POST(req: Request) {
 
   const db = readDb();
   const prefs = getOrCreatePreferences(db, user.email);
+  const passStatus = checkEnhancedAudioPass(db, user.email);
+  const enhancedAvailable = isEnhancedTtsConfigured();
 
   if (body.speed !== undefined) {
     const speed = normalizeReadAloudSpeed(body.speed);
@@ -51,9 +63,80 @@ export async function POST(req: Request) {
     }
   }
 
+  if (body.enhancedVoiceEnabled !== undefined) {
+    const wantsOn = body.enhancedVoiceEnabled === true;
+    if (wantsOn) {
+      if (!enhancedAvailable) {
+        return NextResponse.json(
+          {
+            error: "Enhanced voice is not configured on this server.",
+            code: "TTS_NOT_CONFIGURED",
+            readAloudEnhanced: false,
+          },
+          { status: 503 },
+        );
+      }
+      if (!passStatus.active) {
+        prefs.readAloudEnhanced = false;
+        if (db.accounts?.[user.email]) {
+          db.accounts[user.email].readAloudEnhanced = false;
+        }
+        writeDb(db);
+        return NextResponse.json(
+          {
+            error:
+              passStatus.reason === "expired"
+                ? "Your pass has ended. Read-aloud has switched back to your device voice."
+                : "Enhanced voice (ElevenLabs) requires an active pass.",
+            code:
+              passStatus.reason === "expired"
+                ? "TTS_PASS_EXPIRED"
+                : "TTS_PASS_REQUIRED",
+            readAloudEnhanced: false,
+          },
+          { status: 403 },
+        );
+      }
+      prefs.readAloudEnhanced = true;
+    } else {
+      prefs.readAloudEnhanced = false;
+    }
+  } else if (!passStatus.active && prefs.readAloudEnhanced) {
+    prefs.readAloudEnhanced = false;
+  }
+
+  if (typeof body.enhancedLanguage === "string" && body.enhancedLanguage.trim()) {
+    if (!passStatus.active) {
+      return NextResponse.json(
+        {
+          error: "An active pass is required to choose an enhanced voice.",
+          code:
+            passStatus.reason === "expired"
+              ? "TTS_PASS_EXPIRED"
+              : "TTS_PASS_REQUIRED",
+        },
+        { status: 403 },
+      );
+    }
+    const langKey = normalizeLanguageTag(body.enhancedLanguage).toLowerCase();
+    const voiceId =
+      typeof body.enhancedVoiceId === "string"
+        ? body.enhancedVoiceId.trim().slice(0, 200)
+        : "";
+    prefs.readAloudEnhancedVoices ??= {};
+    if (voiceId) {
+      prefs.readAloudEnhancedVoices[langKey] = voiceId;
+    } else {
+      delete prefs.readAloudEnhancedVoices[langKey];
+    }
+  }
+
   if (db.accounts?.[user.email]) {
     db.accounts[user.email].readAloudSpeed = prefs.readAloudSpeed;
     db.accounts[user.email].readAloudVoices = prefs.readAloudVoices;
+    db.accounts[user.email].readAloudEnhanced = prefs.readAloudEnhanced;
+    db.accounts[user.email].readAloudEnhancedVoices =
+      prefs.readAloudEnhancedVoices;
   }
   const student = Object.values(db.students ?? {}).find(
     (s) => studentIdentifier(s) === user.email,
@@ -67,5 +150,12 @@ export async function POST(req: Request) {
   return NextResponse.json({
     readAloudSpeed: prefs.readAloudSpeed ?? 1,
     readAloudVoices: prefs.readAloudVoices ?? {},
+    readAloudEnhanced: Boolean(
+      enhancedAvailable && passStatus.active && prefs.readAloudEnhanced,
+    ),
+    readAloudEnhancedVoices: prefs.readAloudEnhancedVoices ?? {},
+    enhancedAudioAvailable: enhancedAvailable,
+    hasPass: passStatus.active,
+    passReason: passStatus.reason,
   });
 }

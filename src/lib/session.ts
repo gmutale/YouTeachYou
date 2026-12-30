@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { getUserCreditSummary } from "./credits";
 import { normalizeDataMode } from "./mediaVariants";
 import { readDb, writeDb } from "./store";
+import { isEnhancedTtsConfigured } from "./tts/config";
 import type {
   BuilderPlan,
   CreatorStatus,
@@ -12,9 +13,12 @@ import type {
 import { studentIdentifier, touchStudentActivity } from "./students";
 import {
   ensureAccount,
+  getPublisherPassStatus,
   isAdminEmail,
   isPaidBuilder,
   isPaidPublisher,
+  isStudentPinIdentifier,
+  type PassStatusReason,
 } from "./vetting";
 
 export interface SessionUser {
@@ -22,9 +26,11 @@ export interface SessionUser {
   name: string;
   isGuest: boolean;
   isAdmin: boolean;
+  isStudentPinAccount: boolean;
   creatorStatus: CreatorStatus;
   publishingPaid: boolean;
   publisherPlan?: PublisherPlan;
+  passReason: PassStatusReason;
   builderPaid: boolean;
   builderPlan?: BuilderPlan;
   ngoStatus?: NgoStatus;
@@ -34,12 +40,16 @@ export interface SessionUser {
   dataMode: DataModePreference;
   readAloudSpeed?: number;
   readAloudVoices?: Record<string, string>;
+  readAloudEnhanced: boolean;
+  readAloudEnhancedVoices?: Record<string, string>;
+  enhancedAudioAvailable: boolean;
   canPublish: boolean;
   creditBalanceCents: number;
   creditAvailableCents: number;
 }
 
 export async function getSessionUser(): Promise<SessionUser> {
+  const enhancedAudioAvailable = isEnhancedTtsConfigured();
   const session = await auth();
   if (session?.user?.email) {
     const email = session.user.email.toLowerCase();
@@ -47,15 +57,31 @@ export async function getSessionUser(): Promise<SessionUser> {
     const db = readDb();
     const touched = touchStudentActivity(db, email);
     const { account, created } = ensureAccount(db, email, name);
-    if (created || touched) {
-      writeDb(db);
-    }
     const isAdmin = account.role === "admin" || isAdminEmail(email);
+    const passStatus = getPublisherPassStatus(db, email);
     const publishingPaid = isAdmin || isPaidPublisher(db, email);
     const builderPaid = isAdmin || isPaidBuilder(db, email);
     const student = Object.values(db.students ?? {}).find(
       (s) => studentIdentifier(s) === email,
     );
+    const isStudentPinAccount = isStudentPinIdentifier(email);
+
+    // If a pass ended, switch the user back to the device voice automatically.
+    let clearedExpiredEnhanced = false;
+    if (!passStatus.active) {
+      if (account.readAloudEnhanced) {
+        account.readAloudEnhanced = false;
+        clearedExpiredEnhanced = true;
+      }
+      if (db.preferences?.[email]?.readAloudEnhanced) {
+        db.preferences[email].readAloudEnhanced = false;
+        clearedExpiredEnhanced = true;
+      }
+    }
+    if (created || touched || clearedExpiredEnhanced) {
+      writeDb(db);
+    }
+
     const prefLang =
       student?.preferredLanguage ||
       account.preferredLanguage ||
@@ -73,15 +99,25 @@ export async function getSessionUser(): Promise<SessionUser> {
       student?.readAloudVoices ??
       account.readAloudVoices ??
       db.preferences?.[email]?.readAloudVoices;
+    const rawReadAloudEnhanced = Boolean(
+      account.readAloudEnhanced ?? db.preferences?.[email]?.readAloudEnhanced,
+    );
+    const readAloudEnhanced =
+      enhancedAudioAvailable && passStatus.active && rawReadAloudEnhanced;
+    const readAloudEnhancedVoices =
+      account.readAloudEnhancedVoices ??
+      db.preferences?.[email]?.readAloudEnhancedVoices;
     const creditSummary = getUserCreditSummary(db, email);
     return {
       email,
       name,
       isGuest: false,
       isAdmin,
+      isStudentPinAccount,
       creatorStatus: account.status,
       publishingPaid,
       publisherPlan: account.publisherPlan,
+      passReason: passStatus.reason,
       builderPaid,
       builderPlan: account.builderPlan,
       ngoStatus: account.ngoStatus ?? "none",
@@ -91,7 +127,10 @@ export async function getSessionUser(): Promise<SessionUser> {
       dataMode,
       readAloudSpeed,
       readAloudVoices,
-      canPublish: account.status === "approved" && publishingPaid,
+      readAloudEnhanced,
+      readAloudEnhancedVoices,
+      enhancedAudioAvailable,
+      canPublish: passStatus.active,
       creditBalanceCents: creditSummary.balanceCents,
       creditAvailableCents: creditSummary.availableCents,
     };
@@ -101,10 +140,14 @@ export async function getSessionUser(): Promise<SessionUser> {
     name: "Guest Scholar",
     isGuest: true,
     isAdmin: false,
+    isStudentPinAccount: false,
     creatorStatus: "pending",
     publishingPaid: false,
+    passReason: "guest",
     builderPaid: false,
     dataMode: "auto",
+    readAloudEnhanced: false,
+    enhancedAudioAvailable,
     canPublish: false,
     creditBalanceCents: 0,
     creditAvailableCents: 0,

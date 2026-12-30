@@ -1,4 +1,5 @@
 import { ApiHttpError, handleApiV1 } from "@/lib/apiV1";
+import { syncCourseTtsAudioStaleness } from "@/lib/tts/service";
 import { changeUniversity, CourseError, universityView } from "@/lib/universities";
 import { validateCourseAudioUrl } from "@/lib/uploads";
 import { canPublishUniversity, isApprovedCreator } from "@/lib/vetting";
@@ -108,6 +109,7 @@ export async function PUT(
       );
 
       const course = uni.courses.find((c) => c.id === courseId);
+      syncCourseTtsAudioStaleness(ctx.db, uni.id, courseId);
       const lang = String(data.language ?? "").trim();
       if (!translationExistedBefore && lang) {
         ctx.recordBuildCreatedId(`translation:${courseId}:${lang}`);
@@ -167,6 +169,7 @@ export async function DELETE(
         { ownerApproved, actorApproved },
       );
 
+      syncCourseTtsAudioStaleness(ctx.db, uni.id, courseId);
       ctx.markDirty();
       ctx.setAudit({
         targetType: "course",
