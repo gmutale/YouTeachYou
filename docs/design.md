@@ -54,3 +54,12 @@ These browser captures use fictional accounts. They show the same course, *Sound
 - [A course offer on a phone](screenshots/offer.jpg) lets a visitor choose the course alone or the university's present and future curriculum.
 
 The original landscape and book mark live in `public/`. The interface uses locally served Source Serif 4 and DM Sans. The course cover depends on a stable course identifier so changing a title or reordering a course preserves its visual reference.
+
+## University branding (Branding Pass)
+
+Universities with an active per-university **Branding Pass** can tailor their visual presence while keeping the You Teach You header, navigation, and platform chrome consistent:
+
+- **Contrast across every surface:** Brand primary and accent hex colours must pass WCAG AA (>= 4.5:1) against white cards, warm ivory paper (`#FAF9F4`), panel cards (`#EEEFE6`), university hero surfaces (`#EEEADD`), and white button text — checked both when saving and at render time.
+- **Bundled offline-safe fonts:** Universities choose from five locally bundled / device font pairings (`classic`, `modern`, `editorial`, `humanist`, `technical`) covering all 7 supported languages (`en`, `es`, `fr`, `pt`, `sw`, `ny`, `bem`) with zero external font downloads.
+- **Safe imagery & links:** Logos, browser-tab / offline-shortcut icons, and home-page banners use You Teach You's private upload checks and size limits (never external image URLs). University footers show one short line of text and up to three plain `https://` links.
+- **Branded student sign-in:** `/signin?university={id}` shows the university's logo, colours, font, and name when its Branding Pass is active, and falls back cleanly to the default You Teach You look otherwise.

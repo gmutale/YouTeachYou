@@ -493,18 +493,57 @@ export function getOpenApiSpec(): OpenApiDocument {
               },
               logoUrl: {
                 type: "string",
-                description: "Uploaded logo path returned by POST /api/v1/uploads with scope=logo (no external links).",
+                description:
+                  "Uploaded logo path returned by POST /api/v1/uploads with scope=logo (requires active Branding Pass for this university; no external links).",
                 example: "/api/uploads/ab12cd34-logo.png",
+              },
+              iconUrl: {
+                type: "string",
+                description:
+                  "Uploaded small icon path returned by POST /api/v1/uploads with scope=icon for browser tab and offline app shortcut (requires active Branding Pass).",
+                example: "/api/uploads/ab12cd34-icon.png",
+              },
+              bannerUrl: {
+                type: "string",
+                description:
+                  "Uploaded banner image path returned by POST /api/v1/uploads with scope=banner for the university home page (requires active Branding Pass).",
+                example: "/api/uploads/ab12cd34-banner.png",
               },
               brandPrimary: {
                 type: "string",
-                description: "Primary 6-digit hex colour with at least 4.5:1 contrast on ivory paper.",
+                description:
+                  "Primary 6-digit hex colour with at least 4.5:1 contrast across ivory paper, panels, hero banners, white surfaces, and button text (requires active Branding Pass).",
                 example: "#174B41",
               },
               brandAccent: {
                 type: "string",
-                description: "Accent 6-digit hex colour with at least 4.5:1 contrast on ivory paper.",
+                description:
+                  "Accent 6-digit hex colour with at least 4.5:1 contrast across all platform surfaces (requires active Branding Pass).",
                 example: "#8C3517",
+              },
+              brandFont: {
+                type: "string",
+                enum: ["classic", "modern", "editorial", "humanist", "technical"],
+                description:
+                  "Bundled offline-safe font pairing supporting en, es, fr, pt, sw, ny, and bem (requires active Branding Pass).",
+                example: "editorial",
+              },
+              footerText: {
+                type: "string",
+                description:
+                  "Short footer line (up to 160 characters) shown on the university's pages (requires active Branding Pass).",
+                example: "Open Craft School · Lusaka",
+              },
+              footerLinks: {
+                type: "array",
+                maxItems: 3,
+                description:
+                  "Up to 3 plain https:// footer links (website, contact, privacy) shown on the university's pages (requires active Branding Pass).",
+                example: [
+                  { kind: "website", label: "Website", url: "https://opencraft.example.org" },
+                  { kind: "privacy", label: "Privacy", url: "https://opencraft.example.org/privacy" },
+                ],
+                items: { $ref: "#/components/schemas/UniversityFooterLink" },
               },
               addCollaboratorEmail: {
                 type: "string",
@@ -532,6 +571,12 @@ export function getOpenApiSpec(): OpenApiDocument {
         "x-codeSamples": makeCodeSamples("PATCH", "/api/v1/universities/{id}", {
           body: {
             brandPrimary: "#174B41",
+            brandAccent: "#8C3517",
+            brandFont: "editorial",
+            footerText: "Open Craft School · Lusaka",
+            footerLinks: [
+              { kind: "website", label: "Website", url: "https://opencraft.example.org" },
+            ],
             studyCircleMaxMembers: 10,
             defaultLowDataMode: true,
           },
@@ -2908,9 +2953,9 @@ export function getOpenApiSpec(): OpenApiDocument {
       post: {
         operationId: "uploadFile",
         tags: ["Uploads"],
-        summary: "Upload a private course file, logo, or audio recording.",
+        summary: "Upload a private course file, branding image (logo/icon/banner), or audio recording.",
         description:
-          "Accepts multipart/form-data with file, scope (course, logo, submission, teachback, portfolio, ngo), universityId, and courseId. Uses the exact same MIME, size, and ownership checks as the website and queues low-data media variants automatically.",
+          "Accepts multipart/form-data with file, scope (course, logo, icon, banner, submission, teachback, portfolio, ngo), universityId, and courseId. Branding image scopes (logo, icon, banner) require an active Branding Pass for that university. Uses the exact same MIME, size, and ownership checks as the website and queues low-data media variants automatically.",
         security: [{ bearerAuth: ["content:write"] }],
         "x-requiredScopes": ["content:write"],
         "x-idempotent": true,
@@ -2924,8 +2969,8 @@ export function getOpenApiSpec(): OpenApiDocument {
                 required: ["file"],
                 properties: {
                   file: { type: "string", format: "binary", description: "File bytes to upload.", example: "lesson-notes.pdf" },
-                  scope: { type: "string", enum: ["course", "logo", "submission", "teachback", "portfolio", "ngo"], description: "Access-control scope for the uploaded file.", example: "course" },
-                  universityId: { type: "string", description: "University ID (required for course, logo, submission, teachback).", example: "uni-123" },
+                  scope: { type: "string", enum: ["course", "logo", "icon", "banner", "submission", "teachback", "portfolio", "ngo"], description: "Access-control scope for the uploaded file.", example: "course" },
+                  universityId: { type: "string", description: "University ID (required for course, logo, icon, banner, submission, teachback).", example: "uni-123" },
                   courseId: { type: "string", description: "Course ID (required for course, submission, teachback).", example: "course-123" },
                 },
               },
@@ -3198,6 +3243,83 @@ export function getOpenApiSpec(): OpenApiDocument {
             items: { type: "array", description: "Course lessons and materials.", items: { $ref: "#/components/schemas/CourseItem" } },
           },
         },
+        UniversityFooterLink: {
+          type: "object",
+          properties: {
+            kind: {
+              type: "string",
+              enum: ["website", "contact", "privacy"],
+              description: "Optional semantic slot for the footer link.",
+              example: "website",
+            },
+            label: {
+              type: "string",
+              description: "Plain link text (up to 40 characters).",
+              example: "Website",
+            },
+            url: {
+              type: "string",
+              description: "HTTPS destination URL (https:// required).",
+              example: "https://opencraft.example.org",
+            },
+          },
+        },
+        UniversityBrandingPassStatus: {
+          type: "object",
+          properties: {
+            kind: {
+              type: "string",
+              enum: ["branding"],
+              description: "University pass kind.",
+              example: "branding",
+            },
+            universityId: {
+              type: "string",
+              description: "University ID this pass status applies to.",
+              example: "uni-123",
+            },
+            active: {
+              type: "boolean",
+              description: "True when custom branding is currently active for this university.",
+              example: true,
+            },
+            reason: {
+              type: "string",
+              enum: ["active", "no-pass", "expired", "student-account", "not-found"],
+              description: "Canonical server status reason for this university's Branding Pass.",
+              example: "active",
+            },
+            plan: {
+              type: "string",
+              enum: ["monthly", "annual", "ngo-free", "grace"],
+              description: "Active or last recorded plan for this university's Branding Pass.",
+              example: "annual",
+            },
+            paidAt: {
+              type: "string",
+              format: "date-time",
+              description: "ISO-8601 timestamp when the pass was activated.",
+              example: "2026-12-31T00:00:00.000Z",
+            },
+            expiresAt: {
+              type: "string",
+              format: "date-time",
+              description: "ISO-8601 expiry timestamp (omitted for free not-for-profit or site admin coverage).",
+              example: "2027-12-31T00:00:00.000Z",
+            },
+            coveredBy: {
+              type: "string",
+              enum: ["admin", "ngo-free", "grace", "university-pass"],
+              description: "Source granting active branding coverage when active.",
+              example: "university-pass",
+            },
+            isGracePeriod: {
+              type: "boolean",
+              description: "True when this university's Branding Pass is a release grace period.",
+              example: false,
+            },
+          },
+        },
         University: {
           type: "object",
           properties: {
@@ -3210,8 +3332,33 @@ export function getOpenApiSpec(): OpenApiDocument {
             collabMode: { type: "string", enum: ["solo", "invite", "open"], description: "Collaboration mode.", example: "solo" },
             studyCircleMaxMembers: { type: "integer", description: "Study circle member cap.", example: 8 },
             reviewCompletionThresholdPercent: { type: "integer", description: "Minimum completion percent to review.", example: 50 },
-            brandPrimary: { type: "string", description: "Primary brand hex colour.", example: "#174B41" },
-            brandAccent: { type: "string", description: "Accent brand hex colour.", example: "#8C3517" },
+            logoUrl: { type: "string", description: "Active university logo URL (omitted when Branding Pass is inactive).", example: "/api/uploads/ab12cd34-logo.png" },
+            iconUrl: { type: "string", description: "Active university tab/shortcut icon URL (omitted when Branding Pass is inactive).", example: "/api/uploads/ab12cd34-icon.png" },
+            bannerUrl: { type: "string", description: "Active university home banner image URL (omitted when Branding Pass is inactive).", example: "/api/uploads/ab12cd34-banner.png" },
+            brandPrimary: { type: "string", description: "Primary brand hex colour (omitted when Branding Pass is inactive).", example: "#174B41" },
+            brandAccent: { type: "string", description: "Accent brand hex colour (omitted when Branding Pass is inactive).", example: "#8C3517" },
+            brandFont: { type: "string", enum: ["classic", "modern", "editorial", "humanist", "technical"], description: "Active bundled font pairing (omitted when Branding Pass is inactive).", example: "editorial" },
+            footerText: { type: "string", description: "Active short university footer line (omitted when Branding Pass is inactive).", example: "Open Craft School · Lusaka" },
+            footerLinks: {
+              type: "array",
+              description: "Active plain https:// footer links (omitted when Branding Pass is inactive).",
+              example: [{ kind: "website", label: "Website", url: "https://opencraft.example.org" }],
+              items: { $ref: "#/components/schemas/UniversityFooterLink" },
+            },
+            brandingPass: {
+              $ref: "#/components/schemas/UniversityBrandingPassStatus",
+              description: "Per-university Branding Pass status and expiry.",
+              example: {
+                kind: "branding",
+                universityId: "uni-123",
+                active: true,
+                reason: "active",
+                plan: "annual",
+                expiresAt: "2027-12-31T00:00:00.000Z",
+                coveredBy: "university-pass",
+                isGracePeriod: false,
+              },
+            },
             courses: { type: "array", description: "Courses in this university.", items: { $ref: "#/components/schemas/Course" } },
           },
         },

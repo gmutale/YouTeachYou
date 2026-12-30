@@ -53,7 +53,57 @@ Every API write is recorded in your **API activity** audit log on `/account` (sh
   - **Enhanced Voice Pass** (`passes.voice`, pass only): reading/generating ElevenLabs enhanced audio (`/api/v1/universities/{id}/courses/{courseId}/audio` and lesson audio).
   - **Certificate Pass** (`passes.certificates`, requires creator approval): issuing new certificates (`POST /api/v1/certificates`, checked against the university owner's pass; already-issued certificates always stay valid and verifiable).
   - **Builder Pass** (`passes.builder`, pass only): Prompt-to-Build and its short-lived build tokens.
-  - Approved not-for-profit accounts receive all four passes free. Student ID & PIN accounts never hold passes.
+  - **Branding Pass** (per university, returned as `university.brandingPass` on `/api/v1/universities` and `/api/v1/universities/{id}`): custom logo, tab/shortcut icon, contrast-checked main and accent colours, home page banner image, bundled font pairing (`classic`, `modern`, `editorial`, `humanist`, `technical`), custom footer line and up to three `https://` links, and branded student sign-in (`/signin?university={id}`). Each university needs its own Branding Pass; saving branding fields without an active pass returns `403 BRANDING_PASS_REQUIRED`.
+  - Approved not-for-profit accounts receive all passes free (including Branding Pass for every university they own). Site admins' universities are covered too. Student ID & PIN accounts never hold passes.
+
+### Checking and updating university branding (`GET` / `PATCH /api/v1/universities/{id}`)
+
+Every university response includes `brandingPass` (`active`, `reason`, `plan`, `expiresAt`, `isGracePeriod`). Universities without an active Branding Pass omit displayed branding fields and refuse branding writes with `403` (`code: "BRANDING_PASS_REQUIRED"`):
+
+```bash
+# Check a university's Branding Pass status and expiry
+curl -sS --fail-with-body "$YTY_BASE_URL/api/v1/universities/$UNIVERSITY_ID" \
+  -H "Authorization: Bearer $YTY_TOKEN" \
+  | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(d.university.brandingPass);'
+
+# Update branding settings (requires an active Branding Pass for this university)
+curl -sS --fail-with-body -X PATCH "$YTY_BASE_URL/api/v1/universities/$UNIVERSITY_ID" \
+  -H "Authorization: Bearer $YTY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandPrimary": "#174B41",
+    "brandAccent": "#8C3517",
+    "brandFont": "editorial",
+    "footerText": "Open Solar Workshop · Lusaka",
+    "footerLinks": [
+      { "kind": "website", "label": "Website", "url": "https://opensolar.example.org" },
+      { "kind": "privacy", "label": "Privacy", "url": "https://opensolar.example.org/privacy" }
+    ]
+  }'
+```
+
+```javascript
+const res = await fetch(`${process.env.YTY_BASE_URL}/api/v1/universities/${universityId}`, {
+  method: "PATCH",
+  headers: {
+    Authorization: `Bearer ${process.env.YTY_TOKEN}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    brandPrimary: "#174B41",
+    brandAccent: "#8C3517",
+    brandFont: "editorial",
+    footerText: "Open Solar Workshop · Lusaka",
+    footerLinks: [
+      { kind: "website", label: "Website", url: "https://opensolar.example.org" },
+    ],
+  }),
+});
+const payload = await res.json();
+if (res.status === 403 && payload.error === "BRANDING_PASS_REQUIRED") {
+  console.error("This university needs an active Branding Pass first.");
+}
+```
 
 ### Checking your passes (`GET /api/v1/me`)
 

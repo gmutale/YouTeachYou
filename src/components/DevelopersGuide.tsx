@@ -550,11 +550,17 @@ export function DevelopersGuide({
               university (required: <code>name</code>).
             </li>
             <li>
-              Optional branding: <code>POST /api/v1/uploads</code> (
-              <code>scope=logo</code>), then{" "}
+              Optional branding (requires an active <strong>Branding Pass</strong>{" "}
+              for this university — check <code>university.brandingPass</code>):{" "}
+              <code>POST /api/v1/uploads</code> (<code>scope=logo</code>,{" "}
+              <code>scope=icon</code>, or <code>scope=banner</code>), then{" "}
               <code>PATCH /api/v1/universities/&#123;id&#125;</code> with{" "}
-              <code>logoUrl</code>, contrast-checked <code>brandPrimary</code> /{" "}
-              <code>brandAccent</code>, and settings.
+              <code>logoUrl</code>, <code>iconUrl</code>, <code>bannerUrl</code>,
+              contrast-checked <code>brandPrimary</code> /{" "}
+              <code>brandAccent</code>, bundled <code>brandFont</code>,{" "}
+              <code>footerText</code>, and up to three <code>https://</code>{" "}
+              <code>footerLinks</code>. Without an active pass, branding writes
+              return <code>403 BRANDING_PASS_REQUIRED</code>.
             </li>
             <li>
               <code>POST /api/v1/universities/&#123;id&#125;/courses</code> —
