@@ -20,6 +20,7 @@ import {
   getBuilderStrings,
   interpolateBuilderString,
 } from "@/lib/ai/builderI18n";
+import { formatPassesString, getPassesUiStrings } from "@/lib/passesI18n";
 import type { PublishUniversityResult } from "@/lib/publish";
 import type { AiBuildRecord } from "@/lib/types";
 
@@ -36,6 +37,9 @@ export interface PromptToBuildPanelProps {
   languageTag?: string;
   initialConfigured?: boolean;
   initialBuilderPaid?: boolean;
+  builderPassReason?: string;
+  builderPriceConfigured?: boolean;
+  isStudentAccount?: boolean;
   initialQuota?: CreatorBuildQuota;
   initialBuilds?: AiBuildRecord[];
   onNotice?: (message: string) => void;
@@ -49,12 +53,16 @@ export function PromptToBuildPanel({
   languageTag,
   initialConfigured = true,
   initialBuilderPaid = false,
+  builderPassReason,
+  builderPriceConfigured = true,
+  isStudentAccount = false,
   initialQuota,
   initialBuilds = [],
   onNotice,
 }: PromptToBuildPanelProps) {
   const router = useRouter();
   const s = getBuilderStrings(languageTag);
+  const passStrings = getPassesUiStrings(languageTag);
   const promptInputId = useId();
   const promptHelpId = useId();
   const reviseInputId = useId();
@@ -553,18 +561,24 @@ export function PromptToBuildPanel({
         )}
       </div>
 
-      {!builderPaid && (
+      {!builderPaid && !isStudentAccount && (
         <div
           role="status"
           className="rounded-lg border border-[#e3c8b7] bg-[#fdf5ee] px-3 py-2 text-sm text-[#7a3117]"
         >
           <span>
-            Prompt to Build requires a <strong>Builder Pass</strong> (separate
-            from the Publisher Pass used to make content public).{" "}
+            {builderPassReason === "expired"
+              ? passStrings.lockedBuilderExpiredNote
+              : passStrings.lockedBuilderNote}{" "}
           </span>
-          <Link href="/builder-pass" className="font-semibold underline">
-            Activate Builder Pass →
-          </Link>
+          {builderPriceConfigured && (
+            <Link href="/builder-pass" className="font-semibold underline">
+              {formatPassesString(passStrings.buyThisPassLink, {
+                pass: passStrings.passNames.builder,
+              })}{" "}
+              →
+            </Link>
+          )}
         </div>
       )}
 

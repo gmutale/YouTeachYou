@@ -18,6 +18,8 @@ export function CourseEnhancedAudioPanel({
   activeLanguageTag,
   hasPass,
   passReason,
+  voicePriceConfigured = false,
+  isStudentAccount = false,
   preferredLanguage,
   save,
   onNotice,
@@ -28,6 +30,8 @@ export function CourseEnhancedAudioPanel({
   activeLanguageTag: string;
   hasPass: boolean;
   passReason?: string;
+  voicePriceConfigured?: boolean;
+  isStudentAccount?: boolean;
   preferredLanguage?: string;
   save: Save;
   onNotice?: (msg: string) => void;
@@ -307,9 +311,11 @@ export function CourseEnhancedAudioPanel({
                 ? strings.enhancedVoicePassExpiredNote
                 : strings.enhancedVoicePassNote}
             </p>
-            <Link href="/publish" className="text-link text-xs">
-              {strings.enhancedVoicePassLink} →
-            </Link>
+            {!isStudentAccount && voicePriceConfigured && (
+              <Link href="/passes?pass=voice" className="text-link text-xs">
+                {strings.enhancedVoicePassLink} →
+              </Link>
+            )}
           </div>
         ) : (
           <>

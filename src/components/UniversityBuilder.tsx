@@ -64,12 +64,18 @@ type Props = {
   enhancedAudioAvailable?: boolean;
   hasPass?: boolean;
   passReason?: string;
+  voicePriceConfigured?: boolean;
+  canIssueCertificates?: boolean;
+  certificatesPassReason?: string;
+  certificatesPriceConfigured?: boolean;
   isStudentAccount?: boolean;
   courseId?: string;
   requestedId?: string;
   learnerPreview?: boolean;
   aiConfigured?: boolean;
   aiBuilderPaid?: boolean;
+  aiBuilderPassReason?: string;
+  aiBuilderPriceConfigured?: boolean;
   aiQuota?: CreatorBuildQuota;
   aiBuilds?: AiBuildRecord[];
 };
@@ -651,12 +657,18 @@ export function UniversityBuilder({
   enhancedAudioAvailable = false,
   hasPass = false,
   passReason,
+  voicePriceConfigured = false,
+  canIssueCertificates = false,
+  certificatesPassReason,
+  certificatesPriceConfigured = false,
   isStudentAccount = false,
   courseId,
   requestedId,
   learnerPreview = false,
   aiConfigured = true,
   aiBuilderPaid = false,
+  aiBuilderPassReason,
+  aiBuilderPriceConfigured = true,
   aiQuota,
   aiBuilds = [],
 }: Props) {
@@ -992,7 +1004,7 @@ export function UniversityBuilder({
               </details>
             )}
           </section>
-          {!guest && uni.editor && !isLearnerPreview && (
+          {!guest && !isStudentAccount && uni.editor && !isLearnerPreview && (
             <PromptToBuildPanel
               universityId={uni.id}
               universityName={uni.name}
@@ -1001,6 +1013,9 @@ export function UniversityBuilder({
               languageTag={preferredLanguage}
               initialConfigured={aiConfigured}
               initialBuilderPaid={aiBuilderPaid}
+              builderPassReason={aiBuilderPassReason}
+              builderPriceConfigured={aiBuilderPriceConfigured}
+              isStudentAccount={isStudentAccount}
               initialQuota={aiQuota}
               initialBuilds={aiBuilds}
               onNotice={setNotice}
@@ -1059,6 +1074,7 @@ export function UniversityBuilder({
                   enhancedAudioAvailable={enhancedAudioAvailable}
                   hasPass={hasPass}
                   passReason={passReason}
+                  voicePriceConfigured={voicePriceConfigured}
                   isStudentAccount={isStudentAccount}
                   expanded={c.id === courseId}
                   editableUniversities={editableUniversities}
@@ -1197,6 +1213,7 @@ export function UniversityBuilder({
                 enhancedAudioAvailable={enhancedAudioAvailable}
                 hasPass={hasPass}
                 passReason={passReason}
+                voicePriceConfigured={voicePriceConfigured}
                 isStudentAccount={isStudentAccount}
               />
               {!guest && (
@@ -1216,6 +1233,11 @@ export function UniversityBuilder({
                     universityId={uni.id}
                     isOwner={uni.owner}
                     minPinLength={uni.minPinLength}
+                    canIssueCertificates={canIssueCertificates}
+                    certificatesPassReason={certificatesPassReason}
+                    certificatesPriceConfigured={certificatesPriceConfigured}
+                    isStudentAccount={isStudentAccount}
+                    languageTag={preferredLanguage}
                     onNotice={setNotice}
                   />
                   <UniversityCirclesOversight

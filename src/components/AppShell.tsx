@@ -8,6 +8,7 @@ import { Menu, X, LogOut, Coins } from "lucide-react";
 import { useState } from "react";
 import { formatCreditNumber, formatCreditsLabel } from "@/lib/creditsShared";
 import { lockAllOfflineKeys } from "@/lib/offlineAuth";
+import { formatPassesString, getPassesUiStrings } from "@/lib/passesI18n";
 import type { SessionUser } from "@/lib/session";
 import { DataModeControl } from "./DataModeControl";
 
@@ -29,6 +30,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const passStrings = getPassesUiStrings(user.preferredLanguage);
   const navItems = user.isAdmin
     ? [...destinations, ["/admin", "Vetting"]]
     : destinations;
@@ -136,24 +138,32 @@ export function AppShell({
         </div>
       </header>
       <main className="wrap">
-        {!user.isGuest && !user.canPublish && (
+        {!user.isGuest && !user.isStudentPinAccount && !user.canPublish && (
           <div className="panel mb-6" role="status">
             <div className="kicker">
               {user.creatorStatus === "suspended"
                 ? "Sharing suspended"
                 : user.creatorStatus !== "approved"
                   ? "Pending administrator vetting"
-                  : "Publisher Pass required to publish"}
+                  : user.passReason === "expired"
+                    ? passStrings.statusExpired
+                    : passStrings.passNames.publishing}
             </div>
             <p className="mt-1">
               {user.creatorStatus !== "approved"
                 ? "You can create universities, lectures, and goals for yourself, but your content is private to you only until an administrator approves your account."
-                : "Your account is vetted. Activate a Publisher Pass to publish your university for others and fund active oversight."}{" "}
-              {!user.publishingPaid && user.creatorStatus !== "suspended" && (
-                <Link href="/publish" className="underline font-semibold">
-                  Activate Publisher Pass
-                </Link>
-              )}{" "}
+                : user.passReason === "expired"
+                  ? passStrings.lockedPublishExpiredNote
+                  : passStrings.lockedPublishNote}{" "}
+              {!user.publishingPaid &&
+                user.creatorStatus !== "suspended" &&
+                user.passPricing.publishing.hasAnyPrice && (
+                  <Link href="/publish" className="underline font-semibold">
+                    {formatPassesString(passStrings.buyThisPassLink, {
+                      pass: passStrings.passNames.publishing,
+                    })}
+                  </Link>
+                )}{" "}
               ·{" "}
               <Link href="/guidelines" className="underline">
                 Platform guidelines
@@ -179,7 +189,7 @@ export function AppShell({
           <Link href="/offline">Offline</Link>
           <Link href="/verify">Verify certificate</Link>
           <Link href="/guidelines">Guidelines</Link>
-          <Link href="/publish">Publish</Link>
+          {!user.isStudentPinAccount && <Link href="/passes">Passes</Link>}
           <Link href="/discover">Explore universities →</Link>
         </div>
       </footer>

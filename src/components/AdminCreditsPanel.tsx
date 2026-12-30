@@ -9,6 +9,7 @@ import {
   formatCreditNumber,
   formatCreditsLabel,
   formatMoneyFromCents,
+  passKindForSwapCategory,
   providerLabel,
   swapCategoryLabel,
 } from "@/lib/creditsShared";
@@ -237,9 +238,8 @@ export function AdminCreditsPanel({
                           swapId: req.id,
                           settlementReference: settleRefs[req.id] || undefined,
                           adminNote: settleNotes[req.id] || undefined,
-                          activatePublisherPass:
-                            req.category === "publisher-pass",
-                          activateBuilderPass: req.category === "builder-pass",
+                          activatePass:
+                            passKindForSwapCategory(req.category) ?? undefined,
                         },
                         `Settled swap for ${req.userEmail} (${formatCreditsLabel(req.creditsCents)}).`,
                       )
@@ -292,9 +292,9 @@ export function AdminCreditsPanel({
                 offerTitle: directTitle,
                 settlementReference: directRef || undefined,
                 adminNote: directNote || undefined,
-                activatePublisherPass:
-                  directActivatePass || directCategory === "publisher-pass",
-                activateBuilderPass: directCategory === "builder-pass",
+                activatePass:
+                  passKindForSwapCategory(directCategory) ??
+                  (directActivatePass ? "publishing" : undefined),
               },
               `Direct swap settled for ${directUserEmail}.`,
             );
@@ -380,10 +380,14 @@ export function AdminCreditsPanel({
           <label className="inline-flex items-center gap-2 text-xs">
             <input
               type="checkbox"
-              checked={directActivatePass || directCategory === "publisher-pass"}
+              checked={
+                directActivatePass ||
+                passKindForSwapCategory(directCategory) !== null
+              }
               onChange={(e) => setDirectActivatePass(e.target.checked)}
             />
-            Also activate Publisher Pass for this user
+            Also activate pass for this user (selected pass category activates
+            automatically)
           </label>
           <div>
             <button type="submit" className="btn compact" disabled={busy}>

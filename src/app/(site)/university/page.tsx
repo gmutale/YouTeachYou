@@ -14,7 +14,7 @@ import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { catalogue } from "@/lib/universities";
-import { canPublishUniversity } from "@/lib/vetting";
+import { canPublishUniversity, getPassStatus } from "@/lib/vetting";
 
 export default async function UniversityPage({
   searchParams,
@@ -71,6 +71,10 @@ export default async function UniversityPage({
   const rawActiveUni = active
     ? db.universities.find((u) => u.id === active.id)
     : undefined;
+  const ownerCertPass = rawActiveUni
+    ? getPassStatus(db, rawActiveUni.ownerEmail, "certificates")
+    : user.passes.certificates;
+  const canIssueCertificates = user.isAdmin || ownerCertPass.active;
   const ownerCreditBalanceCents = rawActiveUni
     ? getPublicUserCreditBalanceCents(db, rawActiveUni.ownerEmail)
     : null;
@@ -92,6 +96,8 @@ export default async function UniversityPage({
       learnerPreview={learnerPreview}
       aiConfigured={aiConfigured}
       aiBuilderPaid={user.builderPaid}
+      aiBuilderPassReason={user.builderPassReason}
+      aiBuilderPriceConfigured={user.passPricing.builder.hasAnyPrice}
       aiQuota={aiQuota}
       aiBuilds={aiBuilds}
       guest={user.isGuest}
@@ -102,8 +108,12 @@ export default async function UniversityPage({
       readAloudVoices={user.readAloudVoices}
       readAloudEnhanced={user.readAloudEnhanced}
       enhancedAudioAvailable={user.enhancedAudioAvailable}
-      hasPass={user.canPublish}
-      passReason={user.passReason}
+      hasPass={user.voicePassActive}
+      passReason={user.voicePassReason}
+      voicePriceConfigured={user.passPricing.voice.hasAnyPrice}
+      canIssueCertificates={canIssueCertificates}
+      certificatesPassReason={ownerCertPass.reason}
+      certificatesPriceConfigured={user.passPricing.certificates.hasAnyPrice}
       isStudentAccount={user.isStudentPinAccount}
     />
   );

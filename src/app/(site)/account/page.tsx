@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CheckCircle2, Clock, ShieldCheck } from "lucide-react";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ApiTokensPanel } from "@/components/ApiTokensPanel";
 import { listApiAuditLogs } from "@/lib/apiAudit";
@@ -8,11 +9,21 @@ import {
   formatCreditsLabel,
   formatMoneyFromCents,
 } from "@/lib/creditsShared";
+import {
+  formatPassDate,
+  formatPassesString,
+  formatPassPlanLabel,
+  formatPassStatusLabel,
+  getPassesUiStrings,
+} from "@/lib/passesI18n";
+import { getAllPassPricing, PASS_KINDS } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 
 export default async function AccountPage() {
   const user = await getSessionUser();
+  const s = getPassesUiStrings(user.preferredLanguage);
+
   if (user.isGuest) {
     return (
       <section className="panel space-y-3">
@@ -20,10 +31,10 @@ export default async function AccountPage() {
         <h1>Sign in to manage your account</h1>
         <p>
           Create personal API tokens, review your API write activity, and check
-          your creator publishing status.
+          your passes and creator status.
         </p>
         <Link className="btn" href="/signin?next=/account">
-          Sign in
+          {s.signInButton}
         </Link>
       </section>
     );
@@ -32,6 +43,7 @@ export default async function AccountPage() {
   const db = readDb();
   const tokens = listApiTokensForUser(db, user.email);
   const creditSummary = getUserCreditSummary(db, user.email);
+  const pricing = getAllPassPricing();
   const audit = listApiAuditLogs(db, {
     viewerEmail: user.email,
     viewerIsAdmin: user.isAdmin,
@@ -46,11 +58,13 @@ export default async function AccountPage() {
         <div className="kicker">Your account</div>
         <h1>{user.name}</h1>
         <p className="!mb-1">
-          Signed in as <strong>{user.email}</strong> · Creator vetting:{" "}
-          <strong>{user.creatorStatus}</strong> · Publisher Pass:{" "}
-          <strong>{user.publishingPaid ? "active" : "not active"}</strong> ·
-          Builder Pass:{" "}
-          <strong>{user.builderPaid ? "active" : "not active"}</strong>
+          Signed in as <strong>{user.email}</strong>
+          {!user.isStudentPinAccount && (
+            <>
+              {" "}
+              · Creator vetting: <strong>{user.creatorStatus}</strong>
+            </>
+          )}
         </p>
         <p className="!mb-1">
           University credits balance:{" "}
@@ -67,14 +81,9 @@ export default async function AccountPage() {
           <Link className="btn compact pale" href="/developers">
             Read the API guide &amp; reference →
           </Link>
-          {!user.publishingPaid && (
-            <Link className="btn compact" href="/publish">
-              Activate Publisher Pass
-            </Link>
-          )}
-          {!user.builderPaid && (
-            <Link className="btn compact" href="/builder-pass">
-              Activate Builder Pass
+          {!user.isStudentPinAccount && (
+            <Link className="btn compact pale" href="/passes">
+              {s.managePassesLink}
             </Link>
           )}
           {user.isAdmin && (
@@ -83,6 +92,134 @@ export default async function AccountPage() {
             </Link>
           )}
         </div>
+      </section>
+
+      {/* Four separate passes */}
+      <section className="panel space-y-4" aria-labelledby="account-passes-heading">
+        <div>
+          <div className="kicker">{s.passesKicker}</div>
+          <h2 id="account-passes-heading">{s.passesHeading}</h2>
+          <p className="text-sm opacity-85 !mb-0">
+            {user.isStudentPinAccount
+              ? s.studentAccountFreeNote
+              : s.passesSubtitle}
+          </p>
+        </div>
+
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
+          {PASS_KINDS.map((kind) => {
+            const st = user.passes[kind];
+            const priceInfo = pricing[kind];
+            const isActive = st.active;
+            const isExpired = st.reason === "expired";
+            const isPendingApproval = st.reason === "not-approved";
+            const showBuyButton =
+              !user.isStudentPinAccount &&
+              !isActive &&
+              !isPendingApproval &&
+              priceInfo.hasAnyPrice;
+
+            return (
+              <article
+                key={kind}
+                className="rounded-xl border border-[#d9ded6] bg-[#faf9f4] p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="row between items-start gap-2">
+                    <h3 className="text-base font-semibold !m-0">
+                      {s.passNames[kind]}
+                    </h3>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${
+                        isActive
+                          ? "bg-[#edf6f1] text-[#1F6F54]"
+                          : isExpired
+                            ? "bg-[#fdf3ef] text-[#8A1F11]"
+                            : "bg-[#f0eee6] text-[#506763]"
+                      }`}
+                    >
+                      {isActive ? (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : isExpired || isPendingApproval ? (
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{formatPassStatusLabel(s, st.reason)}</span>
+                    </span>
+                  </div>
+
+                  <p className="text-xs opacity-85 !m-0">
+                    {s.passDescriptions[kind]}
+                  </p>
+
+                  {!user.isStudentPinAccount && (
+                    <dl className="grid grid-cols-2 gap-1 pt-1 text-xs">
+                      <div>
+                        <dt className="opacity-70">{s.planLabel}</dt>
+                        <dd className="font-semibold">
+                          {formatPassPlanLabel(s, st.plan, user.isAdmin)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="opacity-70">{s.expiryLabel}</dt>
+                        <dd className="font-semibold">
+                          {st.expiresAt
+                            ? formatPassesString(
+                                isExpired ? s.endedOn : s.expiresOn,
+                                {
+                                  date: formatPassDate(
+                                    st.expiresAt,
+                                    user.preferredLanguage,
+                                  ),
+                                },
+                              )
+                            : isActive || isPendingApproval
+                              ? s.noExpiry
+                              : "—"}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+
+                  {st.requiresApproval && !user.isStudentPinAccount && (
+                    <p className="text-[11px] opacity-75 !m-0">
+                      {s.requiresApprovalNote}
+                    </p>
+                  )}
+                </div>
+
+                {!user.isStudentPinAccount && !isActive && !isPendingApproval && (
+                  <div className="pt-1">
+                    {showBuyButton ? (
+                      <Link
+                        className="btn compact"
+                        href={priceInfo.returnPath}
+                      >
+                        {isExpired ? s.renewPassButton : s.buyPassButton}
+                      </Link>
+                    ) : (
+                      <span className="text-xs opacity-75">
+                        {s.priceNotSetNote}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+
+        {!user.isStudentPinAccount &&
+          !user.isAdmin &&
+          user.ngoStatus !== "approved" && (
+            <p className="text-xs opacity-85 !mb-0">
+              <strong>{s.ngoKicker}</strong>{" "}
+              <Link href="/publish" className="underline font-semibold">
+                {s.ngoHeading} →
+              </Link>
+            </p>
+          )}
       </section>
 
       <ApiTokensPanel initialTokens={tokens} />

@@ -620,6 +620,7 @@ export function CourseCard({
   enhancedAudioAvailable = false,
   hasPass = false,
   passReason,
+  voicePriceConfigured = false,
   isStudentAccount = false,
   expanded,
   editableUniversities = [],
@@ -635,6 +636,7 @@ export function CourseCard({
   enhancedAudioAvailable?: boolean;
   hasPass?: boolean;
   passReason?: string;
+  voicePriceConfigured?: boolean;
   isStudentAccount?: boolean;
   expanded: boolean;
   editableUniversities?: { id: string; name: string }[];
@@ -1275,6 +1277,7 @@ export function CourseCard({
                         enhancedAudioAvailable={enhancedAudioAvailable}
                         hasPass={hasPass}
                         passReason={passReason}
+                        voicePriceConfigured={voicePriceConfigured}
                         isStudentAccount={isStudentAccount}
                         lowDataActive={lowDataActive}
                         availableLanguages={itemLanguageOptions}
@@ -1480,6 +1483,8 @@ export function CourseCard({
             activeLanguageTag={activeLanguageTag}
             hasPass={hasPass}
             passReason={passReason}
+            voicePriceConfigured={voicePriceConfigured}
+            isStudentAccount={isStudentAccount}
             preferredLanguage={preferredLanguage}
             save={save}
             onNotice={onNotice}

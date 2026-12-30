@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { BuilderPassCheckout } from "@/components/BuilderPassCheckout";
+import { getPassesUiStrings } from "@/lib/passesI18n";
 import {
+  getAllPassPricing,
   isStripeConfigured,
   verifyStripeCheckoutSession,
 } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import { ensureAccount } from "@/lib/vetting";
+import { getAllPassStatuses, grantPass, isStudentPinIdentifier } from "@/lib/vetting";
 
 export default async function BuilderPassPage({
   searchParams,
@@ -15,49 +17,48 @@ export default async function BuilderPassPage({
 }) {
   const params = await searchParams;
   const user = await getSessionUser();
+  const s = getPassesUiStrings(user.preferredLanguage);
 
   if (user.isGuest) {
     return (
       <section className="panel space-y-3 max-w-xl">
-        <div className="kicker">Builder Pass</div>
-        <h1>Sign in to activate a Builder Pass</h1>
-        <p className="text-sm opacity-85">
-          Manual private study is free. Using the AI Prompt to Build feature
-          requires an account and a Builder Pass (separate from a Publisher
-          Pass).
-        </p>
+        <div className="kicker">{s.passNames.builder}</div>
+        <h1>{s.signInToManagePasses}</h1>
+        <p className="text-sm opacity-85">{s.passDescriptions.builder}</p>
         <Link className="btn compact" href="/signin?next=/builder-pass">
-          Sign in via Google
+          {s.signInButton}
         </Link>
       </section>
     );
   }
 
   let justPaid = false;
-  if (params.session_id) {
+  if (params.session_id && !user.isStudentPinAccount) {
     const verification = await verifyStripeCheckoutSession(params.session_id);
     if (verification.paid && verification.pass === "builder") {
-      const db = readDb();
-      const { account } = ensureAccount(
-        db,
-        verification.email || user.email,
-        user.name,
-      );
-      account.builderPaid = true;
-      account.builderPlan =
-        verification.plan === "annual" ? "annual" : "monthly";
-      account.builderPaidAt = new Date().toISOString();
-      account.builderPaymentMethod = "card";
-      account.builderPaymentRef = params.session_id;
-      writeDb(db);
-      user.builderPaid = true;
-      justPaid = true;
+      const targetEmail = (verification.email || user.email).trim().toLowerCase();
+      if (!isStudentPinIdentifier(targetEmail)) {
+        const plan = verification.plan === "annual" ? "annual" : "monthly";
+        const db = readDb();
+        grantPass(db, targetEmail, {
+          kind: "builder",
+          plan,
+          name: user.name,
+          paymentMethod: "card",
+          paymentRef: params.session_id,
+        });
+        writeDb(db);
+        user.passes = getAllPassStatuses(db, user.email);
+        user.builderPaid = user.passes.builder.active;
+        justPaid = true;
+      }
     }
   }
 
   return (
     <BuilderPassCheckout
       user={user}
+      pricingByKind={getAllPassPricing()}
       stripeLive={isStripeConfigured()}
       justPaid={justPaid}
       canceled={params.canceled === "1"}

@@ -12,6 +12,7 @@ import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getAdminTtsUsageReport } from "@/lib/tts/service";
 import type { CreatorStatus } from "@/lib/types";
+import { getAllPassStatuses } from "@/lib/vetting";
 
 const STATUS_ORDER: Record<CreatorStatus, number> = {
   pending: 0,
@@ -41,6 +42,7 @@ export default async function AdminPage() {
   const accounts = Object.values(db.accounts ?? {})
     .map((acc) => ({
       ...acc,
+      passStatuses: getAllPassStatuses(db, acc.email),
       universityCount: db.universities.filter(
         (u) => u.ownerEmail === acc.email,
       ).length,
@@ -79,6 +81,7 @@ export default async function AdminPage() {
       <AdminVettingPanel
         initialAccounts={accounts}
         currentAdminEmail={user.email}
+        languageTag={user.preferredLanguage}
       />
       <AdminCreditsPanel
         initialUserSummaries={creditSummaries}

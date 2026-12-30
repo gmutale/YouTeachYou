@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Award, KeyRound, MailCheck, UserPlus } from "lucide-react";
+import { formatPassesString, getPassesUiStrings } from "@/lib/passesI18n";
 import type { Certificate } from "@/lib/types";
 import { CertificatesPanel } from "./CertificatesPanel";
 
@@ -53,13 +55,24 @@ export function StudentManager({
   universityId,
   isOwner,
   minPinLength = 6,
+  canIssueCertificates = true,
+  certificatesPassReason,
+  certificatesPriceConfigured = false,
+  isStudentAccount = false,
+  languageTag,
   onNotice,
 }: {
   universityId: string;
   isOwner: boolean;
   minPinLength?: number;
+  canIssueCertificates?: boolean;
+  certificatesPassReason?: string;
+  certificatesPriceConfigured?: boolean;
+  isStudentAccount?: boolean;
+  languageTag?: string;
   onNotice: (msg: string) => void;
 }) {
+  const passStrings = getPassesUiStrings(languageTag);
   const [learners, setLearners] = useState<LearnerRow[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [studentId, setStudentId] = useState("");
@@ -355,6 +368,35 @@ export function StudentManager({
                               <Award size={13} aria-hidden="true" />
                               Confirm completion &amp; issue certificate
                             </div>
+                            {!canIssueCertificates ? (
+                              <div className="text-xs space-y-1" role="status">
+                                <p className="!my-0 opacity-85">
+                                  {certificatesPassReason === "expired"
+                                    ? passStrings.lockedCertExpiredNote
+                                    : certificatesPassReason === "not-approved"
+                                      ? passStrings.lockedCertPendingNote
+                                      : passStrings.lockedCertNote}
+                                </p>
+                                {!isStudentAccount &&
+                                  certificatesPriceConfigured &&
+                                  certificatesPassReason !== "not-approved" && (
+                                    <Link
+                                      href="/passes?pass=certificates"
+                                      className="underline font-semibold"
+                                    >
+                                      {formatPassesString(
+                                        passStrings.buyThisPassLink,
+                                        {
+                                          pass: passStrings.passNames
+                                            .certificates,
+                                        },
+                                      )}{" "}
+                                      →
+                                    </Link>
+                                  )}
+                              </div>
+                            ) : (
+                              <>
                             <textarea
                               rows={2}
                               value={certSummaryByKey[cKey] ?? ""}
@@ -436,6 +478,8 @@ export function StudentManager({
                                 Issue certificate
                               </button>
                             </div>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>

@@ -2,9 +2,19 @@
 
 import { useState } from "react";
 import { CheckCircle2, Clock, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { CreatorStatus, UserAccount } from "@/lib/types";
+import {
+  formatPassDate,
+  formatPassesString,
+  formatPassPlanLabel,
+  formatPassStatusLabel,
+  getPassesUiStrings,
+} from "@/lib/passesI18n";
+import { PASS_KINDS } from "@/lib/payments";
+import type { CreatorStatus, PassKind, PassPlan, UserAccount } from "@/lib/types";
+import type { PassStatus } from "@/lib/vetting";
 
 export interface AccountSummary extends UserAccount {
+  passStatuses?: Record<PassKind, PassStatus>;
   universityCount: number;
   streamCount: number;
   goalCount: number;
@@ -13,12 +23,15 @@ export interface AccountSummary extends UserAccount {
 interface AdminVettingPanelProps {
   initialAccounts: AccountSummary[];
   currentAdminEmail: string;
+  languageTag?: string;
 }
 
 export function AdminVettingPanel({
   initialAccounts,
   currentAdminEmail,
+  languageTag,
 }: AdminVettingPanelProps) {
+  const s = getPassesUiStrings(languageTag);
   const [accounts, setAccounts] = useState<AccountSummary[]>(initialAccounts);
   const [filter, setFilter] = useState<"all" | CreatorStatus>("all");
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -37,7 +50,15 @@ export function AdminVettingPanel({
 
   async function updateAccount(
     email: string,
-    payload: { status?: CreatorStatus; ngoStatus?: "approved" | "rejected" },
+    payload: {
+      status?: CreatorStatus;
+      ngoStatus?: "approved" | "rejected";
+      passAction?: {
+        kind: PassKind;
+        action: "grant" | "extend" | "revoke";
+        plan?: PassPlan;
+      };
+    },
   ) {
     setBusyEmail(email);
     setError(null);
@@ -52,7 +73,7 @@ export function AdminVettingPanel({
         }),
       });
       const data = (await res.json()) as {
-        account?: UserAccount;
+        account?: AccountSummary;
         error?: string;
       };
       if (!res.ok || !data.account) {
@@ -74,10 +95,12 @@ export function AdminVettingPanel({
       <div className="section-head">
         <div>
           <div className="kicker">Administrator Vetting</div>
-          <h1>Creator Approvals</h1>
+          <h1>Creator Approvals &amp; Passes</h1>
           <p>
             New members can join and create private content immediately, but
-            cannot publish or share with others until approved here.
+            cannot publish or issue certificates until approved here. Grant,
+            extend, or revoke each pass separately below; approving a
+            not-for-profit grants all four passes free.
           </p>
         </div>
       </div>
@@ -114,9 +137,14 @@ export function AdminVettingPanel({
         ) : (
           visible.map((acc) => {
             const isSelf = acc.email === currentAdminEmail;
+            const isStudentAccount = acc.email
+              .trim()
+              .toLowerCase()
+              .startsWith("student:");
+            const isAdminAcc = acc.role === "admin";
             return (
               <section key={acc.email} className="panel space-y-3">
-                <div className="row between">
+                <div className="row between flow">
                   <div>
                     <div className="kicker">
                       {acc.role.toUpperCase()} · {acc.status.toUpperCase()}
@@ -132,35 +160,28 @@ export function AdminVettingPanel({
                   <div className="row">
                     {acc.status === "approved" && (
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1F6F54]">
-                        <CheckCircle2 className="h-4 w-4" /> Approved
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />{" "}
+                        Approved
                       </span>
                     )}
                     {acc.status === "pending" && (
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#D94E28]">
-                        <Clock className="h-4 w-4" /> Pending Vetting
+                        <Clock className="h-4 w-4" aria-hidden="true" /> Pending
+                        Vetting
                       </span>
                     )}
                     {acc.status === "suspended" && (
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#8A1F11]">
-                        <ShieldAlert className="h-4 w-4" /> Suspended
+                        <ShieldAlert className="h-4 w-4" aria-hidden="true" />{" "}
+                        Suspended
                       </span>
                     )}
                   </div>
                 </div>
 
-                <p className="text-xs opacity-80">
+                <p className="text-xs opacity-80 !my-0">
                   Private/created items: {acc.universityCount} universities ·{" "}
-                  {acc.streamCount} lectures · {acc.goalCount} goals ·{" "}
-                  Publisher Pass:{" "}
-                  <strong>
-                    {acc.publisherPlan === "ngo-free"
-                      ? "Free NGO Pass"
-                      : acc.publishingPaid
-                        ? "Paid"
-                        : "Unpaid"}
-                  </strong>{" "}
-                  · Builder Pass:{" "}
-                  <strong>{acc.builderPaid ? "Paid" : "Unpaid"}</strong>
+                  {acc.streamCount} lectures · {acc.goalCount} goals
                   {acc.ngoStatus && acc.ngoStatus !== "none" && (
                     <>
                       {" "}
@@ -187,10 +208,161 @@ export function AdminVettingPanel({
                   )}
                 </p>
 
+                {/* Per-pass status & admin controls */}
+                {isStudentAccount ? (
+                  <p className="text-xs opacity-75 !my-0">
+                    {s.adminStudentNoPasses}
+                  </p>
+                ) : (
+                  <div className="grid gap-2 grid-cols-1 sm:grid-cols-2">
+                    {PASS_KINDS.map((kind) => {
+                      const st = acc.passStatuses?.[kind];
+                      const active = Boolean(st?.active);
+                      const isExpired = st?.reason === "expired";
+                      const hasRecord =
+                        active ||
+                        st?.reason === "not-approved" ||
+                        Boolean(acc.passes?.[kind]?.active);
+                      return (
+                        <div
+                          key={kind}
+                          className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-2.5 space-y-1.5 text-xs"
+                        >
+                          <div className="row between items-center gap-2">
+                            <strong>{s.passNames[kind]}</strong>
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-semibold ${
+                                active
+                                  ? "bg-[#edf6f1] text-[#1F6F54]"
+                                  : isExpired
+                                    ? "bg-[#fdf3ef] text-[#8A1F11]"
+                                    : "bg-[#f0eee6] text-[#506763]"
+                              }`}
+                            >
+                              {st
+                                ? formatPassStatusLabel(s, st.reason)
+                                : s.statusNotActive}
+                            </span>
+                          </div>
+                          <div className="opacity-80">
+                            {s.planLabel}:{" "}
+                            <strong>
+                              {formatPassPlanLabel(s, st?.plan, isAdminAcc)}
+                            </strong>{" "}
+                            · {s.expiryLabel}:{" "}
+                            <strong>
+                              {st?.expiresAt
+                                ? formatPassesString(
+                                    isExpired ? s.endedOn : s.expiresOn,
+                                    {
+                                      date: formatPassDate(
+                                        st.expiresAt,
+                                        languageTag,
+                                      ),
+                                    },
+                                  )
+                                : hasRecord || isAdminAcc
+                                  ? s.noExpiry
+                                  : "—"}
+                            </strong>
+                          </div>
+                          {!isAdminAcc && (
+                            <div
+                              className="row flow pt-0.5"
+                              role="group"
+                              aria-label={`${s.passNames[kind]} actions for ${acc.email}`}
+                            >
+                              <button
+                                type="button"
+                                disabled={busyEmail === acc.email}
+                                onClick={() =>
+                                  updateAccount(acc.email, {
+                                    passAction: {
+                                      kind,
+                                      action: "grant",
+                                      plan: "monthly",
+                                    },
+                                  })
+                                }
+                                className="btn compact pale"
+                              >
+                                {s.adminGrantMonthly}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyEmail === acc.email}
+                                onClick={() =>
+                                  updateAccount(acc.email, {
+                                    passAction: {
+                                      kind,
+                                      action: "grant",
+                                      plan: "annual",
+                                    },
+                                  })
+                                }
+                                className="btn compact pale"
+                              >
+                                {s.adminGrantAnnual}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyEmail === acc.email}
+                                onClick={() =>
+                                  updateAccount(acc.email, {
+                                    passAction: {
+                                      kind,
+                                      action: "extend",
+                                      plan: "monthly",
+                                    },
+                                  })
+                                }
+                                className="btn compact pale"
+                              >
+                                {s.adminExtendMonth}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyEmail === acc.email}
+                                onClick={() =>
+                                  updateAccount(acc.email, {
+                                    passAction: {
+                                      kind,
+                                      action: "extend",
+                                      plan: "annual",
+                                    },
+                                  })
+                                }
+                                className="btn compact pale"
+                              >
+                                {s.adminExtendYear}
+                              </button>
+                              {hasRecord && (
+                                <button
+                                  type="button"
+                                  disabled={busyEmail === acc.email}
+                                  onClick={() =>
+                                    updateAccount(acc.email, {
+                                      passAction: { kind, action: "revoke" },
+                                    })
+                                  }
+                                  className="text-link text-xs text-[#8A1F11]"
+                                >
+                                  {s.adminRevoke}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {!isSelf && (
                   <div className="row flow">
                     <input
                       type="text"
+                      aria-label={`Vetting note for ${acc.email}`}
                       value={notes[acc.email] ?? acc.reviewNote ?? ""}
                       onChange={(e) =>
                         setNotes((prev) => ({
@@ -201,7 +373,7 @@ export function AdminVettingPanel({
                       placeholder="Optional vetting note..."
                       className="flex-1 min-w-48"
                     />
-                    {acc.ngoStatus === "pending" && (
+                    {acc.ngoStatus === "pending" && !isStudentAccount && (
                       <>
                         <button
                           type="button"
@@ -211,7 +383,7 @@ export function AdminVettingPanel({
                           }
                           className="btn compact"
                         >
-                          Approve NGO (Free Pass)
+                          {s.adminApproveNgoAllFour}
                         </button>
                         <button
                           type="button"
@@ -221,7 +393,7 @@ export function AdminVettingPanel({
                           }
                           className="btn compact pale"
                         >
-                          Reject NGO
+                          {s.adminRejectNgo}
                         </button>
                       </>
                     )}
@@ -234,8 +406,11 @@ export function AdminVettingPanel({
                         }
                         className="btn compact"
                       >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        Approve to Publish
+                        <ShieldCheck
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Approve Creator
                       </button>
                     )}
                     {acc.status !== "suspended" && (

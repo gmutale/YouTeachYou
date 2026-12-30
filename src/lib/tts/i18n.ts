@@ -65,10 +65,10 @@ const EN: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Turning this on sends lesson text to ElevenLabs to make the audio. Your device voice stays free and offline.",
   enhancedVoicePassNote:
-    "Enhanced voice (ElevenLabs) comes with an active pass. Your device voice and teacher recordings stay free.",
-  enhancedVoicePassLink: "Learn about passes",
+    "Enhanced voice (ElevenLabs) requires an Enhanced Voice Pass. Your device voice and teacher recordings stay free.",
+  enhancedVoicePassLink: "Buy Enhanced Voice Pass",
   enhancedVoicePassExpiredNote:
-    "Your pass has ended, so read-aloud has switched back to your device voice.",
+    "Your Enhanced Voice Pass has ended, so read-aloud has switched back to your device voice.",
   enhancedVoiceUnsupportedLanguage:
     "ElevenLabs does not support {language}. Your device voice or teacher audio will be used instead.",
   enhancedVoiceLoading: "Preparing enhanced audio…",
@@ -132,10 +132,10 @@ const ES: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Al activar esta opción, el texto de la lección se envía a ElevenLabs para crear el audio. La voz del dispositivo sigue siendo gratuita y sin conexión.",
   enhancedVoicePassNote:
-    "La voz mejorada (ElevenLabs) viene con un pase activo. La voz del dispositivo y las grabaciones del docente siguen siendo gratuitas.",
-  enhancedVoicePassLink: "Ver información de pases",
+    "La voz mejorada (ElevenLabs) requiere un Pase de Voz Mejorada. La voz del dispositivo y las grabaciones del docente siguen siendo gratuitas.",
+  enhancedVoicePassLink: "Comprar Pase de Voz Mejorada",
   enhancedVoicePassExpiredNote:
-    "Tu pase ha finalizado, por lo que la lectura volvió a la voz del dispositivo.",
+    "Tu Pase de Voz Mejorada ha finalizado, por lo que la lectura volvió a la voz del dispositivo.",
   enhancedVoiceUnsupportedLanguage:
     "ElevenLabs no admite {language}. Se usará la voz del dispositivo o el audio del docente.",
   enhancedVoiceLoading: "Preparando audio mejorado…",
@@ -199,10 +199,10 @@ const FR: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Activer cette option envoie le texte de la leçon à ElevenLabs pour créer l'audio. La voix de l'appareil reste gratuite et hors ligne.",
   enhancedVoicePassNote:
-    "La voix améliorée (ElevenLabs) nécessite un pass actif. La voix de l'appareil et les enregistrements restent gratuits.",
-  enhancedVoicePassLink: "En savoir plus sur les pass",
+    "La voix améliorée (ElevenLabs) nécessite un Pass Voix Améliorée. La voix de l'appareil et les enregistrements restent gratuits.",
+  enhancedVoicePassLink: "Acheter le Pass Voix Améliorée",
   enhancedVoicePassExpiredNote:
-    "Votre pass a expiré ; la lecture est repassée sur la voix de l'appareil.",
+    "Votre Pass Voix Améliorée a expiré ; la lecture est repassée sur la voix de l'appareil.",
   enhancedVoiceUnsupportedLanguage:
     "ElevenLabs ne prend pas en charge {language}. La voix de l'appareil ou l'audio de l'enseignant sera utilisé.",
   enhancedVoiceLoading: "Préparation de l'audio amélioré…",
@@ -266,10 +266,10 @@ const PT: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Ativar esta opção envia o texto da lição para a ElevenLabs gerar o áudio. A voz do dispositivo continua gratuita e offline.",
   enhancedVoicePassNote:
-    "A voz aprimorada (ElevenLabs) faz parte de um passe ativo. A voz do dispositivo e as gravações do professor continuam gratuitas.",
-  enhancedVoicePassLink: "Saiba mais sobre passes",
+    "A voz aprimorada (ElevenLabs) requer um Passe de Voz Melhorada. A voz do dispositivo e as gravações do professor continuam gratuitas.",
+  enhancedVoicePassLink: "Comprar Passe de Voz Melhorada",
   enhancedVoicePassExpiredNote:
-    "Seu passe terminou, então a leitura voltou para a voz do dispositivo.",
+    "Seu Passe de Voz Melhorada terminou, então a leitura voltou para a voz do dispositivo.",
   enhancedVoiceUnsupportedLanguage:
     "A ElevenLabs não oferece suporte para {language}. Será usada a voz do dispositivo ou o áudio do professor.",
   enhancedVoiceLoading: "Preparando áudio aprimorado…",
@@ -333,10 +333,10 @@ const SW: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Kuiwasha kutatuma maandishi ya somo kwa ElevenLabs ili kutengeneza sauti. Sauti ya kifaa inabaki bure na bila mtandao.",
   enhancedVoicePassNote:
-    "Sauti iliyoboreshwa (ElevenLabs) inahitaji pasi hai. Sauti ya kifaa na rekodi za mwalimu zinabaki bure.",
-  enhancedVoicePassLink: "Jifunze kuhusu pasi",
+    "Sauti iliyoboreshwa (ElevenLabs) inahitaji Pasi ya Sauti Bora. Sauti ya kifaa na rekodi za mwalimu zinabaki bure.",
+  enhancedVoicePassLink: "Nunua Pasi ya Sauti Bora",
   enhancedVoicePassExpiredNote:
-    "Pasi yako imeisha, hivyo usomaji umerudi kwenye sauti ya kifaa.",
+    "Pasi yako ya Sauti Bora imeisha, hivyo usomaji umerudi kwenye sauti ya kifaa.",
   enhancedVoiceUnsupportedLanguage:
     "ElevenLabs haitumii {language}. Sauti ya kifaa au rekodi ya mwalimu itatumika badala yake.",
   enhancedVoiceLoading: "Inaandaa sauti iliyoboreshwa…",
@@ -400,10 +400,10 @@ const NY: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Kuyatsa izi kumatumiza mawu a phunziro ku ElevenLabs kuti apange mawu omvera. Mawu a chipangizo amakhalabe aulere komanso opanda intaneti.",
   enhancedVoicePassNote:
-    "Mawu owongoleredwa (ElevenLabs) amafuna pasipoti yogwira ntchito. Mawu a chipangizo ndi mawu a mphunzitsi amakhalabe aulere.",
-  enhancedVoicePassLink: "Dziwani za mapasi",
+    "Mawu owongoleredwa (ElevenLabs) amafuna Chiphaso cha Mawu Abwino. Mawu a chipangizo ndi mawu a mphunzitsi amakhalabe aulere.",
+  enhancedVoicePassLink: "Gulani Chiphaso cha Mawu Abwino",
   enhancedVoicePassExpiredNote:
-    "Pasi yanu yatha, choncho kuwerenga kwabwerera ku mawu a chipangizo.",
+    "Chiphaso chanu cha Mawu Abwino chatha, choncho kuwerenga kwabwerera ku mawu a chipangizo.",
   enhancedVoiceUnsupportedLanguage:
     "ElevenLabs sikugwira ntchito ndi {language}. Mawu a chipangizo kapena a mphunzitsi adzagwiritsidwa ntchito.",
   enhancedVoiceLoading: "Kukonza mawu owongoleredwa…",
@@ -467,10 +467,10 @@ const BEM: TtsUiStrings = {
   enhancedVoicePrivacyNote:
     "Ukusonta ici kulatuma amashiwi yelisambililo kuli ElevenLabs pakupanga ishiwi. Ishiwi lya cipe licili cabupe kabili tabalefwaya intaneti.",
   enhancedVoicePassNote:
-    "Ishiwi ilisuma (ElevenLabs) lilefwaya pasi iibomba. Ishiwi lya cipe na mashiwi ya kafundisha yacili cabupe.",
-  enhancedVoicePassLink: "Sambilileni pa mapasi",
+    "Ishiwi ilisuma (ElevenLabs) lilefwaya Cipaso ca Ishiwi Ilisuma. Ishiwi lya cipe na mashiwi ya kafundisha yacili cabupe.",
+  enhancedVoicePassLink: "Shitani Cipaso ca Ishiwi Ilisuma",
   enhancedVoicePassExpiredNote:
-    "Pasi yenu yapwa, eico ukubelenga kwabwelela ku ishiwi lya cipe.",
+    "Cipaso cenu ca Ishiwi Ilisuma capwa, eico ukubelenga kwabwelela ku ishiwi lya cipe.",
   enhancedVoiceUnsupportedLanguage:
     "ElevenLabs taibomba mu ci{language}. Ishiwi lya cipe nelyo lya kafundisha e likabomfiwa.",
   enhancedVoiceLoading: "Tulepekanya ishiwi ilisuma…",

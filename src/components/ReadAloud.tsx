@@ -104,6 +104,7 @@ interface ReadAloudBlockProps {
   enhancedAudioAvailable?: boolean;
   hasPass?: boolean;
   passReason?: string;
+  voicePriceConfigured?: boolean;
   isStudentAccount?: boolean;
   lowDataActive?: boolean;
   offlineEnhancedAudio?: OfflineEnhancedAudio;
@@ -222,6 +223,7 @@ export function ReadAloudBlock({
   enhancedAudioAvailable = false,
   hasPass = false,
   passReason,
+  voicePriceConfigured = false,
   isStudentAccount = false,
   lowDataActive = false,
   offlineEnhancedAudio,
@@ -1495,8 +1497,8 @@ export function ReadAloudBlock({
           {passReason === "expired"
             ? ttsStrings.enhancedVoicePassExpiredNote
             : ttsStrings.enhancedVoicePassNote}{" "}
-          {!isStudentAccount && (
-            <Link href="/publish" className="underline font-medium">
+          {!isStudentAccount && voicePriceConfigured && (
+            <Link href="/passes?pass=voice" className="underline font-medium">
               {ttsStrings.enhancedVoicePassLink}
             </Link>
           )}
@@ -1636,6 +1638,7 @@ export function ReadAloudSettings({
   enhancedAudioAvailable = false,
   hasPass = false,
   passReason,
+  voicePriceConfigured = false,
   isStudentAccount = false,
 }: {
   preferredLanguage?: string;
@@ -1646,6 +1649,7 @@ export function ReadAloudSettings({
   enhancedAudioAvailable?: boolean;
   hasPass?: boolean;
   passReason?: string;
+  voicePriceConfigured?: boolean;
   isStudentAccount?: boolean;
 }) {
   const ttsStrings = useMemo(
@@ -1813,8 +1817,8 @@ export function ReadAloudSettings({
                   ? ttsStrings.enhancedVoicePassExpiredNote
                   : ttsStrings.enhancedVoicePassNote}
               </p>
-              {!isStudentAccount && (
-                <Link href="/publish" className="text-link text-xs">
+              {!isStudentAccount && voicePriceConfigured && (
+                <Link href="/passes?pass=voice" className="text-link text-xs">
                   {ttsStrings.enhancedVoicePassLink} →
                 </Link>
               )}
