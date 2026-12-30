@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import { computePassExpiry, PASS_KINDS } from "./payments.ts";
 import {
   SEED_AUTHORS,
   SEED_GOALS,
   SEED_STREAMS,
   SEED_UNIVERSITIES,
 } from "./seed.ts";
-import type { Database, UploadScope } from "./types.ts";
+import type { Database, PassKind, UploadScope, UserPassRecord } from "./types.ts";
 import { extractUploadFilename } from "./uploads.ts";
+import { getAdminEmails, isStudentPinIdentifier } from "./vetting.ts";
 
 const EXT_TO_MIME: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -198,6 +200,209 @@ export function migrateLegacyUploads(
     added: filenames.length,
     byScope,
     filenames,
+  };
+}
+
+export interface PassMigrationResult {
+  changed: boolean;
+  migratedAccounts: number;
+  byCategory: {
+    admins: number;
+    ngo: number;
+    publisherHolders: number;
+    builderHolders: number;
+  };
+  migratedSwapOffers: number;
+  migratedSwapRequests: number;
+  accountEmails: string[];
+}
+
+/**
+ * Idempotent migration from the two-pass schema (`publishingPaid` / `builderPaid`)
+ * to the four-pass schema (`account.passes.{publishing,voice,certificates,builder}`):
+ * - Current Publisher Pass holders receive Publishing, Enhanced Voice, and Certificate
+ *   passes with their existing plan and expiry date.
+ * - Approved not-for-profit pass holders receive all four passes (Builder included).
+ * - Current Builder Pass holders keep Builder with expiry set to one full plan length
+ *   from the migration date (preserving any already-recorded expiry).
+ * - Site admins keep all four passes.
+ * - Existing `publisher-pass` credit swap offers and requests migrate to `publishing-pass`.
+ */
+export function migratePasses(
+  db: Database,
+  options?: {
+    now?: Date | number;
+    adminEmails?: string[];
+  },
+): PassMigrationResult {
+  const nowMs =
+    typeof options?.now === "number"
+      ? options.now
+      : options?.now instanceof Date
+        ? options.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const adminSet = new Set(
+    (options?.adminEmails ?? getAdminEmails()).map((e) => e.trim().toLowerCase()),
+  );
+
+  const byCategory = {
+    admins: 0,
+    ngo: 0,
+    publisherHolders: 0,
+    builderHolders: 0,
+  };
+  const accountEmails: string[] = [];
+
+  for (const [key, acc] of Object.entries(db.accounts ?? {})) {
+    const email = (acc.email || key).trim().toLowerCase();
+    if (!email || isStudentPinIdentifier(email)) continue;
+
+    const isAdmin = acc.role === "admin" || adminSet.has(email);
+    const isNgo =
+      (acc.ngoStatus === "approved" || acc.publisherPlan === "ngo-free") &&
+      acc.publishingPaid !== false;
+    const hasLegacyPublisher = Boolean(acc.publishingPaid) && !isNgo;
+    const hasLegacyBuilder = Boolean(acc.builderPaid);
+
+    let accountChanged = false;
+    const ensurePassesMap = (): Partial<Record<PassKind, UserPassRecord>> => {
+      if (!acc.passes) {
+        acc.passes = {};
+      }
+      return acc.passes;
+    };
+
+    if (isAdmin) {
+      let adminAdded = false;
+      const passes = ensurePassesMap();
+      for (const kind of PASS_KINDS) {
+        if (!passes[kind]) {
+          passes[kind] = {
+            active: true,
+            paidAt:
+              kind === "builder"
+                ? acc.builderPaidAt || acc.paidAt || nowIso
+                : acc.paidAt || nowIso,
+          };
+          adminAdded = true;
+          accountChanged = true;
+        }
+      }
+      if (adminAdded) byCategory.admins += 1;
+    } else if (isNgo) {
+      let ngoAdded = false;
+      const passes = ensurePassesMap();
+      for (const kind of PASS_KINDS) {
+        if (!passes[kind]) {
+          passes[kind] = {
+            active: true,
+            plan: "ngo-free",
+            ...(acc.paidAt ? { paidAt: acc.paidAt } : {}),
+            ...(acc.publisherPassExpiresAt
+              ? { expiresAt: acc.publisherPassExpiresAt }
+              : {}),
+            ...(acc.paymentMethod ? { paymentMethod: acc.paymentMethod } : {}),
+            paymentRef: acc.paymentRef || "ngo-free",
+          };
+          ngoAdded = true;
+          accountChanged = true;
+        }
+      }
+      if (!acc.builderPaid) {
+        acc.builderPaid = true;
+        acc.builderPlan = acc.builderPlan ?? "ngo-free";
+        accountChanged = true;
+      }
+      if (ngoAdded) byCategory.ngo += 1;
+    } else {
+      if (hasLegacyPublisher) {
+        let pubAdded = false;
+        const passes = ensurePassesMap();
+        const plan = acc.publisherPlan ?? "monthly";
+        for (const kind of ["publishing", "voice", "certificates"] as const) {
+          if (!passes[kind]) {
+            passes[kind] = {
+              active: true,
+              plan,
+              ...(acc.paidAt ? { paidAt: acc.paidAt } : {}),
+              ...(acc.publisherPassExpiresAt
+                ? { expiresAt: acc.publisherPassExpiresAt }
+                : {}),
+              ...(acc.paymentMethod ? { paymentMethod: acc.paymentMethod } : {}),
+              ...(acc.paymentRef ? { paymentRef: acc.paymentRef } : {}),
+            };
+            pubAdded = true;
+            accountChanged = true;
+          }
+        }
+        if (pubAdded) byCategory.publisherHolders += 1;
+      }
+
+      if (hasLegacyBuilder) {
+        const passes = ensurePassesMap();
+        if (!passes.builder) {
+          const plan = acc.builderPlan === "annual" ? "annual" : "monthly";
+          const expiresAt =
+            acc.builderPassExpiresAt || computePassExpiry(plan, nowMs);
+          passes.builder = {
+            active: true,
+            plan,
+            ...(acc.builderPaidAt ? { paidAt: acc.builderPaidAt } : {}),
+            expiresAt,
+            ...(acc.builderPaymentMethod
+              ? { paymentMethod: acc.builderPaymentMethod }
+              : {}),
+            ...(acc.builderPaymentRef
+              ? { paymentRef: acc.builderPaymentRef }
+              : {}),
+          };
+          acc.builderPassExpiresAt = expiresAt;
+          byCategory.builderHolders += 1;
+          accountChanged = true;
+        } else if (passes.builder.active && !passes.builder.expiresAt && passes.builder.plan !== "ngo-free") {
+          const plan = passes.builder.plan === "annual" ? "annual" : "monthly";
+          const expiresAt =
+            acc.builderPassExpiresAt || computePassExpiry(plan, nowMs);
+          passes.builder.expiresAt = expiresAt;
+          acc.builderPassExpiresAt = expiresAt;
+          byCategory.builderHolders += 1;
+          accountChanged = true;
+        }
+      }
+    }
+
+    if (accountChanged) {
+      accountEmails.push(email);
+    }
+  }
+
+  let migratedSwapOffers = 0;
+  for (const offer of db.creditSwapOffers ?? []) {
+    if (offer.category === "publisher-pass") {
+      offer.category = "publishing-pass";
+      migratedSwapOffers += 1;
+    }
+  }
+
+  let migratedSwapRequests = 0;
+  for (const req of db.creditSwapRequests ?? []) {
+    if (req.category === "publisher-pass") {
+      req.category = "publishing-pass";
+      migratedSwapRequests += 1;
+    }
+  }
+
+  return {
+    changed:
+      accountEmails.length > 0 ||
+      migratedSwapOffers > 0 ||
+      migratedSwapRequests > 0,
+    migratedAccounts: accountEmails.length,
+    byCategory,
+    migratedSwapOffers,
+    migratedSwapRequests,
+    accountEmails,
   };
 }
 

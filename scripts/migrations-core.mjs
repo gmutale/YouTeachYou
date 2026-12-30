@@ -272,3 +272,215 @@ export function removeDemoContentCore(db) {
     },
   };
 }
+
+const DEFAULT_ADMINS = ["gmutale@gmail.com", "scholar@youteachyou.edu"];
+const PASS_KINDS = ["publishing", "voice", "certificates", "builder"];
+
+function getAdminEmailsCore(env = process.env) {
+  const raw = env?.YTY_ADMIN_EMAILS;
+  if (!raw || !raw.trim()) return DEFAULT_ADMINS;
+  return raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function computePassExpiryCore(plan, fromMs) {
+  const base = new Date(fromMs);
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth();
+  const day = base.getUTCDate();
+  const targetYear = plan === "annual" ? year + 1 : year;
+  const targetMonth = plan === "annual" ? month : month + 1;
+  const lastDayOfTarget = new Date(
+    Date.UTC(targetYear, targetMonth + 1, 0),
+  ).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTarget);
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      clampedDay,
+      base.getUTCHours(),
+      base.getUTCMinutes(),
+      base.getUTCSeconds(),
+      base.getUTCMilliseconds(),
+    ),
+  ).toISOString();
+}
+
+export function migratePassesCore(db, options = {}) {
+  const nowMs =
+    typeof options.now === "number"
+      ? options.now
+      : options.now instanceof Date
+        ? options.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const adminSet = new Set(
+    (options.adminEmails ?? getAdminEmailsCore(options.env)).map((e) =>
+      e.trim().toLowerCase(),
+    ),
+  );
+
+  const byCategory = {
+    admins: 0,
+    ngo: 0,
+    publisherHolders: 0,
+    builderHolders: 0,
+  };
+  const accountEmails = [];
+
+  for (const [key, acc] of Object.entries(db.accounts ?? {})) {
+    const email = String(acc.email || key).trim().toLowerCase();
+    if (!email || email.startsWith("student:")) continue;
+
+    const isAdmin = acc.role === "admin" || adminSet.has(email);
+    const isNgo =
+      (acc.ngoStatus === "approved" || acc.publisherPlan === "ngo-free") &&
+      acc.publishingPaid !== false;
+    const hasLegacyPublisher = Boolean(acc.publishingPaid) && !isNgo;
+    const hasLegacyBuilder = Boolean(acc.builderPaid);
+
+    let accountChanged = false;
+    const ensurePassesMap = () => {
+      if (!acc.passes) acc.passes = {};
+      return acc.passes;
+    };
+
+    if (isAdmin) {
+      let adminAdded = false;
+      const passes = ensurePassesMap();
+      for (const kind of PASS_KINDS) {
+        if (!passes[kind]) {
+          passes[kind] = {
+            active: true,
+            paidAt:
+              kind === "builder"
+                ? acc.builderPaidAt || acc.paidAt || nowIso
+                : acc.paidAt || nowIso,
+          };
+          adminAdded = true;
+          accountChanged = true;
+        }
+      }
+      if (adminAdded) byCategory.admins += 1;
+    } else if (isNgo) {
+      let ngoAdded = false;
+      const passes = ensurePassesMap();
+      for (const kind of PASS_KINDS) {
+        if (!passes[kind]) {
+          passes[kind] = {
+            active: true,
+            plan: "ngo-free",
+            ...(acc.paidAt ? { paidAt: acc.paidAt } : {}),
+            ...(acc.publisherPassExpiresAt
+              ? { expiresAt: acc.publisherPassExpiresAt }
+              : {}),
+            ...(acc.paymentMethod ? { paymentMethod: acc.paymentMethod } : {}),
+            paymentRef: acc.paymentRef || "ngo-free",
+          };
+          ngoAdded = true;
+          accountChanged = true;
+        }
+      }
+      if (!acc.builderPaid) {
+        acc.builderPaid = true;
+        acc.builderPlan = acc.builderPlan ?? "ngo-free";
+        accountChanged = true;
+      }
+      if (ngoAdded) byCategory.ngo += 1;
+    } else {
+      if (hasLegacyPublisher) {
+        let pubAdded = false;
+        const passes = ensurePassesMap();
+        const plan = acc.publisherPlan ?? "monthly";
+        for (const kind of ["publishing", "voice", "certificates"]) {
+          if (!passes[kind]) {
+            passes[kind] = {
+              active: true,
+              plan,
+              ...(acc.paidAt ? { paidAt: acc.paidAt } : {}),
+              ...(acc.publisherPassExpiresAt
+                ? { expiresAt: acc.publisherPassExpiresAt }
+                : {}),
+              ...(acc.paymentMethod ? { paymentMethod: acc.paymentMethod } : {}),
+              ...(acc.paymentRef ? { paymentRef: acc.paymentRef } : {}),
+            };
+            pubAdded = true;
+            accountChanged = true;
+          }
+        }
+        if (pubAdded) byCategory.publisherHolders += 1;
+      }
+
+      if (hasLegacyBuilder) {
+        const passes = ensurePassesMap();
+        if (!passes.builder) {
+          const plan = acc.builderPlan === "annual" ? "annual" : "monthly";
+          const expiresAt =
+            acc.builderPassExpiresAt || computePassExpiryCore(plan, nowMs);
+          passes.builder = {
+            active: true,
+            plan,
+            ...(acc.builderPaidAt ? { paidAt: acc.builderPaidAt } : {}),
+            expiresAt,
+            ...(acc.builderPaymentMethod
+              ? { paymentMethod: acc.builderPaymentMethod }
+              : {}),
+            ...(acc.builderPaymentRef
+              ? { paymentRef: acc.builderPaymentRef }
+              : {}),
+          };
+          acc.builderPassExpiresAt = expiresAt;
+          byCategory.builderHolders += 1;
+          accountChanged = true;
+        } else if (
+          passes.builder.active &&
+          !passes.builder.expiresAt &&
+          passes.builder.plan !== "ngo-free"
+        ) {
+          const plan = passes.builder.plan === "annual" ? "annual" : "monthly";
+          const expiresAt =
+            acc.builderPassExpiresAt || computePassExpiryCore(plan, nowMs);
+          passes.builder.expiresAt = expiresAt;
+          acc.builderPassExpiresAt = expiresAt;
+          byCategory.builderHolders += 1;
+          accountChanged = true;
+        }
+      }
+    }
+
+    if (accountChanged) {
+      accountEmails.push(email);
+    }
+  }
+
+  let migratedSwapOffers = 0;
+  for (const offer of db.creditSwapOffers ?? []) {
+    if (offer.category === "publisher-pass") {
+      offer.category = "publishing-pass";
+      migratedSwapOffers += 1;
+    }
+  }
+
+  let migratedSwapRequests = 0;
+  for (const req of db.creditSwapRequests ?? []) {
+    if (req.category === "publisher-pass") {
+      req.category = "publishing-pass";
+      migratedSwapRequests += 1;
+    }
+  }
+
+  return {
+    changed:
+      accountEmails.length > 0 ||
+      migratedSwapOffers > 0 ||
+      migratedSwapRequests > 0,
+    migratedAccounts: accountEmails.length,
+    byCategory,
+    migratedSwapOffers,
+    migratedSwapRequests,
+    accountEmails,
+  };
+}
