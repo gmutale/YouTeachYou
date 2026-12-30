@@ -60,6 +60,7 @@ export function publishUniversityAll(
     courseIds?: string[];
     courseVisibility?: Offer;
     dryRun?: boolean;
+    now?: Date | number;
   },
 ): PublishUniversityResult {
   const actorEmail = params.actorEmail.trim().toLowerCase();
@@ -88,7 +89,12 @@ export function publishUniversityAll(
     );
   }
 
-  const publishPass = getPassStatus(db, uni.ownerEmail, "publishing");
+  const publishPass = getPassStatus(
+    db,
+    uni.ownerEmail,
+    "publishing",
+    params.now,
+  );
   if (!publishPass.active) {
     if (publishPass.reason === "expired") {
       throw new PublishError(

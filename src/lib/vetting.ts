@@ -84,7 +84,7 @@ export function getPassRecord(
   if (!account) return undefined;
   if (isStudentPinIdentifier(account.email)) return undefined;
 
-  if (account.passes && Object.prototype.hasOwnProperty.call(account.passes, kind)) {
+  if (account.passes) {
     return account.passes[kind];
   }
 

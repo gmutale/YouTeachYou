@@ -11,6 +11,7 @@ import {
   ApiTokenError,
   canBuildTokenDelete,
   hasApiScope,
+  summarizeApiToken,
   verifyApiToken,
 } from "./apiTokens.ts";
 import { CertificateError } from "./certificates.ts";
@@ -198,6 +199,37 @@ export function paginate<T>(
       hasMore,
       nextOffset: hasMore ? params.offset + params.limit : null,
     },
+  };
+}
+
+export function formatApiPassStatus(st: PassStatus) {
+  return {
+    active: st.active,
+    status: st.reason,
+    plan: st.plan ?? null,
+    expiresAt: st.expiresAt ?? null,
+    requiresApproval: st.requiresApproval,
+  };
+}
+
+export function buildApiMePayload(ctx: ApiV1Context) {
+  const passes: Record<PassKind, ReturnType<typeof formatApiPassStatus>> = {
+    publishing: formatApiPassStatus(ctx.user.passes.publishing),
+    voice: formatApiPassStatus(ctx.user.passes.voice),
+    certificates: formatApiPassStatus(ctx.user.passes.certificates),
+    builder: formatApiPassStatus(ctx.user.passes.builder),
+  };
+  return {
+    user: {
+      email: ctx.user.email,
+      name: ctx.user.name,
+      isAdmin: ctx.user.isAdmin,
+      creatorStatus: ctx.user.creatorStatus,
+      publishingPaid: ctx.user.publishingPaid,
+      canPublish: ctx.user.canPublish,
+      passes,
+    },
+    token: summarizeApiToken(ctx.token),
   };
 }
 
