@@ -28,9 +28,19 @@ Configure the active provider and safety limits with environment variables:
 | `YTY_AI_MAX_QUIZZES_PER_BUILD` | `12` | Maximum quizzes created in one build |
 | `YTY_AI_MAX_STEPS_PER_BUILD` | `60` | Maximum API steps executed in one build |
 
-## Using your own server with the launch adapter
+## Using Command Code or your own server with the launch adapter
 
-The launch adapter (`src/lib/ai/adapters/openaiCompatible.ts`) works out of the box with any server exposing `/chat/completions` (Ollama, vLLM, LiteLLM, LM Studio, OpenRouter, OpenAI, etc.):
+The launch adapter (`src/lib/ai/adapters/openaiCompatible.ts`) works out of the box with any server exposing `/chat/completions` (Command Code, Ollama, vLLM, LiteLLM, LM Studio, OpenRouter, OpenAI, etc.):
+
+```bash
+# Command Code Provider API (supports /chat/completions models such as google/gemini-3.8-flash)
+YTY_AI_PROVIDER=openai-compatible
+YTY_AI_BASE_URL=https://api.commandcode.ai/provider/v1
+YTY_AI_API_KEY=...
+YTY_AI_MODEL=google/gemini-3.8-flash
+```
+
+Or with a self-hosted Ollama server:
 
 ```bash
 YTY_AI_PROVIDER=openai-compatible
