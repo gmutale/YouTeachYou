@@ -79,6 +79,8 @@ function resetDb() {
         role: "member",
         publishingPaid: true,
         publisherPlan: "annual",
+        builderPaid: true,
+        builderPlan: "annual",
         requestedAt: "2026-01-01T00:00:00Z",
       },
       "unpaid@example.org": {
@@ -87,6 +89,8 @@ function resetDb() {
         status: "approved",
         role: "member",
         publishingPaid: false,
+        builderPaid: true,
+        builderPlan: "monthly",
         requestedAt: "2026-01-01T00:00:00Z",
       },
       "pending@example.org": {
@@ -95,6 +99,7 @@ function resetDb() {
         status: "pending",
         role: "member",
         publishingPaid: false,
+        builderPaid: false,
         requestedAt: "2026-01-01T00:00:00Z",
       },
     },
@@ -1496,5 +1501,71 @@ test("prompt-to-build translation system supports all 7 platform languages with 
       total: 3,
     }),
     "Step 2 of 3",
+  );
+});
+
+test("Builder Pass is separate from Publisher Pass and is required to plan, revise, and execute Prompt to Build", async () => {
+  const db = resetDb();
+  const adapter = makeFakeArchitectureAdapter();
+
+  // User with Publisher Pass ONLY (no Builder Pass) cannot use Prompt to Build
+  db.accounts["pubonly@example.org"] = {
+    email: "pubonly@example.org",
+    name: "Publisher Only",
+    status: "approved",
+    role: "member",
+    publishingPaid: true,
+    publisherPlan: "monthly",
+    builderPaid: false,
+    requestedAt: "2026-01-01T00:00:00Z",
+  };
+  writeDb(db);
+
+  await assert.rejects(
+    () =>
+      createPlannedBuild(readDb(), {
+        userEmail: "pubonly@example.org",
+        userName: "Publisher Only",
+        prompt: "architecture for teens",
+        adapter,
+      }),
+    (err) => err?.code === "BUILDER_PASS_REQUIRED" && err?.status === 403,
+  );
+
+  // Grant Builder Pass, plan a build, then revoke Builder Pass -> revise and execute must also reject
+  const db2 = readDb();
+  db2.accounts["pubonly@example.org"].builderPaid = true;
+  db2.accounts["pubonly@example.org"].builderPlan = "monthly";
+  const planned = await createPlannedBuild(db2, {
+    userEmail: "pubonly@example.org",
+    userName: "Publisher Only",
+    prompt: "architecture for teens",
+    adapter,
+  });
+
+  const db3 = readDb();
+  db3.accounts["pubonly@example.org"].builderPaid = false;
+  writeDb(db3);
+
+  await assert.rejects(
+    () =>
+      revisePlannedBuild(readDb(), {
+        buildId: planned.build.id,
+        userEmail: "pubonly@example.org",
+        feedback: "Add a fourth lesson",
+        adapter,
+      }),
+    (err) => err?.code === "BUILDER_PASS_REQUIRED" && err?.status === 403,
+  );
+
+  await assert.rejects(
+    () =>
+      executeApprovedBuild({
+        buildId: planned.build.id,
+        userEmail: "pubonly@example.org",
+        adapter,
+        apiTransport: createTestV1Transport(),
+      }),
+    (err) => err?.code === "BUILDER_PASS_REQUIRED" && err?.status === 403,
   );
 });

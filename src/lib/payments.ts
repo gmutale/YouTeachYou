@@ -1,4 +1,6 @@
-import type { PublisherPlan } from "./types";
+import type { BuilderPlan, PublisherPlan } from "./types";
+
+export type PassKind = "publisher" | "builder";
 
 export const PUBLISHER_PLANS: Record<
   "monthly" | "annual",
@@ -18,6 +20,24 @@ export const PUBLISHER_PLANS: Record<
   },
 };
 
+export const BUILDER_PLANS: Record<
+  "monthly" | "annual",
+  { label: string; priceLabel: string; cents: number; interval: string }
+> = {
+  monthly: {
+    label: "Monthly Builder Pass",
+    priceLabel: "$15 / month",
+    cents: 1500,
+    interval: "1 month of Prompt to Build AI drafting & curriculum generation",
+  },
+  annual: {
+    label: "Annual Builder Pass",
+    priceLabel: "$129 / year",
+    cents: 12900,
+    interval: "12 months of Prompt to Build AI drafting & curriculum generation (save 28%)",
+  },
+};
+
 export function isStripeConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY?.trim());
 }
@@ -25,6 +45,7 @@ export function isStripeConfigured(): boolean {
 export async function createStripeCheckoutSession(params: {
   email: string;
   plan: "monthly" | "annual";
+  pass?: PassKind;
   origin: string;
 }): Promise<{ id: string; url: string }> {
   const secret = process.env.STRIPE_SECRET_KEY?.trim();
@@ -32,12 +53,17 @@ export async function createStripeCheckoutSession(params: {
     throw new Error("STRIPE_SECRET_KEY is not configured.");
   }
 
-  const chosen = PUBLISHER_PLANS[params.plan];
+  const pass: PassKind = params.pass === "builder" ? "builder" : "publisher";
+  const chosen =
+    pass === "builder"
+      ? BUILDER_PLANS[params.plan]
+      : PUBLISHER_PLANS[params.plan];
+  const returnPath = pass === "builder" ? "/builder-pass" : "/publish";
   const body = new URLSearchParams({
     mode: "payment",
     customer_email: params.email,
-    success_url: `${params.origin}/publish?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${params.origin}/publish?canceled=1`,
+    success_url: `${params.origin}${returnPath}?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${params.origin}${returnPath}?canceled=1`,
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "usd",
     "line_items[0][price_data][unit_amount]": String(chosen.cents),
@@ -45,6 +71,7 @@ export async function createStripeCheckoutSession(params: {
     "line_items[0][price_data][product_data][description]": chosen.interval,
     "metadata[email]": params.email,
     "metadata[plan]": params.plan,
+    "metadata[pass]": pass,
   });
 
   const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
@@ -71,7 +98,8 @@ export async function createStripeCheckoutSession(params: {
 export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
   paid: boolean;
   email?: string;
-  plan?: PublisherPlan;
+  plan?: PublisherPlan | BuilderPlan;
+  pass?: PassKind;
 }> {
   const secret = process.env.STRIPE_SECRET_KEY?.trim();
   if (!secret) return { paid: false };
@@ -87,15 +115,18 @@ export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
   const data = (await res.json()) as {
     payment_status?: string;
     customer_email?: string;
-    metadata?: { email?: string; plan?: string };
+    metadata?: { email?: string; plan?: string; pass?: string };
   };
 
   const plan =
-    data.metadata?.plan === "annual" ? "annual" : ("monthly" as PublisherPlan);
+    data.metadata?.plan === "annual" ? "annual" : ("monthly" as const);
+  const pass: PassKind =
+    data.metadata?.pass === "builder" ? "builder" : "publisher";
 
   return {
     paid: data.payment_status === "paid",
     email: (data.metadata?.email || data.customer_email || "").toLowerCase(),
     plan,
+    pass,
   };
 }

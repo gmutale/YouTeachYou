@@ -3,13 +3,19 @@ import { getUserCreditSummary } from "./credits";
 import { normalizeDataMode } from "./mediaVariants";
 import { readDb, writeDb } from "./store";
 import type {
+  BuilderPlan,
   CreatorStatus,
   DataModePreference,
   NgoStatus,
   PublisherPlan,
 } from "./types";
 import { studentIdentifier, touchStudentActivity } from "./students";
-import { ensureAccount, isAdminEmail, isPaidPublisher } from "./vetting";
+import {
+  ensureAccount,
+  isAdminEmail,
+  isPaidBuilder,
+  isPaidPublisher,
+} from "./vetting";
 
 export interface SessionUser {
   email: string;
@@ -19,6 +25,8 @@ export interface SessionUser {
   creatorStatus: CreatorStatus;
   publishingPaid: boolean;
   publisherPlan?: PublisherPlan;
+  builderPaid: boolean;
+  builderPlan?: BuilderPlan;
   ngoStatus?: NgoStatus;
   ngoRejectionReason?: string;
   donationPromptDismissedAt?: string;
@@ -44,6 +52,7 @@ export async function getSessionUser(): Promise<SessionUser> {
     }
     const isAdmin = account.role === "admin" || isAdminEmail(email);
     const publishingPaid = isAdmin || isPaidPublisher(db, email);
+    const builderPaid = isAdmin || isPaidBuilder(db, email);
     const student = Object.values(db.students ?? {}).find(
       (s) => studentIdentifier(s) === email,
     );
@@ -73,6 +82,8 @@ export async function getSessionUser(): Promise<SessionUser> {
       creatorStatus: account.status,
       publishingPaid,
       publisherPlan: account.publisherPlan,
+      builderPaid,
+      builderPlan: account.builderPlan,
       ngoStatus: account.ngoStatus ?? "none",
       ngoRejectionReason: account.ngoRejectionReason,
       donationPromptDismissedAt: account.donationPromptDismissedAt,
@@ -92,6 +103,7 @@ export async function getSessionUser(): Promise<SessionUser> {
     isAdmin: false,
     creatorStatus: "pending",
     publishingPaid: false,
+    builderPaid: false,
     dataMode: "auto",
     canPublish: false,
     creditBalanceCents: 0,

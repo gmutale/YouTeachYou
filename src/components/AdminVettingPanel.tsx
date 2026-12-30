@@ -158,7 +158,9 @@ export function AdminVettingPanel({
                       : acc.publishingPaid
                         ? "Paid"
                         : "Unpaid"}
-                  </strong>
+                  </strong>{" "}
+                  · Builder Pass:{" "}
+                  <strong>{acc.builderPaid ? "Paid" : "Unpaid"}</strong>
                   {acc.ngoStatus && acc.ngoStatus !== "none" && (
                     <>
                       {" "}

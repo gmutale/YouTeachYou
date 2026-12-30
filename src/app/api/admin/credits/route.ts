@@ -156,6 +156,10 @@ export async function POST(req: Request) {
           typeof body?.activatePublisherPass === "boolean"
             ? body.activatePublisherPass
             : undefined,
+        activateBuilderPass:
+          typeof body?.activateBuilderPass === "boolean"
+            ? body.activateBuilderPass
+            : undefined,
       });
       writeDb(db);
       return NextResponse.json(result);
@@ -191,6 +195,10 @@ export async function POST(req: Request) {
         activatePublisherPass:
           typeof body?.activatePublisherPass === "boolean"
             ? body.activatePublisherPass
+            : undefined,
+        activateBuilderPass:
+          typeof body?.activateBuilderPass === "boolean"
+            ? body.activateBuilderPass
             : undefined,
       });
       writeDb(db);

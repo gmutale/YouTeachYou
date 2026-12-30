@@ -58,6 +58,7 @@ export const CREDIT_SWAP_CATEGORIES: readonly {
   { value: "cash", label: "Hard cash payout" },
   { value: "service", label: "Platform service" },
   { value: "publisher-pass", label: "Publisher Pass" },
+  { value: "builder-pass", label: "Builder Pass" },
   { value: "custom", label: "Custom swap" },
 ];
 

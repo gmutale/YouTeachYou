@@ -4,6 +4,7 @@ export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
 export type ClonePolicy = "none" | "selected" | "everyone";
 export type CreatorStatus = "pending" | "approved" | "suspended";
 export type PublisherPlan = "monthly" | "annual" | "ngo-free";
+export type BuilderPlan = "monthly" | "annual";
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
 export type UploadScope =
@@ -86,6 +87,11 @@ export interface UserAccount {
   paidAt?: string;
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
+  builderPaid?: boolean;
+  builderPlan?: BuilderPlan;
+  builderPaidAt?: string;
+  builderPaymentMethod?: PaymentMethod;
+  builderPaymentRef?: string;
   donationPromptDismissedAt?: string;
   ngoStatus?: NgoStatus;
   ngoOrgName?: string;
@@ -1206,6 +1212,7 @@ export type CreditSwapCategory =
   | "cash"
   | "service"
   | "publisher-pass"
+  | "builder-pass"
   | "custom";
 
 export type CreditSwapRequestStatus =

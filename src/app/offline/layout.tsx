@@ -10,6 +10,7 @@ const OFFLINE_SHELL_USER: SessionUser = {
   isAdmin: false,
   creatorStatus: "pending",
   publishingPaid: false,
+  builderPaid: false,
   dataMode: "auto",
   canPublish: false,
   creditBalanceCents: 0,

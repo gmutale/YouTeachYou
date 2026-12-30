@@ -239,6 +239,7 @@ export function AdminCreditsPanel({
                           adminNote: settleNotes[req.id] || undefined,
                           activatePublisherPass:
                             req.category === "publisher-pass",
+                          activateBuilderPass: req.category === "builder-pass",
                         },
                         `Settled swap for ${req.userEmail} (${formatCreditsLabel(req.creditsCents)}).`,
                       )
@@ -293,6 +294,7 @@ export function AdminCreditsPanel({
                 adminNote: directNote || undefined,
                 activatePublisherPass:
                   directActivatePass || directCategory === "publisher-pass",
+                activateBuilderPass: directCategory === "builder-pass",
               },
               `Direct swap settled for ${directUserEmail}.`,
             );

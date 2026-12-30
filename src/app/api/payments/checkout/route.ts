@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   createStripeCheckoutSession,
   isStripeConfigured,
+  type PassKind,
 } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
@@ -17,11 +18,13 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as {
     plan?: "monthly" | "annual";
     method?: PaymentMethod;
+    pass?: PassKind;
   } | null;
 
   const plan: "monthly" | "annual" =
     body?.plan === "annual" ? "annual" : "monthly";
   const method: PaymentMethod = body?.method ?? "card";
+  const pass: PassKind = body?.pass === "builder" ? "builder" : "publisher";
 
   if (
     isStripeConfigured() &&
@@ -34,6 +37,7 @@ export async function POST(req: Request) {
     const session = await createStripeCheckoutSession({
       email: user.email,
       plan,
+      pass,
       origin,
     });
     return NextResponse.json({ url: session.url, sessionId: session.id });
@@ -42,15 +46,26 @@ export async function POST(req: Request) {
   // Sandbox / local test payment when Stripe keys are not configured
   const db = readDb();
   const { account } = ensureAccount(db, user.email, user.name);
-  account.publishingPaid = true;
-  account.publisherPlan = plan;
-  account.paidAt = new Date().toISOString();
-  account.paymentMethod = method;
-  account.paymentRef = `sandbox-${Date.now()}`;
+  const now = new Date().toISOString();
+  const ref = `sandbox-${Date.now()}`;
+  if (pass === "builder") {
+    account.builderPaid = true;
+    account.builderPlan = plan;
+    account.builderPaidAt = now;
+    account.builderPaymentMethod = method;
+    account.builderPaymentRef = ref;
+  } else {
+    account.publishingPaid = true;
+    account.publisherPlan = plan;
+    account.paidAt = now;
+    account.paymentMethod = method;
+    account.paymentRef = ref;
+  }
   writeDb(db);
 
   return NextResponse.json({
     paid: true,
+    pass,
     sandbox: !isStripeConfigured(),
     account,
   });

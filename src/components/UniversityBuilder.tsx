@@ -64,6 +64,7 @@ type Props = {
   requestedId?: string;
   learnerPreview?: boolean;
   aiConfigured?: boolean;
+  aiBuilderPaid?: boolean;
   aiQuota?: CreatorBuildQuota;
   aiBuilds?: AiBuildRecord[];
 };
@@ -645,6 +646,7 @@ export function UniversityBuilder({
   requestedId,
   learnerPreview = false,
   aiConfigured = true,
+  aiBuilderPaid = false,
   aiQuota,
   aiBuilds = [],
 }: Props) {
@@ -770,6 +772,7 @@ export function UniversityBuilder({
           <PromptToBuildPanel
             languageTag={preferredLanguage}
             initialConfigured={aiConfigured}
+            initialBuilderPaid={aiBuilderPaid}
             initialQuota={aiQuota}
             initialBuilds={aiBuilds}
             onNotice={setNotice}
@@ -786,6 +789,7 @@ export function UniversityBuilder({
             <PromptToBuildPanel
               languageTag={preferredLanguage}
               initialConfigured={aiConfigured}
+              initialBuilderPaid={aiBuilderPaid}
               initialQuota={aiQuota}
               initialBuilds={aiBuilds}
               onNotice={setNotice}
@@ -986,6 +990,7 @@ export function UniversityBuilder({
               selectedCourseId={courseId}
               languageTag={preferredLanguage}
               initialConfigured={aiConfigured}
+              initialBuilderPaid={aiBuilderPaid}
               initialQuota={aiQuota}
               initialBuilds={aiBuilds}
               onNotice={setNotice}

@@ -48,7 +48,9 @@ export default async function AccountPage() {
         <p className="!mb-1">
           Signed in as <strong>{user.email}</strong> · Creator vetting:{" "}
           <strong>{user.creatorStatus}</strong> · Publisher Pass:{" "}
-          <strong>{user.publishingPaid ? "active" : "not active"}</strong>
+          <strong>{user.publishingPaid ? "active" : "not active"}</strong> ·
+          Builder Pass:{" "}
+          <strong>{user.builderPaid ? "active" : "not active"}</strong>
         </p>
         <p className="!mb-1">
           University credits balance:{" "}
@@ -68,6 +70,11 @@ export default async function AccountPage() {
           {!user.publishingPaid && (
             <Link className="btn compact" href="/publish">
               Activate Publisher Pass
+            </Link>
+          )}
+          {!user.builderPaid && (
+            <Link className="btn compact" href="/builder-pass">
+              Activate Builder Pass
             </Link>
           )}
           {user.isAdmin && (

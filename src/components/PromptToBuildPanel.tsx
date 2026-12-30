@@ -35,6 +35,7 @@ export interface PromptToBuildPanelProps {
   selectedCourseId?: string;
   languageTag?: string;
   initialConfigured?: boolean;
+  initialBuilderPaid?: boolean;
   initialQuota?: CreatorBuildQuota;
   initialBuilds?: AiBuildRecord[];
   onNotice?: (message: string) => void;
@@ -47,6 +48,7 @@ export function PromptToBuildPanel({
   selectedCourseId,
   languageTag,
   initialConfigured = true,
+  initialBuilderPaid = false,
   initialQuota,
   initialBuilds = [],
   onNotice,
@@ -60,6 +62,7 @@ export function PromptToBuildPanel({
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const [configured, setConfigured] = useState(initialConfigured);
+  const [builderPaid, setBuilderPaid] = useState(initialBuilderPaid);
   const [quota, setQuota] = useState<CreatorBuildQuota | null>(
     initialQuota ?? null,
   );
@@ -108,11 +111,15 @@ export function PromptToBuildPanel({
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
           configured: boolean;
+          builderPaid?: boolean;
           quota: CreatorBuildQuota;
           builds: AiBuildRecord[];
         };
         if (cancelled) return;
         setConfigured(data.configured);
+        if (typeof data.builderPaid === "boolean") {
+          setBuilderPaid(data.builderPaid);
+        }
         setQuota(data.quota);
         setRecentBuilds(data.builds ?? []);
         const runningOrPlanned = (data.builds ?? []).find(
@@ -209,8 +216,12 @@ export function PromptToBuildPanel({
         build?: AiBuildRecord;
         quota?: CreatorBuildQuota;
         error?: string;
+        code?: string;
       };
       if (!res.ok || !data.build) {
+        if (data.code === "BUILDER_PASS_REQUIRED") {
+          setBuilderPaid(false);
+        }
         setError(data.error || "Could not create a build plan.");
         return;
       }
@@ -542,6 +553,21 @@ export function PromptToBuildPanel({
         )}
       </div>
 
+      {!builderPaid && (
+        <div
+          role="status"
+          className="rounded-lg border border-[#e3c8b7] bg-[#fdf5ee] px-3 py-2 text-sm text-[#7a3117]"
+        >
+          <span>
+            Prompt to Build requires a <strong>Builder Pass</strong> (separate
+            from the Publisher Pass used to make content public).{" "}
+          </span>
+          <Link href="/builder-pass" className="font-semibold underline">
+            Activate Builder Pass →
+          </Link>
+        </div>
+      )}
+
       {!configured && (
         <div
           role="status"
@@ -621,7 +647,12 @@ export function PromptToBuildPanel({
               rows={3}
               maxLength={4000}
               required
-              disabled={busy || !configured || quota?.remainingToday === 0}
+              disabled={
+                busy ||
+                !configured ||
+                !builderPaid ||
+                quota?.remainingToday === 0
+              }
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -655,7 +686,7 @@ export function PromptToBuildPanel({
                   type="button"
                   className="btn compact pale min-h-[40px]"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={busy || files.length >= 5}
+                  disabled={busy || !builderPaid || files.length >= 5}
                 >
                   <FileUp size={15} aria-hidden="true" />
                   {s.attachFilesButton}
@@ -672,6 +703,7 @@ export function PromptToBuildPanel({
                   busy ||
                   !prompt.trim() ||
                   !configured ||
+                  !builderPaid ||
                   quota?.remainingToday === 0
                 }
               >

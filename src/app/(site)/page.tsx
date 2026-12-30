@@ -28,7 +28,8 @@ import { PromptToBuildPanel } from "@/components/PromptToBuildPanel";
 import { ScheduleBadge } from "@/components/ScheduleControls";
 
 export default async function HomePage() {
-  const { email, isGuest, preferredLanguage } = await getSessionUser();
+  const { email, isGuest, preferredLanguage, builderPaid } =
+    await getSessionUser();
   const db = readDb();
   const unis = catalogue(db.universities, email, (owner) =>
     canPublishUniversity(db, owner),
@@ -167,6 +168,7 @@ export default async function HomePage() {
         <PromptToBuildPanel
           languageTag={preferredLanguage}
           initialConfigured={aiConfigured}
+          initialBuilderPaid={builderPaid}
           initialQuota={aiQuota}
           initialBuilds={aiBuilds}
         />

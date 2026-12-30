@@ -19,7 +19,11 @@ import {
   deleteUniversityById,
   universityView,
 } from "../universities.ts";
-import { canPublishUniversity, isApprovedCreator } from "../vetting.ts";
+import {
+  canPublishUniversity,
+  isApprovedCreator,
+  isPaidBuilder,
+} from "../vetting.ts";
 import {
   cleanupBuildAttachments,
   loadBuildAttachments,
@@ -318,6 +322,13 @@ export async function createPlannedBuild(
   if (!email) {
     throw new BuildManagerError("Sign in first.", 401, "UNAUTHORIZED");
   }
+  if (!isPaidBuilder(db, email)) {
+    throw new BuildManagerError(
+      "Activate a Builder Pass before using Prompt to Build.",
+      403,
+      "BUILDER_PASS_REQUIRED",
+    );
+  }
   const prompt = params.prompt.trim();
   if (prompt.length < 4 || prompt.length > 4000) {
     throw new BuildManagerError(
@@ -498,6 +509,13 @@ export async function revisePlannedBuild(
   },
 ): Promise<AiBuildRecord> {
   const email = params.userEmail.trim().toLowerCase();
+  if (!isPaidBuilder(db, email)) {
+    throw new BuildManagerError(
+      "Activate a Builder Pass before using Prompt to Build.",
+      403,
+      "BUILDER_PASS_REQUIRED",
+    );
+  }
   const build = (db.aiBuilds ?? []).find((b) => b.id === params.buildId);
   if (!build) {
     throw new BuildManagerError("Build not found.", 404, "NOT_FOUND");
@@ -645,6 +663,13 @@ export async function executeApprovedBuild(params: {
   const limits = params.limits ?? getAiBuildLimits();
 
   const initialDb = readDb();
+  if (!isPaidBuilder(initialDb, email)) {
+    throw new BuildManagerError(
+      "Activate a Builder Pass before using Prompt to Build.",
+      403,
+      "BUILDER_PASS_REQUIRED",
+    );
+  }
   const initialBuild = (initialDb.aiBuilds ?? []).find(
     (b) => b.id === params.buildId,
   );
@@ -870,6 +895,13 @@ export function requestStopBuild(
   params: { buildId: string; userEmail: string },
 ): AiBuildRecord {
   const email = params.userEmail.trim().toLowerCase();
+  if (!isPaidBuilder(db, email)) {
+    throw new BuildManagerError(
+      "Activate a Builder Pass before using Prompt to Build.",
+      403,
+      "BUILDER_PASS_REQUIRED",
+    );
+  }
   const build = (db.aiBuilds ?? []).find((b) => b.id === params.buildId);
   if (!build) {
     throw new BuildManagerError("Build not found.", 404, "NOT_FOUND");
@@ -917,6 +949,13 @@ export function discardBuild(
   params: { buildId: string; userEmail: string; actorIsAdmin?: boolean },
 ): DiscardBuildResult {
   const email = params.userEmail.trim().toLowerCase();
+  if (!isPaidBuilder(db, email)) {
+    throw new BuildManagerError(
+      "Activate a Builder Pass before using Prompt to Build.",
+      403,
+      "BUILDER_PASS_REQUIRED",
+    );
+  }
   const build = (db.aiBuilds ?? []).find((b) => b.id === params.buildId);
   if (!build) {
     throw new BuildManagerError("Build not found.", 404, "NOT_FOUND");
@@ -1145,6 +1184,13 @@ export function markBuildPublished(
   params: { buildId: string; userEmail: string },
 ): AiBuildRecord {
   const email = params.userEmail.trim().toLowerCase();
+  if (!isPaidBuilder(db, email)) {
+    throw new BuildManagerError(
+      "Activate a Builder Pass before using Prompt to Build.",
+      403,
+      "BUILDER_PASS_REQUIRED",
+    );
+  }
   const build = (db.aiBuilds ?? []).find((b) => b.id === params.buildId);
   if (!build) {
     throw new BuildManagerError("Build not found.", 404, "NOT_FOUND");

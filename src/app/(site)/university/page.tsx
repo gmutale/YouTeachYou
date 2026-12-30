@@ -91,6 +91,7 @@ export default async function UniversityPage({
       courseId={params.course}
       learnerPreview={learnerPreview}
       aiConfigured={aiConfigured}
+      aiBuilderPaid={user.builderPaid}
       aiQuota={aiQuota}
       aiBuilds={aiBuilds}
       guest={user.isGuest}

@@ -31,12 +31,25 @@ export async function POST(req: Request) {
   const targetEmail = verification.email || user.email;
   const db = readDb();
   const { account } = ensureAccount(db, targetEmail, user.name);
-  account.publishingPaid = true;
-  account.publisherPlan = verification.plan ?? "monthly";
-  account.paidAt = new Date().toISOString();
-  account.paymentMethod = "card";
-  account.paymentRef = body.sessionId;
+  const now = new Date().toISOString();
+  if (verification.pass === "builder") {
+    account.builderPaid = true;
+    account.builderPlan = verification.plan === "annual" ? "annual" : "monthly";
+    account.builderPaidAt = now;
+    account.builderPaymentMethod = "card";
+    account.builderPaymentRef = body.sessionId;
+  } else {
+    account.publishingPaid = true;
+    account.publisherPlan = verification.plan ?? "monthly";
+    account.paidAt = now;
+    account.paymentMethod = "card";
+    account.paymentRef = body.sessionId;
+  }
   writeDb(db);
 
-  return NextResponse.json({ paid: true, account });
+  return NextResponse.json({
+    paid: true,
+    pass: verification.pass ?? "publisher",
+    account,
+  });
 }

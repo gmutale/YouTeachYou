@@ -48,6 +48,7 @@ export function ensureAccount(
     if (admin && existing.role !== "admin") {
       existing.role = "admin";
       existing.publishingPaid = true;
+      existing.builderPaid = true;
       if (existing.status === "pending") {
         existing.status = "approved";
         existing.reviewedAt = new Date().toISOString();
@@ -63,8 +64,16 @@ export function ensureAccount(
     status: admin ? "approved" : "pending",
     role: admin ? "admin" : "member",
     publishingPaid: admin,
+    builderPaid: admin,
     requestedAt: now,
-    ...(admin ? { reviewedAt: now, reviewedBy: "system", paidAt: now } : {}),
+    ...(admin
+      ? {
+          reviewedAt: now,
+          reviewedBy: "system",
+          paidAt: now,
+          builderPaidAt: now,
+        }
+      : {}),
   };
   db.accounts[normalized] = account;
   return { account, created: true };
@@ -88,6 +97,16 @@ export function isPaidPublisher(db: Database, email: string): boolean {
 
 export function canPublishUniversity(db: Database, email: string): boolean {
   return isApprovedCreator(db, email) && isPaidPublisher(db, email);
+}
+
+export function isPaidBuilder(db: Database, email: string): boolean {
+  if (!email) return false;
+  if (isAdminEmail(email)) return true;
+  return Boolean(db.accounts?.[email.toLowerCase()]?.builderPaid);
+}
+
+export function canUsePromptToBuild(db: Database, email: string): boolean {
+  return isPaidBuilder(db, email);
 }
 
 export interface LectureStreamView extends LectureStream {

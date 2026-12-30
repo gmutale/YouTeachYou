@@ -52,6 +52,7 @@ const VALID_SWAP_CATEGORIES: readonly CreditSwapCategory[] = [
   "cash",
   "service",
   "publisher-pass",
+  "builder-pass",
   "custom",
 ];
 
@@ -1191,6 +1192,7 @@ export function settleCreditSwapRequest(
     settlementReference?: string;
     adminNote?: string;
     activatePublisherPass?: boolean;
+    activateBuilderPass?: boolean;
   },
 ): { swapRequest: CreditSwapRequest; ledgerEntry: CreditLedgerEntry } {
   ensureCreditStores(db);
@@ -1250,6 +1252,17 @@ export function settleCreditSwapRequest(
     account.paymentRef = settlementReference || `credit-swap:${req.id}`;
   }
 
+  if (
+    params.activateBuilderPass ||
+    (params.activateBuilderPass !== false && req.category === "builder-pass")
+  ) {
+    const { account } = ensureAccount(db, req.userEmail, req.userName);
+    account.builderPaid = true;
+    account.builderPlan = account.builderPlan ?? "monthly";
+    account.builderPaidAt = now;
+    account.builderPaymentRef = settlementReference || `credit-swap:${req.id}`;
+  }
+
   db.creditLedger!.push(ledgerEntry);
   return { swapRequest: req, ledgerEntry };
 }
@@ -1284,6 +1297,7 @@ export function executeDirectAdminSwap(
     settlementReference?: string;
     adminNote?: string;
     activatePublisherPass?: boolean;
+    activateBuilderPass?: boolean;
   },
 ): { swapRequest: CreditSwapRequest; ledgerEntry: CreditLedgerEntry } {
   ensureCreditStores(db);
@@ -1360,6 +1374,17 @@ export function executeDirectAdminSwap(
     account.publisherPlan = account.publisherPlan ?? "monthly";
     account.paidAt = now;
     account.paymentRef = settlementReference || `credit-swap:${swapRequest.id}`;
+  }
+
+  if (
+    params.activateBuilderPass ||
+    (params.activateBuilderPass !== false && params.category === "builder-pass")
+  ) {
+    const { account } = ensureAccount(db, userEmail, swapRequest.userName);
+    account.builderPaid = true;
+    account.builderPlan = account.builderPlan ?? "monthly";
+    account.builderPaidAt = now;
+    account.builderPaymentRef = settlementReference || `credit-swap:${swapRequest.id}`;
   }
 
   db.creditSwapRequests!.push(swapRequest);
