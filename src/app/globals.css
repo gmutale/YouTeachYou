@@ -104,24 +104,34 @@ main.wrap {
 }
 .mast {
   border-bottom: 1px solid var(--line);
+  overflow-wrap: normal;
 }
 .mast > .row {
   min-height: 82px;
+  gap: 16px;
 }
 .brand {
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 700;
   gap: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .mast nav {
   display: flex;
-  gap: 30px;
+  gap: clamp(14px, 1.5vw, 22px);
   color: var(--muted);
+  font-size: 14px;
   font-weight: 550;
 }
 .mast nav a {
   padding: 29px 0 26px;
   border-bottom: 3px solid transparent;
+  white-space: nowrap;
+}
+.mast-actions {
+  gap: 10px;
+  flex-shrink: 0;
 }
 .mast [aria-current="page"] {
   color: var(--green);
@@ -136,11 +146,18 @@ footer a:hover,
   color: var(--accent);
 }
 .avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
   background: #e2e9df;
   color: var(--green);
-  padding: 9px;
   border-radius: 50%;
+  font-size: 13px;
   font-weight: 700;
+  line-height: 1;
 }
 .menu {
   display: none;
@@ -164,6 +181,7 @@ summary,
   padding: 12px 18px;
   justify-content: center;
   flex-shrink: 0;
+  white-space: nowrap;
   overflow-wrap: normal;
 }
 .btn:hover {
@@ -336,12 +354,12 @@ details.panel > summary {
   padding-block: 14px;
   justify-items: start;
 }
-.fields label {
+.fields label:not(.btn) {
   width: 100%;
   font-weight: 600;
   font-size: 14px;
 }
-.fields :is(input, select, textarea) {
+.fields :is(input:not(.hidden), select:not(.hidden), textarea:not(.hidden)) {
   display: block;
   margin-top: 4px;
   border: 1px solid #b6c5bd;
@@ -475,12 +493,32 @@ footer {
   color: var(--muted);
   font-size: 14px;
 }
+@media (max-width: 1100px) {
+  .mast > .row {
+    min-height: 67px;
+    flex-wrap: wrap;
+    padding-block: 10px;
+    gap: 8px;
+  }
+  .mast nav {
+    display: none;
+  }
+  .mast nav.expanded {
+    display: grid;
+    order: 3;
+    width: 100%;
+    gap: 0;
+  }
+  .mast nav a {
+    padding: 10px;
+  }
+  .menu {
+    display: block;
+  }
+}
 @media (max-width: 950px) {
   .wrap {
     padding-inline: 22px;
-  }
-  .mast nav {
-    gap: 15px;
   }
   .columns {
     gap: 24px;
@@ -498,33 +536,12 @@ footer {
   }
 }
 @media (max-width: 800px) {
-  .mast > .row {
-    min-height: 67px;
-    flex-wrap: wrap;
-    padding-block: 10px;
-    gap: 6px;
-  }
   .brand {
-    font-size: 22px;
+    font-size: 20px;
     gap: 6px;
   }
   .brand img {
     width: 34px;
-  }
-  .mast nav {
-    display: none;
-  }
-  .mast nav.expanded {
-    display: grid;
-    order: 3;
-    width: 100%;
-    gap: 0;
-  }
-  .mast nav a {
-    padding: 10px;
-  }
-  .menu {
-    display: block;
   }
   .wrap {
     padding-inline: 18px;

@@ -56,7 +56,7 @@ export function AppShell({
               </Link>
             ))}
           </nav>
-          <div className="row">
+          <div className="row mast-actions">
             {user.isGuest ? (
               <Link
                 className="btn compact"
@@ -69,7 +69,7 @@ export function AppShell({
               <>
                 <Link
                   href="/credits"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#c6d6cd] bg-[#edf5f0] px-3 py-1 text-xs font-semibold text-[#164a43] hover:bg-[#e1efe7]"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#c6d6cd] bg-[#edf5f0] px-2.5 py-1 text-xs font-semibold text-[#164a43] hover:bg-[#e1efe7]"
                   title={`${formatCreditsLabel(user.creditBalanceCents)} — view ledger, confirm payments, or swap credits`}
                   aria-label={`University credits balance: ${formatCreditsLabel(user.creditBalanceCents)}`}
                   onClick={() => setOpen(false)}
@@ -94,14 +94,14 @@ export function AppShell({
                 </Link>
                 <Link
                   href="/account"
-                  className="text-link text-xs"
+                  className="text-link text-xs whitespace-nowrap hidden sm:inline-flex"
                   onClick={() => setOpen(false)}
                 >
                   Account
                 </Link>
                 <button
                   type="button"
-                  className="text-link text-xs"
+                  className="text-link text-xs whitespace-nowrap hidden sm:inline-flex"
                   onClick={() => {
                     lockAllOfflineKeys();
                     void signOut({ redirectTo: "/signin" });
@@ -113,6 +113,7 @@ export function AppShell({
                 <button
                   aria-label="Sign out"
                   title="Sign out"
+                  className="shrink-0"
                   onClick={() => {
                     lockAllOfflineKeys();
                     void signOut({ redirectTo: "/" });
