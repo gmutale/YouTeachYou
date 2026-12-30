@@ -662,11 +662,11 @@ test("Stripe checkout & verify support all four passes, hide Buy buttons when pr
   // Default env: Publishing & Builder have prices; Voice & Certificates are unset (Buy buttons hidden)
   const defaultPricing = getAllPassPricing({});
   assert.equal(defaultPricing.publishing.hasAnyPrice, true);
-  assert.equal(defaultPricing.publishing.monthlyCents, 1200);
-  assert.equal(defaultPricing.publishing.annualCents, 9900);
+  assert.equal(defaultPricing.publishing.monthlyCents, 700);
+  assert.equal(defaultPricing.publishing.annualCents, 5900);
   assert.equal(defaultPricing.builder.hasAnyPrice, true);
-  assert.equal(defaultPricing.builder.monthlyCents, 1500);
-  assert.equal(defaultPricing.builder.annualCents, 12900);
+  assert.equal(defaultPricing.builder.monthlyCents, 1200);
+  assert.equal(defaultPricing.builder.annualCents, 9900);
   assert.equal(defaultPricing.voice.hasAnyPrice, false);
   assert.equal(defaultPricing.certificates.hasAnyPrice, false);
   assert.equal(isPassPriceConfigured("voice", {}), false);

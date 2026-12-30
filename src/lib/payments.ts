@@ -45,15 +45,15 @@ export interface PassPriceConfig {
 
 /**
  * Single source of truth for all four passes and their pricing.
- * - Publishing Pass keeps the previous Publisher Pass prices ($12/mo, $99/yr).
- * - Builder Pass keeps its current prices ($15/mo, $129/yr).
+ * - Publishing Pass: $7/mo, $59/yr (reworked lower now that voice & certificates are separate).
+ * - Builder Pass: $12/mo, $99/yr (reworked for standalone Prompt-to-Build with expiry).
  * - Enhanced Voice Pass and Certificate Pass prices are unset by default until
  *   configured via environment variables; Buy buttons stay hidden while unset.
  */
 export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
   publishing: {
-    defaultMonthlyCents: 1200,
-    defaultAnnualCents: 9900,
+    defaultMonthlyCents: 700,
+    defaultAnnualCents: 5900,
     monthlyEnvVar: "YTY_PASS_PUBLISHING_MONTHLY_CENTS",
     annualEnvVar: "YTY_PASS_PUBLISHING_ANNUAL_CENTS",
     name: "Publishing Pass",
@@ -62,7 +62,7 @@ export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
     monthlyDescription:
       "1 month of publishing universities and courses, student accounts, and course uploads",
     annualDescription:
-      "12 months of publishing universities and courses, student accounts, and course uploads",
+      "12 months of publishing universities and courses, student accounts, and course uploads (save 30%)",
   },
   voice: {
     defaultMonthlyCents: null,
@@ -91,8 +91,8 @@ export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
       "12 months of issuing verifiable completion certificates for your university",
   },
   builder: {
-    defaultMonthlyCents: 1500,
-    defaultAnnualCents: 12900,
+    defaultMonthlyCents: 1200,
+    defaultAnnualCents: 9900,
     monthlyEnvVar: "YTY_PASS_BUILDER_MONTHLY_CENTS",
     annualEnvVar: "YTY_PASS_BUILDER_ANNUAL_CENTS",
     name: "Builder Pass",
@@ -101,7 +101,7 @@ export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
     monthlyDescription:
       "1 month of Prompt to Build AI drafting and curriculum generation",
     annualDescription:
-      "12 months of Prompt to Build AI drafting and curriculum generation",
+      "12 months of Prompt to Build AI drafting and curriculum generation (save 31%)",
   },
 };
 
@@ -250,15 +250,15 @@ export const PUBLISHER_PLANS: Record<
 > = {
   monthly: {
     label: "Monthly Publishing Pass",
-    priceLabel: "$12 / month",
-    cents: 1200,
+    priceLabel: "$7 / month",
+    cents: 700,
     interval: PASS_PRICE_CONFIG.publishing.monthlyDescription,
   },
   annual: {
     label: "Annual Publishing Pass",
-    priceLabel: "$99 / year",
-    cents: 9900,
-    interval: `${PASS_PRICE_CONFIG.publishing.annualDescription} (save 31%)`,
+    priceLabel: "$59 / year",
+    cents: 5900,
+    interval: PASS_PRICE_CONFIG.publishing.annualDescription,
   },
 };
 
@@ -268,15 +268,15 @@ export const BUILDER_PLANS: Record<
 > = {
   monthly: {
     label: "Monthly Builder Pass",
-    priceLabel: "$15 / month",
-    cents: 1500,
+    priceLabel: "$12 / month",
+    cents: 1200,
     interval: PASS_PRICE_CONFIG.builder.monthlyDescription,
   },
   annual: {
     label: "Annual Builder Pass",
-    priceLabel: "$129 / year",
-    cents: 12900,
-    interval: `${PASS_PRICE_CONFIG.builder.annualDescription} (save 28%)`,
+    priceLabel: "$99 / year",
+    cents: 9900,
+    interval: PASS_PRICE_CONFIG.builder.annualDescription,
   },
 };
 
