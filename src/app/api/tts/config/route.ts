@@ -25,7 +25,7 @@ export async function GET() {
         configured: false,
         provider: cfg.provider,
         hasPass: false,
-        passReason: user.isGuest ? "guest" : user.passReason,
+        passReason: user.isGuest ? "guest" : user.voicePassReason,
         enhancedEnabled: false,
         supportedLanguages: [],
       },

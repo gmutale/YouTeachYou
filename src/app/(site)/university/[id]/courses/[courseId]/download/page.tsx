@@ -71,7 +71,7 @@ export default async function CourseDownloadPage({
   const unlockedIds = new Set(
     course.items.filter((i) => !i.locked).map((i) => i.id),
   );
-  const enhancedAudioRecords = user.canPublish
+  const enhancedAudioRecords = user.voicePassActive
     ? listFreshCourseEnhancedAudio(db, {
         universityId: uni.id,
         courseId: course.id,
@@ -92,7 +92,7 @@ export default async function CourseDownloadPage({
       ownerEmail={user.email}
       initialDataMode={user.dataMode}
       universityLowDataDefault={Boolean(view.defaultLowDataMode)}
-      hasPass={user.canPublish}
+      hasPass={user.voicePassActive}
       preferredLanguage={user.preferredLanguage}
       summary={summary}
     />

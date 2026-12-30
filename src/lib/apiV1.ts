@@ -22,14 +22,17 @@ import { ScheduleError } from "./schedule.ts";
 import { readDb, writeDb } from "./store.ts";
 import { StudentError, studentIdentifier } from "./students.ts";
 import { StudyCircleError } from "./studyCircles.ts";
-import type { ApiScope, ApiTokenRecord, Database } from "./types.ts";
+import type { ApiScope, ApiTokenRecord, Database, PassKind } from "./types.ts";
 import { CourseError } from "./universities.ts";
 import {
   canPublishUniversity,
   ensureAccount,
+  getAllPassStatuses,
+  getPassStatus,
   isAdminEmail,
   isApprovedCreator,
   isPaidPublisher,
+  type PassStatus,
 } from "./vetting.ts";
 
 export class ApiHttpError extends Error {
@@ -106,6 +109,7 @@ export interface ApiUserContext {
   isApproved: boolean;
   publishingPaid: boolean;
   canPublish: boolean;
+  passes: Record<PassKind, PassStatus>;
   creatorStatus: "pending" | "approved" | "suspended";
   preferredLanguage?: string;
 }
@@ -209,6 +213,7 @@ export function resolveApiUser(db: Database, email: string): {
     student?.displayName || db.accounts?.[norm]?.name || "Scholar";
   const { account, created } = ensureAccount(db, norm, existingName);
   const isAdmin = account.role === "admin" || isAdminEmail(norm);
+  const passes = getAllPassStatuses(db, norm);
   const publishingPaid = isAdmin || isPaidPublisher(db, norm);
   const isApproved = isApprovedCreator(db, norm);
   const prefLang =
@@ -225,6 +230,7 @@ export function resolveApiUser(db: Database, email: string): {
       isApproved,
       publishingPaid,
       canPublish: canPublishUniversity(db, norm),
+      passes,
       creatorStatus: account.status,
       preferredLanguage: prefLang,
     },
@@ -340,6 +346,21 @@ export async function handleApiV1(
     verification.record.userEmail,
   );
   let dbDirty = verification.lastUsedUpdated || accountCreated;
+
+  // Build tokens minted by Prompt-to-Build enforce the same Builder Pass check on every request.
+  if (verification.record.buildId) {
+    const builderStatus = getPassStatus(db, user.email, "builder");
+    if (!builderStatus.active) {
+      if (dbDirty) writeDb(db);
+      return apiErrorResponse(
+        403,
+        "BUILDER_PASS_REQUIRED",
+        builderStatus.reason === "expired"
+          ? "Your Builder Pass has ended. Renew your Builder Pass to run Prompt to Build."
+          : "An active Builder Pass is required for Prompt to Build.",
+      );
+    }
+  }
 
   const rate = consumeApiRateLimit({
     tokenId: verification.record.id,

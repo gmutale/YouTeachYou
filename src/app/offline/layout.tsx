@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/AppShell";
-import type { SessionUser } from "@/lib/session";
+import { getAllPassPricing } from "@/lib/payments";
+import { makeGuestPassStatuses, type SessionUser } from "@/lib/session";
 
 // Static anonymous shell: never read the server session so cached /offline HTML
 // can never contain any user's identity on a shared device.
@@ -10,9 +11,16 @@ const OFFLINE_SHELL_USER: SessionUser = {
   isAdmin: false,
   isStudentPinAccount: false,
   creatorStatus: "pending",
+  passes: makeGuestPassStatuses(),
+  passPricing: getAllPassPricing({}),
   publishingPaid: false,
   passReason: "guest",
+  voicePassActive: false,
+  voicePassReason: "guest",
+  certificatesPassActive: false,
+  certificatesPassReason: "guest",
   builderPaid: false,
+  builderPassReason: "guest",
   dataMode: "auto",
   readAloudEnhanced: false,
   enhancedAudioAvailable: false,

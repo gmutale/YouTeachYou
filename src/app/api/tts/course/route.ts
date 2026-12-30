@@ -38,8 +38,8 @@ export async function GET(req: Request) {
       {
         error:
           passStatus.reason === "expired"
-            ? "Your pass has ended."
-            : "An active pass is required to view or manage enhanced audio.",
+            ? "Your Enhanced Voice Pass has ended."
+            : "An active Enhanced Voice Pass is required to view or manage enhanced audio.",
         code:
           passStatus.reason === "expired"
             ? "TTS_PASS_EXPIRED"
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
   if (user.isGuest) {
     return NextResponse.json(
       {
-        error: "Sign in with an active pass to make enhanced audio.",
+        error: "Sign in with an active Enhanced Voice Pass to make enhanced audio.",
         code: "TTS_PASS_REQUIRED",
         fallbackToDevice: true,
       },

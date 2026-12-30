@@ -33,8 +33,8 @@ export async function handleV1CourseAudioGet(
             ? "TTS_PASS_EXPIRED"
             : "TTS_PASS_REQUIRED",
           passStatus.reason === "expired"
-            ? "Your pass has ended. Renew your pass to use enhanced audio."
-            : "An active pass is required to access enhanced audio.",
+            ? "Your Enhanced Voice Pass has ended. Renew your Enhanced Voice Pass to use enhanced audio."
+            : "An active Enhanced Voice Pass is required to access enhanced audio.",
         );
       }
 
@@ -170,8 +170,8 @@ export async function handleV1LessonAudioGet(
             ? "TTS_PASS_EXPIRED"
             : "TTS_PASS_REQUIRED",
           passStatus.reason === "expired"
-            ? "Your pass has ended. Renew your pass to use enhanced audio."
-            : "An active pass is required to access enhanced audio.",
+            ? "Your Enhanced Voice Pass has ended. Renew your Enhanced Voice Pass to use enhanced audio."
+            : "An active Enhanced Voice Pass is required to access enhanced audio.",
         );
       }
 

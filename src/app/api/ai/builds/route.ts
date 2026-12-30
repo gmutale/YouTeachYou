@@ -13,7 +13,7 @@ import {
 import { getAiAdapter } from "@/lib/ai/registry";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
-import { isPaidBuilder } from "@/lib/vetting";
+import { getPassStatus } from "@/lib/vetting";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +31,12 @@ export async function GET(req: Request) {
   const builds = listBuildsForUser(db, user.email, universityId);
   const providerConfig = getAiProviderConfig();
 
+  const builderPass = getPassStatus(db, user.email, "builder");
   return NextResponse.json({
     configured: isAiProviderConfigured(),
-    builderPaid: isPaidBuilder(db, user.email),
+    builderPaid: builderPass.active,
+    builderPassReason: builderPass.reason,
+    builderPassExpiresAt: builderPass.expiresAt ?? null,
     provider: providerConfig.provider,
     quota,
     builds,

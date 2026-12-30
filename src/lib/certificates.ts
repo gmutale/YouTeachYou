@@ -16,7 +16,11 @@ import type {
   Database,
 } from "./types.ts";
 import { universityView } from "./universities.ts";
-import { canPublishUniversity } from "./vetting.ts";
+import {
+  canIssueCertificates,
+  canPublishUniversity,
+  getPassStatus,
+} from "./vetting.ts";
 
 export const DEFAULT_CERT_VERIFY_RATE_LIMIT_MAX = 30;
 export const DEFAULT_CERT_VERIFY_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
@@ -119,10 +123,13 @@ export function issueCertificate(
 
   const uni = db.universities.find((u) => u.id === params.universityId);
   if (!uni) throw new CertificateError("University not found.", 404);
+  const ownerCanPublishOrCertify =
+    canPublishUniversity(db, uni.ownerEmail, params.now) ||
+    canIssueCertificates(db, uni.ownerEmail, params.now);
   const view = universityView(
     uni,
     actor,
-    canPublishUniversity(db, uni.ownerEmail),
+    ownerCanPublishOrCertify,
     params.now,
   );
   if (!view?.editor && !params.actorIsAdmin) {
@@ -130,6 +137,33 @@ export function issueCertificate(
       "Only course teachers or university admins can confirm completion and issue certificates.",
       403,
     );
+  }
+
+  if (!params.actorIsAdmin) {
+    const certPass = getPassStatus(
+      db,
+      uni.ownerEmail,
+      "certificates",
+      params.now,
+    );
+    if (!certPass.active) {
+      if (certPass.reason === "not-approved") {
+        throw new CertificateError(
+          "The university owner must be vetted and approved by an administrator before issuing certificates.",
+          403,
+        );
+      }
+      if (certPass.reason === "expired") {
+        throw new CertificateError(
+          "This university's Certificate Pass has ended. Renew the Certificate Pass to issue new certificates.",
+          403,
+        );
+      }
+      throw new CertificateError(
+        "Issuing certificates requires an active Certificate Pass for this university.",
+        403,
+      );
+    }
   }
 
   const course = uni.courses.find((c) => c.id === params.courseId);
@@ -281,7 +315,8 @@ export function updateCertificateVerification(
     ? universityView(
         uni,
         actor,
-        canPublishUniversity(db, uni.ownerEmail),
+        canPublishUniversity(db, uni.ownerEmail, params.now) ||
+          canIssueCertificates(db, uni.ownerEmail, params.now),
         params.now,
       )
     : null;
@@ -562,7 +597,8 @@ export function getVisibleCertificates(
     const view = universityView(
       uni,
       viewer,
-      canPublishUniversity(db, uni.ownerEmail),
+      canPublishUniversity(db, uni.ownerEmail, params.now) ||
+        canIssueCertificates(db, uni.ownerEmail, params.now),
       params.now,
     );
     return Boolean(view?.editor);

@@ -22,9 +22,9 @@ import type {
 import { universityView } from "../universities.ts";
 import {
   canPublishUniversity,
-  getPublisherPassStatus,
+  getPassStatus,
   isAdminEmail,
-  type PublisherPassStatus,
+  type PassStatus,
 } from "../vetting.ts";
 import {
   getTtsLimitsConfig,
@@ -119,7 +119,7 @@ export interface ResolveLessonAudioFailure {
   code: TtsErrorCode;
   message: string;
   fallbackToDevice: true;
-  passStatus?: PublisherPassStatus;
+  passStatus?: PassStatus;
   lessonStatus?: LessonTtsStatus;
   usage?: MonthlyTtsUsageSummary;
 }
@@ -172,14 +172,14 @@ export function normalizeLanguageKey(raw?: string | null): string {
 
 /**
  * Single server-side pass check for enhanced audio.
- * Reuses `canPublishUniversity` via `getPublisherPassStatus` — no second pass system.
+ * Reuses the canonical `getPassStatus(db, email, "voice", now)` — no second pass system.
  */
 export function checkEnhancedAudioPass(
   db: Database,
   email: string,
   now: Date | number = Date.now(),
-): PublisherPassStatus {
-  return getPublisherPassStatus(db, email, now);
+): PassStatus {
+  return getPassStatus(db, email, "voice", now);
 }
 
 export function resolveCourseVoiceForLanguage(
@@ -768,7 +768,7 @@ export async function resolveOrGenerateLessonAudio(
         ok: false,
         httpStatus: 401,
         code: "TTS_PASS_REQUIRED",
-        message: "Sign in with an active pass to use the enhanced voice.",
+        message: "Sign in with an active Enhanced Voice Pass to use the enhanced voice.",
         fallbackToDevice: true,
         passStatus,
       };
@@ -779,7 +779,7 @@ export async function resolveOrGenerateLessonAudio(
         httpStatus: 403,
         code: "TTS_PASS_EXPIRED",
         message:
-          "Your pass has ended. Read-aloud has switched back to your device voice.",
+          "Your Enhanced Voice Pass has ended. Read-aloud has switched back to your device voice.",
         fallbackToDevice: true,
         passStatus,
       };
@@ -789,7 +789,7 @@ export async function resolveOrGenerateLessonAudio(
       httpStatus: 403,
       code: "TTS_PASS_REQUIRED",
       message:
-        "Enhanced voice (ElevenLabs) requires an active pass. Your device voice and teacher recordings remain free.",
+        "Enhanced voice (ElevenLabs) requires an active Enhanced Voice Pass. Your device voice and teacher recordings remain free.",
       fallbackToDevice: true,
       passStatus,
     };
@@ -1244,8 +1244,8 @@ export async function generateCourseEnhancedAudio(
           : "TTS_PASS_REQUIRED",
       message:
         passStatus.reason === "expired"
-          ? "Your pass has ended. Renew your pass to make enhanced audio."
-          : "An active pass is required to make enhanced audio.",
+          ? "Your Enhanced Voice Pass has ended. Renew your Enhanced Voice Pass to make enhanced audio."
+          : "An active Enhanced Voice Pass is required to make enhanced audio.",
       fallbackToDevice: true,
       passStatus,
     };

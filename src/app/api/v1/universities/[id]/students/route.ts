@@ -100,6 +100,13 @@ export async function POST(
           "Only the university owner or a site admin can create student accounts.",
         );
       }
+      if (!ctx.user.isAdmin && !canPublishUniversity(ctx.db, uni.ownerEmail)) {
+        throw new ApiHttpError(
+          403,
+          "PUBLISHER_PASS_REQUIRED",
+          "Creating student ID and PIN accounts requires an approved creator account and an active Publishing Pass.",
+        );
+      }
 
       const student = createStudentAccount(ctx.db, {
         universityId: id,

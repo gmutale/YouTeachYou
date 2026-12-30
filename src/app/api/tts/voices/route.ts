@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   const user = await getSessionUser();
   if (user.isGuest) {
     return NextResponse.json(
-      { error: "Sign in with an active pass to browse enhanced voices." },
+      { error: "Sign in with an active Enhanced Voice Pass to browse enhanced voices." },
       { status: 401 },
     );
   }
@@ -26,8 +26,8 @@ export async function GET(req: Request) {
       {
         error:
           passStatus.reason === "expired"
-            ? "Your pass has ended. Renew your pass to use enhanced voices."
-            : "An active pass is required to use enhanced voices.",
+            ? "Your Enhanced Voice Pass has ended. Renew your Enhanced Voice Pass to use enhanced voices."
+            : "An active Enhanced Voice Pass is required to use enhanced voices.",
         code:
           passStatus.reason === "expired"
             ? "TTS_PASS_EXPIRED"

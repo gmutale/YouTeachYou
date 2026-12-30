@@ -154,6 +154,15 @@ export async function POST(
   if (uni.ownerEmail !== user.email && !user.isAdmin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  if (!user.isAdmin && !canPublishUniversity(db, uni.ownerEmail)) {
+    return NextResponse.json(
+      {
+        error:
+          "Creating student ID and PIN accounts requires an approved creator account and an active Publishing Pass.",
+      },
+      { status: 403 },
+    );
+  }
 
   try {
     const body = (await req.json().catch(() => null)) as {

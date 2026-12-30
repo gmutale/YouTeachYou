@@ -21,8 +21,8 @@ import {
 } from "../universities.ts";
 import {
   canPublishUniversity,
+  getPassStatus,
   isApprovedCreator,
-  isPaidBuilder,
 } from "../vetting.ts";
 import {
   cleanupBuildAttachments,
@@ -322,9 +322,12 @@ export async function createPlannedBuild(
   if (!email) {
     throw new BuildManagerError("Sign in first.", 401, "UNAUTHORIZED");
   }
-  if (!isPaidBuilder(db, email)) {
+  const builderPass = getPassStatus(db, email, "builder", params.nowMs);
+  if (!builderPass.active) {
     throw new BuildManagerError(
-      "Activate a Builder Pass before using Prompt to Build.",
+      builderPass.reason === "expired"
+        ? "Your Builder Pass has ended. Renew your Builder Pass before using Prompt to Build."
+        : "Activate a Builder Pass before using Prompt to Build.",
       403,
       "BUILDER_PASS_REQUIRED",
     );
@@ -509,9 +512,12 @@ export async function revisePlannedBuild(
   },
 ): Promise<AiBuildRecord> {
   const email = params.userEmail.trim().toLowerCase();
-  if (!isPaidBuilder(db, email)) {
+  const builderPass = getPassStatus(db, email, "builder", params.nowMs);
+  if (!builderPass.active) {
     throw new BuildManagerError(
-      "Activate a Builder Pass before using Prompt to Build.",
+      builderPass.reason === "expired"
+        ? "Your Builder Pass has ended. Renew your Builder Pass before using Prompt to Build."
+        : "Activate a Builder Pass before using Prompt to Build.",
       403,
       "BUILDER_PASS_REQUIRED",
     );
@@ -663,9 +669,12 @@ export async function executeApprovedBuild(params: {
   const limits = params.limits ?? getAiBuildLimits();
 
   const initialDb = readDb();
-  if (!isPaidBuilder(initialDb, email)) {
+  const builderPass = getPassStatus(initialDb, email, "builder");
+  if (!builderPass.active) {
     throw new BuildManagerError(
-      "Activate a Builder Pass before using Prompt to Build.",
+      builderPass.reason === "expired"
+        ? "Your Builder Pass has ended. Renew your Builder Pass before using Prompt to Build."
+        : "Activate a Builder Pass before using Prompt to Build.",
       403,
       "BUILDER_PASS_REQUIRED",
     );
@@ -892,12 +901,15 @@ export async function executeApprovedBuild(params: {
 
 export function requestStopBuild(
   db: Database,
-  params: { buildId: string; userEmail: string },
+  params: { buildId: string; userEmail: string; nowMs?: number },
 ): AiBuildRecord {
   const email = params.userEmail.trim().toLowerCase();
-  if (!isPaidBuilder(db, email)) {
+  const builderPass = getPassStatus(db, email, "builder", params.nowMs);
+  if (!builderPass.active) {
     throw new BuildManagerError(
-      "Activate a Builder Pass before using Prompt to Build.",
+      builderPass.reason === "expired"
+        ? "Your Builder Pass has ended. Renew your Builder Pass before using Prompt to Build."
+        : "Activate a Builder Pass before using Prompt to Build.",
       403,
       "BUILDER_PASS_REQUIRED",
     );
@@ -946,12 +958,20 @@ export interface DiscardBuildResult {
  */
 export function discardBuild(
   db: Database,
-  params: { buildId: string; userEmail: string; actorIsAdmin?: boolean },
+  params: {
+    buildId: string;
+    userEmail: string;
+    actorIsAdmin?: boolean;
+    nowMs?: number;
+  },
 ): DiscardBuildResult {
   const email = params.userEmail.trim().toLowerCase();
-  if (!isPaidBuilder(db, email)) {
+  const builderPass = getPassStatus(db, email, "builder", params.nowMs);
+  if (!builderPass.active) {
     throw new BuildManagerError(
-      "Activate a Builder Pass before using Prompt to Build.",
+      builderPass.reason === "expired"
+        ? "Your Builder Pass has ended. Renew your Builder Pass before using Prompt to Build."
+        : "Activate a Builder Pass before using Prompt to Build.",
       403,
       "BUILDER_PASS_REQUIRED",
     );
@@ -1181,12 +1201,15 @@ export function discardBuild(
 
 export function markBuildPublished(
   db: Database,
-  params: { buildId: string; userEmail: string },
+  params: { buildId: string; userEmail: string; nowMs?: number },
 ): AiBuildRecord {
   const email = params.userEmail.trim().toLowerCase();
-  if (!isPaidBuilder(db, email)) {
+  const builderPass = getPassStatus(db, email, "builder", params.nowMs);
+  if (!builderPass.active) {
     throw new BuildManagerError(
-      "Activate a Builder Pass before using Prompt to Build.",
+      builderPass.reason === "expired"
+        ? "Your Builder Pass has ended. Renew your Builder Pass before using Prompt to Build."
+        : "Activate a Builder Pass before using Prompt to Build.",
       403,
       "BUILDER_PASS_REQUIRED",
     );

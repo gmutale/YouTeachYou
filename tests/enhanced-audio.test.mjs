@@ -271,6 +271,7 @@ test("server-side pass check enforces paid pass, NGO free pass, expired pass, un
 
   assert.equal(checkEnhancedAudioPass(db, "author@example.org", now).reason, "active");
   assert.equal(checkEnhancedAudioPass(db, "ngo@example.org", now).reason, "active");
+  assert.equal(checkEnhancedAudioPass(db, "pending@example.org", now).reason, "active");
   assert.equal(checkEnhancedAudioPass(db, "expired@example.org", now).reason, "expired");
   assert.equal(checkEnhancedAudioPass(db, "free@example.org", now).reason, "no-pass");
   assert.equal(checkEnhancedAudioPass(db, "student:stu-1042", now).reason, "student-account");
@@ -286,12 +287,12 @@ test("server-side pass check enforces paid pass, NGO free pass, expired pass, un
     fetchImpl: mock.fetchImpl,
   });
 
-  // Denied for guest, free user, expired pass, unapproved creator, and student PIN account
+  // Denied for guest, free user, expired pass, and student PIN account
+  // (Enhanced Voice Pass does not require creator vetting approval.)
   for (const [email, expectedStatus, expectedCode] of [
     ["", 401, "TTS_PASS_REQUIRED"],
     ["free@example.org", 403, "TTS_PASS_REQUIRED"],
     ["expired@example.org", 403, "TTS_PASS_EXPIRED"],
-    ["pending@example.org", 403, "TTS_PASS_REQUIRED"],
     ["student:stu-1042", 403, "TTS_PASS_REQUIRED"],
   ]) {
     const res = await resolveOrGenerateLessonAudio(db, {

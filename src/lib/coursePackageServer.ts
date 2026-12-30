@@ -31,7 +31,7 @@ import type {
 } from "./types.ts";
 import type { CourseView } from "./universities.ts";
 import { canAccessUpload, extractUploadFilename } from "./uploads.ts";
-import { canPublishUniversity } from "./vetting.ts";
+import { hasPass } from "./vetting.ts";
 
 export const DEFAULT_MAX_PACKAGE_INLINE_MB = 50;
 
@@ -75,7 +75,7 @@ export function buildOfflineCoursePackage(params: {
   const now = params.now ?? Date.now();
   const viewerHasPass =
     Boolean(params.viewerIsAdmin) ||
-    canPublishUniversity(db, viewerEmail, now);
+    hasPass(db, viewerEmail, "voice", now);
   const includeEnhancedAudio = Boolean(
     params.includeEnhancedAudio && viewerHasPass,
   );

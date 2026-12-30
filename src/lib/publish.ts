@@ -1,5 +1,5 @@
 import type { Database, Offer, Visibility } from "./types.ts";
-import { isApprovedCreator, isPaidPublisher } from "./vetting.ts";
+import { getPassStatus, isApprovedCreator } from "./vetting.ts";
 
 export class PublishError extends Error {
   status: number;
@@ -88,9 +88,17 @@ export function publishUniversityAll(
     );
   }
 
-  if (!isPaidPublisher(db, uni.ownerEmail)) {
+  const publishPass = getPassStatus(db, uni.ownerEmail, "publishing");
+  if (!publishPass.active) {
+    if (publishPass.reason === "expired") {
+      throw new PublishError(
+        "Your Publishing Pass has ended. Renew your Publishing Pass before publishing a university.",
+        403,
+        "PUBLISHER_PASS_REQUIRED",
+      );
+    }
     throw new PublishError(
-      "Activate a Publisher Pass before publishing a university.",
+      "Activate a Publishing Pass before publishing a university.",
       403,
       "PUBLISHER_PASS_REQUIRED",
     );

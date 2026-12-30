@@ -3,10 +3,22 @@ export type CollabMode = "solo" | "invite" | "open";
 export type StreamMode = "live-impromptu" | "scheduled" | "recorded";
 export type ClonePolicy = "none" | "selected" | "everyone";
 export type CreatorStatus = "pending" | "approved" | "suspended";
-export type PublisherPlan = "monthly" | "annual" | "ngo-free";
-export type BuilderPlan = "monthly" | "annual";
+export type PassKind = "publishing" | "voice" | "certificates" | "builder";
+export type PassPlan = "monthly" | "annual" | "ngo-free";
+export type PaidPassPlan = "monthly" | "annual";
+export type PublisherPlan = PassPlan;
+export type BuilderPlan = PassPlan;
 export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
+
+export interface UserPassRecord {
+  active: boolean;
+  plan?: PassPlan;
+  paidAt?: string;
+  expiresAt?: string;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
+}
 export type UploadScope =
   | "course"
   | "submission"
@@ -85,6 +97,7 @@ export interface UserAccount {
   readAloudVoices?: Record<string, string>;
   readAloudEnhanced?: boolean;
   readAloudEnhancedVoices?: Record<string, string>;
+  passes?: Partial<Record<PassKind, UserPassRecord>>;
   publishingPaid?: boolean;
   publisherPlan?: PublisherPlan;
   paidAt?: string;
@@ -94,6 +107,7 @@ export interface UserAccount {
   builderPaid?: boolean;
   builderPlan?: BuilderPlan;
   builderPaidAt?: string;
+  builderPassExpiresAt?: string;
   builderPaymentMethod?: PaymentMethod;
   builderPaymentRef?: string;
   donationPromptDismissedAt?: string;
@@ -1218,8 +1232,11 @@ export type MonetaryTransactionStatus =
 export type CreditSwapCategory =
   | "cash"
   | "service"
-  | "publisher-pass"
+  | "publishing-pass"
+  | "voice-pass"
+  | "certificates-pass"
   | "builder-pass"
+  | "publisher-pass"
   | "custom";
 
 export type CreditSwapRequestStatus =

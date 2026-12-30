@@ -80,7 +80,7 @@ export async function GET(
     const unlockedIds = new Set(
       course.items.filter((i) => !i.locked).map((i) => i.id),
     );
-    const enhancedAudioRecords = user.canPublish
+    const enhancedAudioRecords = user.voicePassActive
       ? listFreshCourseEnhancedAudio(db, {
           universityId: uni.id,
           courseId: rawCourse.id,

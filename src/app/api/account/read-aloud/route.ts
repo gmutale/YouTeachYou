@@ -15,8 +15,8 @@ export async function GET() {
       readAloudEnhanced: user.readAloudEnhanced,
       readAloudEnhancedVoices: user.readAloudEnhancedVoices ?? {},
       enhancedAudioAvailable: user.enhancedAudioAvailable,
-      hasPass: user.canPublish,
-      passReason: user.passReason,
+      hasPass: user.voicePassActive,
+      passReason: user.voicePassReason,
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -86,8 +86,8 @@ export async function POST(req: Request) {
           {
             error:
               passStatus.reason === "expired"
-                ? "Your pass has ended. Read-aloud has switched back to your device voice."
-                : "Enhanced voice (ElevenLabs) requires an active pass.",
+                ? "Your Enhanced Voice Pass has ended. Read-aloud has switched back to your device voice."
+                : "Enhanced voice (ElevenLabs) requires an active Enhanced Voice Pass.",
             code:
               passStatus.reason === "expired"
                 ? "TTS_PASS_EXPIRED"
@@ -109,7 +109,10 @@ export async function POST(req: Request) {
     if (!passStatus.active) {
       return NextResponse.json(
         {
-          error: "An active pass is required to choose an enhanced voice.",
+          error:
+            passStatus.reason === "expired"
+              ? "Your Enhanced Voice Pass has ended."
+              : "An active Enhanced Voice Pass is required to choose an enhanced voice.",
           code:
             passStatus.reason === "expired"
               ? "TTS_PASS_EXPIRED"

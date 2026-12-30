@@ -1481,7 +1481,7 @@ test("daily build limit and per-build size limits are enforced and publish requi
         actorEmail: "unpaid@example.org",
         dryRun: false,
       }),
-    /Publisher Pass/i,
+    /Publish(?:ing|er) Pass/i,
   );
 });
 

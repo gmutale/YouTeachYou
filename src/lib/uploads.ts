@@ -7,7 +7,7 @@ import {
 import { canViewTeachBack } from "./teachBackAccess.ts";
 import type { Database, UploadRecord, UploadScope } from "./types.ts";
 import { universityView } from "./universities.ts";
-import { canPublishUniversity, isApprovedCreator } from "./vetting.ts";
+import { canPublishUniversity, hasPass, isApprovedCreator } from "./vetting.ts";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 export const DEFAULT_MAX_VIDEO_UPLOAD_MB = 100;
@@ -245,10 +245,19 @@ export function validateUploadRequest(
     if (!uni) {
       return { ok: false, status: 404, error: "University not found." };
     }
+    const ownerCanPublish = canPublishUniversity(db, uni.ownerEmail, now);
+    if (!isAdmin && !ownerCanPublish) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          "Uploading course files requires an approved creator account and an active Publishing Pass for this university.",
+      };
+    }
     const view = universityView(
       uni,
       email,
-      canPublishUniversity(db, uni.ownerEmail),
+      ownerCanPublish,
       now,
     );
     const course = view?.courses.find((c) => c.id === courseId);
@@ -288,7 +297,7 @@ export function validateUploadRequest(
     const view = universityView(
       uni,
       email,
-      canPublishUniversity(db, uni.ownerEmail),
+      canPublishUniversity(db, uni.ownerEmail, now),
       now,
     );
     const course = view?.courses.find((c) => c.id === courseId);
@@ -352,7 +361,7 @@ export function validateUploadRequest(
     const view = universityView(
       uni,
       email,
-      canPublishUniversity(db, uni.ownerEmail),
+      canPublishUniversity(db, uni.ownerEmail, now),
       now,
     );
     const course = view?.courses.find((c) => c.id === courseId);
@@ -652,11 +661,11 @@ export function canAccessUpload(
   const email = viewerEmail.trim().toLowerCase();
   if (viewerIsAdmin) return true;
 
-  // Enhanced TTS audio requires an active pass on EVERY play — even for the
-  // uploader/author if their pass later ends — plus course study/editor access.
+  // Enhanced TTS audio requires an active Enhanced Voice Pass on EVERY play —
+  // even for the uploader/author if their pass later ends — plus course access.
   if (record.scope === "tts") {
     if (!email) return false;
-    if (!canPublishUniversity(db, email, now)) return false;
+    if (!hasPass(db, email, "voice", now)) return false;
     if (!record.universityId) return false;
     const uni = db.universities.find((u) => u.id === record.universityId);
     if (!uni) return false;

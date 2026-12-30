@@ -373,7 +373,7 @@ test("publishUniversityAll enforces ownership, vetting, Publisher Pass, skips em
         universityId: unpaidUni.id,
         actorEmail: "unpaid@example.org",
       }),
-    /Publisher Pass/i,
+    /Publish(?:ing|er) Pass/i,
   );
 
   // Dry run shows exact publish + skip lists and mutates nothing

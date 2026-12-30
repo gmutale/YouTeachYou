@@ -1,80 +1,376 @@
-import type { BuilderPlan, PublisherPlan } from "./types";
+import type { PaidPassPlan, PassKind, PassPlan } from "./types.ts";
 
-export type PassKind = "publisher" | "builder";
+export type { PassKind, PassPlan, PaidPassPlan };
 
+export const PASS_KINDS: readonly PassKind[] = [
+  "publishing",
+  "voice",
+  "certificates",
+  "builder",
+] as const;
+
+export interface PassPlanOption {
+  plan: PaidPassPlan;
+  label: string;
+  priceLabel: string;
+  cents: number;
+  interval: string;
+}
+
+export interface PassPricingInfo {
+  kind: PassKind;
+  name: string;
+  returnPath: string;
+  requiresApproval: boolean;
+  monthlyCents: number | null;
+  annualCents: number | null;
+  hasAnyPrice: boolean;
+  plans: {
+    monthly: PassPlanOption | null;
+    annual: PassPlanOption | null;
+  };
+}
+
+export interface PassPriceConfig {
+  defaultMonthlyCents: number | null;
+  defaultAnnualCents: number | null;
+  monthlyEnvVar: string;
+  annualEnvVar: string;
+  name: string;
+  returnPath: string;
+  requiresApproval: boolean;
+  monthlyDescription: string;
+  annualDescription: string;
+}
+
+/**
+ * Single source of truth for all four passes and their pricing.
+ * - Publishing Pass keeps the previous Publisher Pass prices ($12/mo, $99/yr).
+ * - Builder Pass keeps its current prices ($15/mo, $129/yr).
+ * - Enhanced Voice Pass and Certificate Pass prices are unset by default until
+ *   configured via environment variables; Buy buttons stay hidden while unset.
+ */
+export const PASS_PRICE_CONFIG: Record<PassKind, PassPriceConfig> = {
+  publishing: {
+    defaultMonthlyCents: 1200,
+    defaultAnnualCents: 9900,
+    monthlyEnvVar: "YTY_PASS_PUBLISHING_MONTHLY_CENTS",
+    annualEnvVar: "YTY_PASS_PUBLISHING_ANNUAL_CENTS",
+    name: "Publishing Pass",
+    returnPath: "/publish",
+    requiresApproval: true,
+    monthlyDescription:
+      "1 month of publishing universities and courses, student accounts, and course uploads",
+    annualDescription:
+      "12 months of publishing universities and courses, student accounts, and course uploads",
+  },
+  voice: {
+    defaultMonthlyCents: null,
+    defaultAnnualCents: null,
+    monthlyEnvVar: "YTY_PASS_VOICE_MONTHLY_CENTS",
+    annualEnvVar: "YTY_PASS_VOICE_ANNUAL_CENTS",
+    name: "Enhanced Voice Pass",
+    returnPath: "/passes?pass=voice",
+    requiresApproval: false,
+    monthlyDescription:
+      "1 month of ElevenLabs enhanced read-aloud playback and audio generation",
+    annualDescription:
+      "12 months of ElevenLabs enhanced read-aloud playback and audio generation",
+  },
+  certificates: {
+    defaultMonthlyCents: null,
+    defaultAnnualCents: null,
+    monthlyEnvVar: "YTY_PASS_CERTIFICATES_MONTHLY_CENTS",
+    annualEnvVar: "YTY_PASS_CERTIFICATES_ANNUAL_CENTS",
+    name: "Certificate Pass",
+    returnPath: "/passes?pass=certificates",
+    requiresApproval: true,
+    monthlyDescription:
+      "1 month of issuing verifiable completion certificates for your university",
+    annualDescription:
+      "12 months of issuing verifiable completion certificates for your university",
+  },
+  builder: {
+    defaultMonthlyCents: 1500,
+    defaultAnnualCents: 12900,
+    monthlyEnvVar: "YTY_PASS_BUILDER_MONTHLY_CENTS",
+    annualEnvVar: "YTY_PASS_BUILDER_ANNUAL_CENTS",
+    name: "Builder Pass",
+    returnPath: "/builder-pass",
+    requiresApproval: false,
+    monthlyDescription:
+      "1 month of Prompt to Build AI drafting and curriculum generation",
+    annualDescription:
+      "12 months of Prompt to Build AI drafting and curriculum generation",
+  },
+};
+
+export function normalizePassKind(raw: unknown): PassKind | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "publishing" || cleaned === "publisher") return "publishing";
+  if (cleaned === "voice" || cleaned === "enhanced-voice") return "voice";
+  if (cleaned === "certificates" || cleaned === "certificate") {
+    return "certificates";
+  }
+  if (cleaned === "builder") return "builder";
+  return null;
+}
+
+export function formatUsdPriceLabel(cents: number, plan: PaidPassPlan): string {
+  const whole = cents % 100 === 0;
+  const amount = whole ? String(cents / 100) : (cents / 100).toFixed(2);
+  return plan === "annual" ? `$${amount} / year` : `$${amount} / month`;
+}
+
+function parseConfiguredCents(
+  raw: string | undefined,
+  fallback: number | null,
+): number | null {
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.toLowerCase() === "none" || trimmed.toLowerCase() === "unset") {
+    return null;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+export function getPassPricing(
+  kind: PassKind,
+  env: Record<string, string | undefined> = process.env,
+): PassPricingInfo {
+  const cfg = PASS_PRICE_CONFIG[kind];
+  const monthlyCents = parseConfiguredCents(
+    env[cfg.monthlyEnvVar],
+    cfg.defaultMonthlyCents,
+  );
+  const annualCents = parseConfiguredCents(
+    env[cfg.annualEnvVar],
+    cfg.defaultAnnualCents,
+  );
+
+  const monthly: PassPlanOption | null =
+    monthlyCents !== null
+      ? {
+          plan: "monthly",
+          label: `Monthly ${cfg.name}`,
+          priceLabel: formatUsdPriceLabel(monthlyCents, "monthly"),
+          cents: monthlyCents,
+          interval: cfg.monthlyDescription,
+        }
+      : null;
+
+  const annual: PassPlanOption | null =
+    annualCents !== null
+      ? {
+          plan: "annual",
+          label: `Annual ${cfg.name}`,
+          priceLabel: formatUsdPriceLabel(annualCents, "annual"),
+          cents: annualCents,
+          interval: cfg.annualDescription,
+        }
+      : null;
+
+  return {
+    kind,
+    name: cfg.name,
+    returnPath: cfg.returnPath,
+    requiresApproval: cfg.requiresApproval,
+    monthlyCents,
+    annualCents,
+    hasAnyPrice: monthly !== null || annual !== null,
+    plans: { monthly, annual },
+  };
+}
+
+export function getAllPassPricing(
+  env: Record<string, string | undefined> = process.env,
+): Record<PassKind, PassPricingInfo> {
+  return {
+    publishing: getPassPricing("publishing", env),
+    voice: getPassPricing("voice", env),
+    certificates: getPassPricing("certificates", env),
+    builder: getPassPricing("builder", env),
+  };
+}
+
+export function getPassPlanPrice(
+  kind: PassKind,
+  plan: PaidPassPlan,
+  env: Record<string, string | undefined> = process.env,
+): PassPlanOption | null {
+  return getPassPricing(kind, env).plans[plan];
+}
+
+export function isPassPriceConfigured(
+  kind: PassKind,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return getPassPricing(kind, env).hasAnyPrice;
+}
+
+/**
+ * Adds one full plan length (1 calendar month or 1 calendar year in UTC,
+ * clamping month-end days cleanly) to a starting timestamp.
+ */
+export function computePassExpiry(
+  plan: PaidPassPlan,
+  from: Date | number = Date.now(),
+): string {
+  const base = typeof from === "number" ? new Date(from) : from;
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth();
+  const day = base.getUTCDate();
+  const targetYear = plan === "annual" ? year + 1 : year;
+  const targetMonth = plan === "annual" ? month : month + 1;
+  const lastDayOfTarget = new Date(
+    Date.UTC(targetYear, targetMonth + 1, 0),
+  ).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTarget);
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      clampedDay,
+      base.getUTCHours(),
+      base.getUTCMinutes(),
+      base.getUTCSeconds(),
+      base.getUTCMilliseconds(),
+    ),
+  ).toISOString();
+}
+
+// Legacy exports kept for backward compatibility with existing UI/tests.
 export const PUBLISHER_PLANS: Record<
-  "monthly" | "annual",
+  PaidPassPlan,
   { label: string; priceLabel: string; cents: number; interval: string }
 > = {
   monthly: {
-    label: "Monthly Publisher Pass",
+    label: "Monthly Publishing Pass",
     priceLabel: "$12 / month",
     cents: 1200,
-    interval: "1 month of active university oversight & moderation",
+    interval: PASS_PRICE_CONFIG.publishing.monthlyDescription,
   },
   annual: {
-    label: "Annual Publisher Pass",
+    label: "Annual Publishing Pass",
     priceLabel: "$99 / year",
     cents: 9900,
-    interval: "12 months of active university oversight & moderation (save 31%)",
+    interval: `${PASS_PRICE_CONFIG.publishing.annualDescription} (save 31%)`,
   },
 };
 
 export const BUILDER_PLANS: Record<
-  "monthly" | "annual",
+  PaidPassPlan,
   { label: string; priceLabel: string; cents: number; interval: string }
 > = {
   monthly: {
     label: "Monthly Builder Pass",
     priceLabel: "$15 / month",
     cents: 1500,
-    interval: "1 month of Prompt to Build AI drafting & curriculum generation",
+    interval: PASS_PRICE_CONFIG.builder.monthlyDescription,
   },
   annual: {
     label: "Annual Builder Pass",
     priceLabel: "$129 / year",
     cents: 12900,
-    interval: "12 months of Prompt to Build AI drafting & curriculum generation (save 28%)",
+    interval: `${PASS_PRICE_CONFIG.builder.annualDescription} (save 28%)`,
   },
 };
 
-export function isStripeConfigured(): boolean {
-  return Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+export class PaymentConfigError extends Error {
+  status: number;
+  code: string;
+  constructor(message: string, status = 400, code = "PAYMENT_CONFIG_ERROR") {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function isStripeConfigured(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(env.STRIPE_SECRET_KEY?.trim());
+}
+
+function appendQueryParam(baseUrl: string, key: string, rawValue: string): string {
+  const sep = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${sep}${key}=${rawValue}`;
 }
 
 export async function createStripeCheckoutSession(params: {
   email: string;
-  plan: "monthly" | "annual";
-  pass?: PassKind;
+  plan: PaidPassPlan;
+  pass?: PassKind | "publisher";
   origin: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
 }): Promise<{ id: string; url: string }> {
-  const secret = process.env.STRIPE_SECRET_KEY?.trim();
+  const env = params.env ?? process.env;
+  const fetchFn = params.fetchImpl ?? fetch;
+  const secret = env.STRIPE_SECRET_KEY?.trim();
   if (!secret) {
-    throw new Error("STRIPE_SECRET_KEY is not configured.");
+    throw new PaymentConfigError(
+      "STRIPE_SECRET_KEY is not configured.",
+      503,
+      "STRIPE_NOT_CONFIGURED",
+    );
   }
 
-  const pass: PassKind = params.pass === "builder" ? "builder" : "publisher";
-  const chosen =
-    pass === "builder"
-      ? BUILDER_PLANS[params.plan]
-      : PUBLISHER_PLANS[params.plan];
-  const returnPath = pass === "builder" ? "/builder-pass" : "/publish";
+  const normEmail = params.email.trim().toLowerCase();
+  if (!normEmail || normEmail.startsWith("student:")) {
+    throw new PaymentConfigError(
+      "Student ID and PIN accounts never pay for passes.",
+      403,
+      "STUDENT_ACCOUNT_FORBIDDEN",
+    );
+  }
+
+  const pass = normalizePassKind(params.pass ?? "publishing");
+  if (!pass) {
+    throw new PaymentConfigError(
+      "Invalid pass type.",
+      400,
+      "INVALID_PASS_KIND",
+    );
+  }
+
+  const chosen = getPassPlanPrice(pass, params.plan, env);
+  if (!chosen) {
+    throw new PaymentConfigError(
+      `Pricing for ${PASS_PRICE_CONFIG[pass].name} (${params.plan}) is not set yet.`,
+      400,
+      "PASS_PRICE_NOT_SET",
+    );
+  }
+
+  const returnBase = `${params.origin}${PASS_PRICE_CONFIG[pass].returnPath}`;
+  const successUrl = appendQueryParam(
+    returnBase,
+    "session_id",
+    "{CHECKOUT_SESSION_ID}",
+  );
+  const cancelUrl = appendQueryParam(returnBase, "canceled", "1");
+
   const body = new URLSearchParams({
     mode: "payment",
-    customer_email: params.email,
-    success_url: `${params.origin}${returnPath}?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${params.origin}${returnPath}?canceled=1`,
+    customer_email: normEmail,
+    success_url: successUrl,
+    cancel_url: cancelUrl,
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "usd",
     "line_items[0][price_data][unit_amount]": String(chosen.cents),
     "line_items[0][price_data][product_data][name]": `You Teach You — ${chosen.label}`,
     "line_items[0][price_data][product_data][description]": chosen.interval,
-    "metadata[email]": params.email,
+    "metadata[email]": normEmail,
     "metadata[plan]": params.plan,
     "metadata[pass]": pass,
   });
 
-  const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+  const res = await fetchFn("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${secret}`,
@@ -95,16 +391,24 @@ export async function createStripeCheckoutSession(params: {
   return { id: data.id, url: data.url };
 }
 
-export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
+export async function verifyStripeCheckoutSession(
+  sessionId: string,
+  options?: {
+    env?: Record<string, string | undefined>;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<{
   paid: boolean;
   email?: string;
-  plan?: PublisherPlan | BuilderPlan;
+  plan?: PaidPassPlan;
   pass?: PassKind;
 }> {
-  const secret = process.env.STRIPE_SECRET_KEY?.trim();
+  const env = options?.env ?? process.env;
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const secret = env.STRIPE_SECRET_KEY?.trim();
   if (!secret) return { paid: false };
 
-  const res = await fetch(
+  const res = await fetchFn(
     `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
     {
       headers: { Authorization: `Bearer ${secret}` },
@@ -118,10 +422,10 @@ export async function verifyStripeCheckoutSession(sessionId: string): Promise<{
     metadata?: { email?: string; plan?: string; pass?: string };
   };
 
-  const plan =
-    data.metadata?.plan === "annual" ? "annual" : ("monthly" as const);
+  const plan: PaidPassPlan =
+    data.metadata?.plan === "annual" ? "annual" : "monthly";
   const pass: PassKind =
-    data.metadata?.pass === "builder" ? "builder" : "publisher";
+    normalizePassKind(data.metadata?.pass) ?? "publishing";
 
   return {
     paid: data.payment_status === "paid",
