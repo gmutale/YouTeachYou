@@ -3,6 +3,8 @@ import {
   computeAudCentsFromAmount,
   CREDIT_UNIT_CENTS,
   DEFAULT_FX_RATES_TO_AUD,
+  normalizeSwapCategory,
+  passKindForSwapCategory,
 } from "./creditsShared.ts";
 import { isChildStudentAccount, studentIdentifier } from "./students.ts";
 import type {
@@ -15,9 +17,11 @@ import type {
   EngagementCreditKind,
   MonetaryPaymentProvider,
   MonetaryTransaction,
+  PaidPassPlan,
+  PassKind,
   University,
 } from "./types";
-import { ensureAccount } from "./vetting.ts";
+import { grantPass, isStudentPinIdentifier } from "./vetting.ts";
 
 export class CreditError extends Error {
   status: number;
@@ -51,8 +55,11 @@ const VALID_PROVIDERS: readonly MonetaryPaymentProvider[] = [
 const VALID_SWAP_CATEGORIES: readonly CreditSwapCategory[] = [
   "cash",
   "service",
-  "publisher-pass",
+  "publishing-pass",
+  "voice-pass",
+  "certificates-pass",
   "builder-pass",
+  "publisher-pass",
   "custom",
 ];
 
@@ -1040,7 +1047,7 @@ export function createSwapOffer(
     id: `swo-${crypto.randomUUID().slice(0, 10)}`,
     title,
     description,
-    category: params.category,
+    category: normalizeSwapCategory(params.category),
     creditsRequiredCents,
     variableAmount: Boolean(params.variableAmount),
     payoutDescription: (params.payoutDescription || "").trim().slice(0, 240) || undefined,
@@ -1118,6 +1125,12 @@ export function requestCreditSwap(
   if (!offer || !offer.active) {
     throw new CreditError("This swap offer is no longer active.", 404);
   }
+  if (passKindForSwapCategory(offer.category) && isStudentPinIdentifier(userEmail)) {
+    throw new CreditError(
+      "Student ID and PIN accounts cannot hold passes.",
+      403,
+    );
+  }
 
   let creditsCents = offer.creditsRequiredCents;
   if (offer.variableAmount && params.creditsCents !== undefined) {
@@ -1191,7 +1204,11 @@ export function settleCreditSwapRequest(
     adminEmail: string;
     settlementReference?: string;
     adminNote?: string;
+    activatePass?: PassKind | null;
+    passPlan?: PaidPassPlan;
     activatePublisherPass?: boolean;
+    activateVoicePass?: boolean;
+    activateCertificatesPass?: boolean;
     activateBuilderPass?: boolean;
   },
 ): { swapRequest: CreditSwapRequest; ledgerEntry: CreditLedgerEntry } {
@@ -1210,6 +1227,45 @@ export function settleCreditSwapRequest(
   if (req.creditsCents > summary.balanceCents) {
     throw new CreditError(
       "User no longer has enough University credits to settle this swap.",
+      400,
+    );
+  }
+
+  const categoryPass = passKindForSwapCategory(req.category);
+  const passesToGrant = new Set<PassKind>();
+  if (params.activatePass) {
+    passesToGrant.add(params.activatePass);
+  } else if (params.activatePass !== null) {
+    if (
+      params.activatePublisherPass ||
+      (params.activatePublisherPass !== false && categoryPass === "publishing")
+    ) {
+      passesToGrant.add("publishing");
+    }
+    if (
+      params.activateVoicePass ||
+      (params.activateVoicePass !== false && categoryPass === "voice")
+    ) {
+      passesToGrant.add("voice");
+    }
+    if (
+      params.activateCertificatesPass ||
+      (params.activateCertificatesPass !== false &&
+        categoryPass === "certificates")
+    ) {
+      passesToGrant.add("certificates");
+    }
+    if (
+      params.activateBuilderPass ||
+      (params.activateBuilderPass !== false && categoryPass === "builder")
+    ) {
+      passesToGrant.add("builder");
+    }
+  }
+
+  if (passesToGrant.size > 0 && isStudentPinIdentifier(req.userEmail)) {
+    throw new CreditError(
+      "Student ID and PIN accounts cannot hold passes.",
       400,
     );
   }
@@ -1241,26 +1297,15 @@ export function settleCreditSwapRequest(
   req.updatedAt = now;
   req.ledgerEntryId = ledgerEntry.id;
 
-  if (
-    params.activatePublisherPass ||
-    (params.activatePublisherPass !== false && req.category === "publisher-pass")
-  ) {
-    const { account } = ensureAccount(db, req.userEmail, req.userName);
-    account.publishingPaid = true;
-    account.publisherPlan = account.publisherPlan ?? "monthly";
-    account.paidAt = now;
-    account.paymentRef = settlementReference || `credit-swap:${req.id}`;
-  }
-
-  if (
-    params.activateBuilderPass ||
-    (params.activateBuilderPass !== false && req.category === "builder-pass")
-  ) {
-    const { account } = ensureAccount(db, req.userEmail, req.userName);
-    account.builderPaid = true;
-    account.builderPlan = account.builderPlan ?? "monthly";
-    account.builderPaidAt = now;
-    account.builderPaymentRef = settlementReference || `credit-swap:${req.id}`;
+  const plan: PaidPassPlan = params.passPlan === "annual" ? "annual" : "monthly";
+  for (const kind of passesToGrant) {
+    grantPass(db, req.userEmail, {
+      kind,
+      plan,
+      name: req.userName,
+      paidAt: now,
+      paymentRef: settlementReference || `credit-swap:${req.id}`,
+    });
   }
 
   db.creditLedger!.push(ledgerEntry);
@@ -1296,7 +1341,11 @@ export function executeDirectAdminSwap(
     offerTitle: string;
     settlementReference?: string;
     adminNote?: string;
+    activatePass?: PassKind | null;
+    passPlan?: PaidPassPlan;
     activatePublisherPass?: boolean;
+    activateVoicePass?: boolean;
+    activateCertificatesPass?: boolean;
     activateBuilderPass?: boolean;
   },
 ): { swapRequest: CreditSwapRequest; ledgerEntry: CreditLedgerEntry } {
@@ -1309,6 +1358,7 @@ export function executeDirectAdminSwap(
   if (!VALID_SWAP_CATEGORIES.includes(params.category)) {
     throw new CreditError("Choose a valid swap category.");
   }
+  const normalizedCategory = normalizeSwapCategory(params.category);
   const title = (params.offerTitle || "").trim().slice(0, 140);
   if (title.length < 2) {
     throw new CreditError("Enter a short description of what is being swapped.");
@@ -1322,6 +1372,45 @@ export function executeDirectAdminSwap(
   if (creditsCents > summary.availableCents) {
     throw new CreditError(
       `User only has ${(summary.availableCents / 100).toFixed(2)} available University credits.`,
+      400,
+    );
+  }
+
+  const categoryPass = passKindForSwapCategory(normalizedCategory);
+  const passesToGrant = new Set<PassKind>();
+  if (params.activatePass) {
+    passesToGrant.add(params.activatePass);
+  } else if (params.activatePass !== null) {
+    if (
+      params.activatePublisherPass ||
+      (params.activatePublisherPass !== false && categoryPass === "publishing")
+    ) {
+      passesToGrant.add("publishing");
+    }
+    if (
+      params.activateVoicePass ||
+      (params.activateVoicePass !== false && categoryPass === "voice")
+    ) {
+      passesToGrant.add("voice");
+    }
+    if (
+      params.activateCertificatesPass ||
+      (params.activateCertificatesPass !== false &&
+        categoryPass === "certificates")
+    ) {
+      passesToGrant.add("certificates");
+    }
+    if (
+      params.activateBuilderPass ||
+      (params.activateBuilderPass !== false && categoryPass === "builder")
+    ) {
+      passesToGrant.add("builder");
+    }
+  }
+
+  if (passesToGrant.size > 0 && isStudentPinIdentifier(userEmail)) {
+    throw new CreditError(
+      "Student ID and PIN accounts cannot hold passes.",
       400,
     );
   }
@@ -1349,7 +1438,7 @@ export function executeDirectAdminSwap(
   const swapRequest: CreditSwapRequest = {
     id: swapId,
     offerTitle: title,
-    category: params.category,
+    category: normalizedCategory,
     userEmail,
     userName: displayNameForEmail(db, userEmail),
     creditsCents,
@@ -1365,26 +1454,15 @@ export function executeDirectAdminSwap(
     updatedAt: now,
   };
 
-  if (
-    params.activatePublisherPass ||
-    (params.activatePublisherPass !== false && params.category === "publisher-pass")
-  ) {
-    const { account } = ensureAccount(db, userEmail, swapRequest.userName);
-    account.publishingPaid = true;
-    account.publisherPlan = account.publisherPlan ?? "monthly";
-    account.paidAt = now;
-    account.paymentRef = settlementReference || `credit-swap:${swapRequest.id}`;
-  }
-
-  if (
-    params.activateBuilderPass ||
-    (params.activateBuilderPass !== false && params.category === "builder-pass")
-  ) {
-    const { account } = ensureAccount(db, userEmail, swapRequest.userName);
-    account.builderPaid = true;
-    account.builderPlan = account.builderPlan ?? "monthly";
-    account.builderPaidAt = now;
-    account.builderPaymentRef = settlementReference || `credit-swap:${swapRequest.id}`;
+  const plan: PaidPassPlan = params.passPlan === "annual" ? "annual" : "monthly";
+  for (const kind of passesToGrant) {
+    grantPass(db, userEmail, {
+      kind,
+      plan,
+      name: swapRequest.userName,
+      paidAt: now,
+      paymentRef: settlementReference || `credit-swap:${swapRequest.id}`,
+    });
   }
 
   db.creditSwapRequests!.push(swapRequest);

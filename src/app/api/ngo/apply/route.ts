@@ -9,6 +9,12 @@ export async function POST(req: Request) {
   if (user.isGuest) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
+  if (user.isStudentPinAccount) {
+    return NextResponse.json(
+      { error: "Student ID and PIN accounts cannot apply for passes." },
+      { status: 403 },
+    );
+  }
 
   const body = (await req.json().catch(() => null)) as {
     orgName?: string;

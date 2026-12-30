@@ -2,6 +2,7 @@ import type {
   CreditSwapCategory,
   EngagementCreditKind,
   MonetaryPaymentProvider,
+  PassKind,
 } from "./types";
 
 /** 1 University credit = 100 credit-cents = AU$1.00. */
@@ -57,10 +58,30 @@ export const CREDIT_SWAP_CATEGORIES: readonly {
 }[] = [
   { value: "cash", label: "Hard cash payout" },
   { value: "service", label: "Platform service" },
-  { value: "publisher-pass", label: "Publisher Pass" },
+  { value: "publishing-pass", label: "Publishing Pass" },
+  { value: "voice-pass", label: "Enhanced Voice Pass" },
+  { value: "certificates-pass", label: "Certificate Pass" },
   { value: "builder-pass", label: "Builder Pass" },
   { value: "custom", label: "Custom swap" },
 ];
+
+export function passKindForSwapCategory(
+  category: CreditSwapCategory | string | undefined,
+): PassKind | null {
+  if (category === "publishing-pass" || category === "publisher-pass") {
+    return "publishing";
+  }
+  if (category === "voice-pass") return "voice";
+  if (category === "certificates-pass") return "certificates";
+  if (category === "builder-pass") return "builder";
+  return null;
+}
+
+export function normalizeSwapCategory(
+  category: CreditSwapCategory,
+): CreditSwapCategory {
+  return category === "publisher-pass" ? "publishing-pass" : category;
+}
 
 export function formatCreditNumber(cents: number): string {
   const safe = Number.isFinite(cents) ? Math.round(cents) : 0;
@@ -109,8 +130,10 @@ export function engagementKindLabel(kind: EngagementCreditKind): string {
 }
 
 export function swapCategoryLabel(category: CreditSwapCategory): string {
+  const normalized = normalizeSwapCategory(category);
   return (
-    CREDIT_SWAP_CATEGORIES.find((c) => c.value === category)?.label ?? category
+    CREDIT_SWAP_CATEGORIES.find((c) => c.value === normalized)?.label ??
+    normalized
   );
 }
 

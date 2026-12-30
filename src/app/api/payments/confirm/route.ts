@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 import { verifyStripeCheckoutSession } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import { ensureAccount } from "@/lib/vetting";
+import { grantPass, isStudentPinIdentifier } from "@/lib/vetting";
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
   if (user.isGuest) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  }
+  if (user.isStudentPinAccount || isStudentPinIdentifier(user.email)) {
+    return NextResponse.json(
+      {
+        error: "Student ID and PIN accounts cannot hold passes.",
+        code: "STUDENT_ACCOUNT_FORBIDDEN",
+      },
+      { status: 403 },
+    );
   }
 
   const body = (await req.json().catch(() => null)) as {
@@ -28,28 +37,31 @@ export async function POST(req: Request) {
     );
   }
 
-  const targetEmail = verification.email || user.email;
-  const db = readDb();
-  const { account } = ensureAccount(db, targetEmail, user.name);
-  const now = new Date().toISOString();
-  if (verification.pass === "builder") {
-    account.builderPaid = true;
-    account.builderPlan = verification.plan === "annual" ? "annual" : "monthly";
-    account.builderPaidAt = now;
-    account.builderPaymentMethod = "card";
-    account.builderPaymentRef = body.sessionId;
-  } else {
-    account.publishingPaid = true;
-    account.publisherPlan = verification.plan ?? "monthly";
-    account.paidAt = now;
-    account.paymentMethod = "card";
-    account.paymentRef = body.sessionId;
+  const targetEmail = (verification.email || user.email).trim().toLowerCase();
+  if (isStudentPinIdentifier(targetEmail)) {
+    return NextResponse.json(
+      { error: "Student ID and PIN accounts cannot hold passes." },
+      { status: 403 },
+    );
   }
+
+  const pass = verification.pass ?? "publishing";
+  const plan = verification.plan === "annual" ? "annual" : "monthly";
+  const db = readDb();
+  const passRecord = grantPass(db, targetEmail, {
+    kind: pass,
+    plan,
+    name: user.name,
+    paymentMethod: "card",
+    paymentRef: body.sessionId,
+  });
   writeDb(db);
 
   return NextResponse.json({
     paid: true,
-    pass: verification.pass ?? "publisher",
-    account,
+    pass,
+    plan,
+    expiresAt: passRecord.expiresAt ?? null,
+    account: db.accounts[targetEmail],
   });
 }

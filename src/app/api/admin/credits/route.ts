@@ -10,9 +10,10 @@ import {
   updateSwapOffer,
   upsertFxRate,
 } from "@/lib/credits";
+import { normalizePassKind } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
-import type { CreditSwapCategory } from "@/lib/types";
+import type { CreditSwapCategory, PaidPassPlan } from "@/lib/types";
 
 function parseCreditsCents(
   creditsCents: unknown,
@@ -143,6 +144,18 @@ export async function POST(req: Request) {
     }
 
     if (action === "settleSwap") {
+      const activatePass =
+        body?.activatePass === null
+          ? null
+          : typeof body?.activatePass === "string"
+            ? (normalizePassKind(body.activatePass) ?? undefined)
+            : undefined;
+      const passPlan: PaidPassPlan | undefined =
+        body?.passPlan === "annual"
+          ? "annual"
+          : body?.passPlan === "monthly"
+            ? "monthly"
+            : undefined;
       const result = settleCreditSwapRequest(db, {
         swapId: String(body?.swapId ?? ""),
         adminEmail: user.email,
@@ -152,9 +165,19 @@ export async function POST(req: Request) {
             : undefined,
         adminNote:
           typeof body?.adminNote === "string" ? body.adminNote : undefined,
+        activatePass,
+        passPlan,
         activatePublisherPass:
           typeof body?.activatePublisherPass === "boolean"
             ? body.activatePublisherPass
+            : undefined,
+        activateVoicePass:
+          typeof body?.activateVoicePass === "boolean"
+            ? body.activateVoicePass
+            : undefined,
+        activateCertificatesPass:
+          typeof body?.activateCertificatesPass === "boolean"
+            ? body.activateCertificatesPass
             : undefined,
         activateBuilderPass:
           typeof body?.activateBuilderPass === "boolean"
@@ -177,6 +200,18 @@ export async function POST(req: Request) {
     }
 
     if (action === "directSwap") {
+      const activatePass =
+        body?.activatePass === null
+          ? null
+          : typeof body?.activatePass === "string"
+            ? (normalizePassKind(body.activatePass) ?? undefined)
+            : undefined;
+      const passPlan: PaidPassPlan | undefined =
+        body?.passPlan === "annual"
+          ? "annual"
+          : body?.passPlan === "monthly"
+            ? "monthly"
+            : undefined;
       const result = executeDirectAdminSwap(db, {
         adminEmail: user.email,
         userEmail: String(body?.userEmail ?? ""),
@@ -192,9 +227,19 @@ export async function POST(req: Request) {
             : undefined,
         adminNote:
           typeof body?.adminNote === "string" ? body.adminNote : undefined,
+        activatePass,
+        passPlan,
         activatePublisherPass:
           typeof body?.activatePublisherPass === "boolean"
             ? body.activatePublisherPass
+            : undefined,
+        activateVoicePass:
+          typeof body?.activateVoicePass === "boolean"
+            ? body.activateVoicePass
+            : undefined,
+        activateCertificatesPass:
+          typeof body?.activateCertificatesPass === "boolean"
+            ? body.activateCertificatesPass
             : undefined,
         activateBuilderPass:
           typeof body?.activateBuilderPass === "boolean"
