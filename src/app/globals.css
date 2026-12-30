@@ -207,7 +207,7 @@ summary,
 }
 .landscape {
   border-radius: 16px;
-  background: #eeeadd url(/ranges.webp) right bottom/59% 100% no-repeat;
+  background: #eeeadd url(/ranges.webp) right bottom / auto 100% no-repeat;
   padding: 38px 42px;
   margin-bottom: 34px;
 }
@@ -525,7 +525,6 @@ footer {
   }
   .landscape {
     padding: 30px;
-    background-size: 55% 90%;
   }
   .landscape h1 {
     font-size: 40px;
@@ -569,7 +568,7 @@ footer {
     z-index: -1;
     inset: auto 0 0;
     height: clamp(155px, 43vw, 295px);
-    background: url(/ranges.webp) right bottom/115% 100%;
+    background: url(/ranges.webp) right bottom / cover no-repeat;
     mask-image: linear-gradient(transparent, black 22%);
     border-radius: inherit;
   }
