@@ -18,6 +18,7 @@ import {
 } from "@/lib/offlineQueue";
 import { getUnlockedOfflineKey } from "@/lib/offlineAuth";
 import type { AssignmentSubmission } from "@/lib/types";
+import { MarkdownContent } from "./MarkdownContent";
 import {
   ReadAloudBlock,
   type ReadAloudLanguageOption,
@@ -435,7 +436,7 @@ export function AssignmentPanel({
                 )}
               </span>
             </div>
-            {s.answerText && <p className="whitespace-pre-wrap">{s.answerText}</p>}
+            {s.answerText && <MarkdownContent text={s.answerText} />}
             {s.attachmentUrl && (
               <a
                 href={s.attachmentUrl}

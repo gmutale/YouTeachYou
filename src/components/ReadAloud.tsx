@@ -19,6 +19,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { parseMarkdown } from "@/lib/markdown";
 import {
   buildMissingVoiceFallback,
   findWordBoundsInSentence,
@@ -44,6 +45,7 @@ import {
   useReadAloudPreferences,
   useSpeechSynthesisVoices,
 } from "@/lib/useReadAloudPrefs";
+import { MarkdownContent } from "./MarkdownContent";
 
 export interface ReadAloudLanguageOption {
   key: string;
@@ -70,6 +72,13 @@ interface ReadAloudBlockProps {
   locked?: boolean;
   isGuest?: boolean;
   renderText?: boolean;
+  /**
+   * Controls how `text` is rendered and stripped for speech. Defaults to
+   * `"markdown"` for standard blocks (so headings, bold, lists, code, tables,
+   * etc. render as formatted HTML and speech doesn't read raw syntax), or
+   * `"plain"` when a custom `children` render prop is supplied.
+   */
+  format?: "markdown" | "plain";
   textClassName?: string;
   controlsPlacement?: "top" | "bottom";
   teacherAudio?: TeacherAudioOption;
@@ -167,6 +176,7 @@ export function ReadAloudBlock({
   locked = false,
   isGuest = true,
   renderText = true,
+  format,
   textClassName = "whitespace-pre-wrap",
   controlsPlacement = "top",
   teacherAudio,
@@ -186,6 +196,13 @@ export function ReadAloudBlock({
   const { speed, voicesByLang, setSpeed, setVoiceForLanguage } =
     useReadAloudPreferences({ isGuest });
 
+  const effectiveFormat = format ?? (children ? "plain" : "markdown");
+  const markdownDoc = useMemo(
+    () => (effectiveFormat === "markdown" ? parseMarkdown(text) : null),
+    [effectiveFormat, text],
+  );
+  const speechSourceText = markdownDoc ? markdownDoc.plainText : text;
+
   const normalizedLang = useMemo(
     () => normalizeLanguageTag(languageTag),
     [languageTag],
@@ -194,7 +211,10 @@ export function ReadAloudBlock({
     () => formatLanguageName(languageTag),
     [languageTag],
   );
-  const sentences = useMemo(() => splitIntoSentences(text), [text]);
+  const sentences = useMemo(
+    () => splitIntoSentences(speechSourceText),
+    [speechSourceText],
+  );
   const matchingVoices = useMemo(
     () => listVoicesForLanguage(voices, normalizedLang),
     [voices, normalizedLang],
@@ -203,7 +223,7 @@ export function ReadAloudBlock({
   const hasTeacherAudio = Boolean(teacherAudio?.url);
   const showButton = shouldShowListenButton({
     contentType,
-    text,
+    text: speechSourceText,
     speechSupported: supported,
     hasTeacherAudio,
     locked,
@@ -913,6 +933,19 @@ export function ReadAloudBlock({
     </div>
   ) : null;
 
+  const activeSentence =
+    activeSentenceIndex !== null ? (sentences[activeSentenceIndex] ?? null) : null;
+  const activeSentenceRange = activeSentence
+    ? { start: activeSentence.start, end: activeSentence.end }
+    : null;
+  const globalActiveWordRange =
+    activeSentence && activeWordRange
+      ? {
+          start: activeSentence.start + activeWordRange.start,
+          end: activeSentence.start + activeWordRange.end,
+        }
+      : null;
+
   const renderedBody = children ? (
     children({
       sentences,
@@ -922,14 +955,24 @@ export function ReadAloudBlock({
       isPaused: status === "paused",
     })
   ) : renderText ? (
-    <HighlightedText
-      text={text}
-      sentences={sentences}
-      activeSentenceIndex={activeSentenceIndex}
-      activeWordRange={activeWordRange}
-      className={textClassName}
-      activeSentenceRef={activeSentenceRef}
-    />
+    markdownDoc ? (
+      <MarkdownContent
+        document={markdownDoc}
+        className={textClassName}
+        activeSentenceRange={activeSentenceRange}
+        activeWordRange={globalActiveWordRange}
+        activeSentenceRef={activeSentenceRef}
+      />
+    ) : (
+      <HighlightedText
+        text={text}
+        sentences={sentences}
+        activeSentenceIndex={activeSentenceIndex}
+        activeWordRange={activeWordRange}
+        className={textClassName}
+        activeSentenceRef={activeSentenceRef}
+      />
+    )
   ) : null;
 
   return (

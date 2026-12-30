@@ -52,6 +52,7 @@ import type {
   OfflineTeachBack,
   TeachBackVisibility,
 } from "@/lib/types";
+import { MarkdownContent } from "./MarkdownContent";
 import {
   ReadAloudBlock,
   type ReadAloudLanguageOption,
@@ -1018,7 +1019,7 @@ export function TeachBackPanel({
             <div className="font-semibold text-[#8c3517]">
               {t("optionalTaskBadge")}
             </div>
-            <p className="mt-1 whitespace-pre-wrap">{effectiveTaskPrompt}</p>
+            <MarkdownContent text={effectiveTaskPrompt} className="mt-1" />
           </div>
         )}
 

@@ -34,6 +34,7 @@ import { ShareLink } from "./ShareLink";
 import { CourseCard, CourseForm } from "./CourseCard";
 import { DataModeControl } from "./DataModeControl";
 import { EmailUpgradePanel } from "./EmailUpgradePanel";
+import { MarkdownContent } from "./MarkdownContent";
 import { PromptToBuildPanel } from "./PromptToBuildPanel";
 import { ReadAloudSettings } from "./ReadAloud";
 import { ReviewFlagQueuePanel } from "./ReviewFlagQueuePanel";
@@ -1078,7 +1079,12 @@ export function UniversityBuilder({
                     scheduled start time.
                   </p>
                 ) : (
-                  <p>{uni.manifesto}</p>
+                  uni.manifesto && (
+                    <MarkdownContent
+                      text={uni.manifesto}
+                      className="my-2.5 text-[#506763]"
+                    />
+                  )
                 )}
                 {(uni.startsAt || uni.endsAt) && (
                   <div className="mb-3">

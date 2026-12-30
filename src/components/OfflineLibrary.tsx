@@ -100,6 +100,7 @@ import { AssignmentPanel } from "./AssignmentPanel";
 import { CertificatesPanel } from "./CertificatesPanel";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { LearningPathView } from "./LearningPathView";
+import { MarkdownContent } from "./MarkdownContent";
 import { MeetupReminderBanner } from "./MeetupReminderBanner";
 import { QuizPanel } from "./QuizPanel";
 import { TeachBackPanel } from "./TeachBackPanel";
@@ -1306,24 +1307,28 @@ export function OfflineLibrary() {
                           {item.title}
                         </div>
                         {item.note && (
-                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
-                            {item.note}
-                          </p>
+                          <MarkdownContent
+                            text={item.note}
+                            className="text-xs text-[#39504d]"
+                          />
                         )}
                         {item.projectSummary && (
-                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
-                            {item.projectSummary}
-                          </p>
+                          <MarkdownContent
+                            text={item.projectSummary}
+                            className="text-xs text-[#39504d]"
+                          />
                         )}
                         {item.answerText && (
-                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
-                            {item.answerText}
-                          </p>
+                          <MarkdownContent
+                            text={item.answerText}
+                            className="text-xs text-[#39504d]"
+                          />
                         )}
                         {item.teachBackBody && (
-                          <p className="m-0 text-xs text-[#39504d] whitespace-pre-wrap">
-                            {item.teachBackBody}
-                          </p>
+                          <MarkdownContent
+                            text={item.teachBackBody}
+                            className="text-xs text-[#39504d]"
+                          />
                         )}
                         {item.teachBackTranscript && (
                           <p className="m-0 text-xs text-[#506763]">

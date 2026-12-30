@@ -29,6 +29,7 @@ import {
   THINKING_PROMPT_STYLES,
   type VisibleQuizAttemptView,
 } from "@/lib/quizShared";
+import { markdownToPlainText } from "@/lib/markdown";
 import {
   formatQuizQuestionForSpeech,
   splitIntoSentences,
@@ -39,6 +40,7 @@ import type {
   QuizQuestionType,
   ThinkingPromptStyle,
 } from "@/lib/types";
+import { MarkdownInline } from "./MarkdownContent";
 import {
   ReadAloudBlock,
   type ReadAloudLanguageOption,
@@ -911,14 +913,18 @@ export function QuizPanel({
                     q.options?.map((opt, oi) => trQ?.options?.[oi] || opt) ?? [];
                   const explanationText = trQ?.explanation || q.explanation;
                   const fb = feedbackByQ.get(q.id);
+                  const plainPrompt = markdownToPlainText(promptText);
+                  const plainOptions = options.map((opt) =>
+                    markdownToPlainText(opt),
+                  );
                   const speechText = formatQuizQuestionForSpeech({
                     index: idx,
-                    prompt: promptText,
-                    options: q.type === "mcq" ? options : undefined,
+                    prompt: plainPrompt,
+                    options: q.type === "mcq" ? plainOptions : undefined,
                   });
                   const promptHeader = formatQuizQuestionForSpeech({
                     index: idx,
-                    prompt: promptText,
+                    prompt: plainPrompt,
                   });
                   const promptSentenceCount =
                     splitIntoSentences(promptHeader).length;
@@ -928,7 +934,7 @@ export function QuizPanel({
                   }> = [];
                   if (q.type === "mcq") {
                     let cursor = promptSentenceCount;
-                    options.forEach((opt, oi) => {
+                    plainOptions.forEach((opt, oi) => {
                       const trimmed = opt.trim();
                       const ended = /[.!?。！？؟।]$/.test(trimmed)
                         ? trimmed
@@ -974,7 +980,7 @@ export function QuizPanel({
                                   promptActive ? "true" : undefined
                                 }
                               >
-                                {idx + 1}. {promptText}
+                                {idx + 1}. <MarkdownInline text={promptText} />
                               </span>
                             </legend>
 
@@ -982,7 +988,7 @@ export function QuizPanel({
                               <div
                                 className="space-y-1.5"
                                 role="radiogroup"
-                                aria-label={promptText}
+                                aria-label={plainPrompt}
                               >
                                 {options.map((opt, oi) => {
                                   const range = optionSentenceRanges[oi];
@@ -1017,7 +1023,7 @@ export function QuizPanel({
                                           optActive ? "true" : undefined
                                         }
                                       >
-                                        {opt}
+                                        <MarkdownInline text={opt} />
                                       </span>
                                     </label>
                                   );

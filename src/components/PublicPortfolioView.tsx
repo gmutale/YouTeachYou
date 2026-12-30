@@ -25,6 +25,7 @@ import {
   type PublicPortfolioItem,
   type PublicPortfolioView as PublicPortfolioData,
 } from "@/lib/portfoliosShared";
+import { MarkdownContent } from "./MarkdownContent";
 import { ReadAloudBlock } from "./ReadAloud";
 
 function formatShortDate(iso: string | undefined): string {
@@ -95,17 +96,19 @@ export function PortfolioItemCardContent({
       <h3 className="m-0 text-xl">{item.title}</h3>
 
       {item.note && (
-        <p className="m-0 whitespace-pre-wrap text-sm text-[#172f31]">
-          {item.note}
-        </p>
+        <MarkdownContent
+          text={item.note}
+          className="text-sm text-[#172f31]"
+        />
       )}
 
       {item.kind === "project" && (
         <div className="space-y-2">
           {item.projectSummary && (
-            <p className="m-0 whitespace-pre-wrap text-sm text-[#39504d]">
-              {item.projectSummary}
-            </p>
+            <MarkdownContent
+              text={item.projectSummary}
+              className="text-sm text-[#39504d]"
+            />
           )}
           {item.fileUrl && (
             <div className="space-y-2">
@@ -158,9 +161,10 @@ export function PortfolioItemCardContent({
             <small className="block">{item.itemTitle}</small>
           )}
           {item.answerText && (
-            <p className="m-0 whitespace-pre-wrap text-sm text-[#39504d]">
-              {item.answerText}
-            </p>
+            <MarkdownContent
+              text={item.answerText}
+              className="text-sm text-[#39504d]"
+            />
           )}
           {item.fileUrl && (
             <div className="space-y-2">
@@ -197,9 +201,10 @@ export function PortfolioItemCardContent({
       {item.kind === "teachback" && (
         <div className="space-y-3">
           {item.teachBackBody && (
-            <p className="m-0 whitespace-pre-wrap text-sm text-[#39504d]">
-              {item.teachBackBody}
-            </p>
+            <MarkdownContent
+              text={item.teachBackBody}
+              className="text-sm text-[#39504d]"
+            />
           )}
           {item.teachBackPhotos && item.teachBackPhotos.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-2">

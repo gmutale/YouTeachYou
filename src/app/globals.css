@@ -487,6 +487,170 @@ details.panel > summary {
   padding: 0 2px;
   font-weight: 600;
 }
+.markdown-content {
+  white-space: normal;
+  line-height: 1.62;
+  color: inherit;
+}
+.markdown-content .md-heading {
+  font-family: var(--title);
+  color: var(--foreground);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 1.05em 0 0.35em;
+}
+.markdown-content .md-h1 {
+  font-size: 1.32em;
+}
+.markdown-content .md-h2 {
+  font-size: 1.2em;
+}
+.markdown-content .md-h3 {
+  font-size: 1.1em;
+}
+.markdown-content .md-h4 {
+  font-size: 1.02em;
+}
+.markdown-content .md-h5,
+.markdown-content .md-h6 {
+  font-size: 0.96em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.markdown-content > :first-child {
+  margin-top: 0;
+}
+.markdown-content > :last-child {
+  margin-bottom: 0;
+}
+.markdown-content .md-p {
+  margin: 0 0 0.72em;
+  color: inherit;
+}
+.markdown-content .md-p:last-child {
+  margin-bottom: 0;
+}
+.markdown-content .md-ul,
+.markdown-content .md-ol {
+  margin: 0.4em 0 0.8em;
+  padding-left: 1.45em;
+  color: inherit;
+}
+.markdown-content .md-ul {
+  list-style-type: disc;
+}
+.markdown-content .md-ul .md-ul {
+  list-style-type: circle;
+  margin: 0.25em 0;
+}
+.markdown-content .md-ol {
+  list-style-type: decimal;
+}
+.markdown-content .md-ol .md-ol {
+  list-style-type: lower-alpha;
+  margin: 0.25em 0;
+}
+.markdown-content .md-li {
+  margin: 0.28em 0;
+  padding-left: 0.15em;
+}
+.markdown-content .md-li::marker {
+  color: var(--muted);
+  font-weight: 600;
+}
+.markdown-content .md-task-item {
+  list-style-type: none;
+  margin-left: -1.1em;
+}
+.markdown-content .md-task-check {
+  margin-right: 0.45em;
+  vertical-align: middle;
+  accent-color: var(--green);
+}
+.markdown-content strong {
+  font-weight: 650;
+  color: var(--foreground);
+}
+.markdown-content em {
+  font-style: italic;
+}
+.markdown-content del {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+.markdown-content .md-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  background: rgba(22, 74, 67, 0.08);
+  color: var(--foreground);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.markdown-content .md-pre {
+  margin: 0.65em 0 0.85em;
+  padding: 0.75em 0.95em;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #f2f3ec;
+  color: var(--foreground);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86em;
+  line-height: 1.5;
+}
+.markdown-content .md-blockquote {
+  margin: 0.65em 0 0.85em;
+  padding: 0.45em 0.85em;
+  border-left: 3px solid var(--green);
+  background: rgba(22, 74, 67, 0.05);
+  border-radius: 0 6px 6px 0;
+  color: var(--foreground);
+}
+.markdown-content .md-blockquote > :first-child {
+  margin-top: 0;
+}
+.markdown-content .md-blockquote > :last-child {
+  margin-bottom: 0;
+}
+.markdown-content .md-link {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 550;
+}
+.markdown-content .md-link:hover {
+  color: var(--accent);
+}
+.markdown-content .md-hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0.95em 0;
+}
+.markdown-content .md-table-wrap {
+  overflow-x: auto;
+  margin: 0.65em 0 0.85em;
+}
+.markdown-content .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.markdown-content .md-table th,
+.markdown-content .md-table td {
+  border: 1px solid var(--line);
+  padding: 0.42em 0.65em;
+  text-align: left;
+  vertical-align: top;
+}
+.markdown-content .md-table th {
+  background: #eeefe6;
+  font-weight: 650;
+  color: var(--foreground);
+}
 footer {
   border-top: 1px solid var(--line);
   padding-block: 18px;
