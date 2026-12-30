@@ -46,7 +46,7 @@ export default async function HomePage() {
     db.universities,
     email,
     (owner) => canPublishUniversity(db, owner),
-    Date.now(),
+    undefined,
     (u) => getUniversityPassStatus(db, u.id, "branding"),
   );
   const courses = unis.flatMap((u) =>

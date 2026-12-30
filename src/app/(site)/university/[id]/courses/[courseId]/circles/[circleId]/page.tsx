@@ -107,7 +107,7 @@ export default async function StudyCirclePage({
         uni,
         user.email,
         canPublishUniversity(db, uni.ownerEmail),
-        Date.now(),
+        undefined,
         { brandingPassStatus: getUniversityPassStatus(db, uni.id, "branding") },
       )
     : null;

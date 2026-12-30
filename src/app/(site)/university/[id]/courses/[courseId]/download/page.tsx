@@ -68,7 +68,7 @@ export default async function CourseDownloadPage({
     uni,
     user.email,
     canPublishUniversity(db, uni.ownerEmail),
-    Date.now(),
+    undefined,
     { brandingPassStatus: brandingStatus },
   );
   const view = attachMediaVariantsToUniversityView(baseView, db);

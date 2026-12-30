@@ -33,7 +33,7 @@ export async function generateMetadata({
     db.universities,
     user.email,
     (owner) => canPublishUniversity(db, owner),
-    Date.now(),
+    undefined,
     (u) => getUniversityPassStatus(db, u.id, "branding"),
   );
   const mine = list.filter((u) => u.mine || u.invited);
@@ -75,7 +75,7 @@ export default async function UniversityPage({
     db.universities,
     user.email,
     (owner) => canPublishUniversity(db, owner),
-    Date.now(),
+    undefined,
     (u) => getUniversityPassStatus(db, u.id, "branding"),
   );
   const mine = list.filter((u) => u.mine || u.invited);

@@ -48,7 +48,7 @@ export default async function DiscoverPage({
     db.universities,
     user.email,
     (owner) => canPublishUniversity(db, owner),
-    Date.now(),
+    undefined,
     (u) => getUniversityPassStatus(db, u.id, "branding"),
   ).filter((u) => u.listed || u.previewOnly);
   const { t: tReview } = createReviewTranslator(user.preferredLanguage);
