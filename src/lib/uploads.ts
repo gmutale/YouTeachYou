@@ -651,6 +651,48 @@ export function canAccessUpload(
   if (!record) return false;
   const email = viewerEmail.trim().toLowerCase();
   if (viewerIsAdmin) return true;
+
+  // Enhanced TTS audio requires an active pass on EVERY play — even for the
+  // uploader/author if their pass later ends — plus course study/editor access.
+  if (record.scope === "tts") {
+    if (!email) return false;
+    if (!canPublishUniversity(db, email, now)) return false;
+    if (!record.universityId) return false;
+    const uni = db.universities.find((u) => u.id === record.universityId);
+    if (!uni) return false;
+    const isOwner = uni.ownerEmail.toLowerCase() === email;
+    const isEditor =
+      isOwner ||
+      (uni.collabMode !== "solo" &&
+        uni.collaborators.some((c) => c.toLowerCase() === email));
+    if (isEditor) return true;
+    const ownerApproved = canPublishUniversity(db, uni.ownerEmail, now);
+    const view = universityView(uni, email, ownerApproved, now);
+    if (!view) return false;
+    if (!record.courseId) return view.enrolled;
+    const course = view.courses.find((c) => c.id === record.courseId);
+    if (!course?.study) return false;
+    const rawCourse = uni.courses.find((c) => c.id === record.courseId);
+    if (rawCourse) {
+      const ttsEntry = Object.values(db.ttsAudioCache ?? {}).find(
+        (entry) => entry.uploadFilename === record.filename,
+      );
+      if (ttsEntry) {
+        if (ttsEntry.stale) return false;
+        const targetItem = rawCourse.items.find(
+          (i) => i.id === ttsEntry.itemId,
+        );
+        if (targetItem) {
+          return isScheduleActive(
+            effectiveScheduleWindow(uni, rawCourse, targetItem),
+            now,
+          );
+        }
+      }
+    }
+    return true;
+  }
+
   if (email && record.ownerEmail.toLowerCase() === email) return true;
 
   if (record.scope === "portfolio") {

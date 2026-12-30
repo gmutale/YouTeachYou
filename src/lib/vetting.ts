@@ -8,6 +8,7 @@ import type {
   Database,
   Goal,
   LectureStream,
+  PublisherPlan,
   UserAccount,
 } from "./types";
 
@@ -89,14 +90,100 @@ export function isApprovedCreator(db: Database, email: string): boolean {
   return getCreatorStatus(db, email) === "approved";
 }
 
-export function isPaidPublisher(db: Database, email: string): boolean {
-  if (!email) return false;
-  if (isAdminEmail(email)) return true;
-  return Boolean(db.accounts?.[email.toLowerCase()]?.publishingPaid);
+export function isStudentPinIdentifier(email: string): boolean {
+  return Boolean(email && email.trim().toLowerCase().startsWith("student:"));
 }
 
-export function canPublishUniversity(db: Database, email: string): boolean {
-  return isApprovedCreator(db, email) && isPaidPublisher(db, email);
+export function isPublisherPassExpired(
+  account: Pick<UserAccount, "publishingPaid" | "publisherPassExpiresAt"> | undefined,
+  now: Date | number = Date.now(),
+): boolean {
+  if (!account?.publishingPaid || !account.publisherPassExpiresAt) return false;
+  const nowMs = typeof now === "number" ? now : now.getTime();
+  const expMs = Date.parse(account.publisherPassExpiresAt);
+  return Number.isFinite(expMs) && expMs <= nowMs;
+}
+
+export function isPaidPublisher(
+  db: Database,
+  email: string,
+  now: Date | number = Date.now(),
+): boolean {
+  if (!email) return false;
+  const norm = email.trim().toLowerCase();
+  if (isStudentPinIdentifier(norm)) return false;
+  if (isAdminEmail(norm)) return true;
+  const account = db.accounts?.[norm];
+  if (!account?.publishingPaid) return false;
+  if (isPublisherPassExpired(account, now)) return false;
+  return true;
+}
+
+export function canPublishUniversity(
+  db: Database,
+  email: string,
+  now: Date | number = Date.now(),
+): boolean {
+  if (!email || isStudentPinIdentifier(email)) return false;
+  return isApprovedCreator(db, email) && isPaidPublisher(db, email, now);
+}
+
+export type PassStatusReason =
+  | "active"
+  | "guest"
+  | "student-account"
+  | "not-approved"
+  | "no-pass"
+  | "expired";
+
+export interface PublisherPassStatus {
+  active: boolean;
+  reason: PassStatusReason;
+  plan?: PublisherPlan;
+  expiresAt?: string;
+}
+
+/**
+ * Evaluates a user's pass status using the single canonical `canPublishUniversity`
+ * rule (paid pass, approved not-for-profit pass, or admin; never student ID/PIN
+ * accounts or expired passes).
+ */
+export function getPublisherPassStatus(
+  db: Database,
+  email: string,
+  now: Date | number = Date.now(),
+): PublisherPassStatus {
+  const norm = (email ?? "").trim().toLowerCase();
+  if (!norm) return { active: false, reason: "guest" };
+  if (isStudentPinIdentifier(norm)) {
+    return { active: false, reason: "student-account" };
+  }
+  const account = db.accounts?.[norm];
+  if (canPublishUniversity(db, norm, now)) {
+    return {
+      active: true,
+      reason: "active",
+      plan: account?.publisherPlan,
+      expiresAt: account?.publisherPassExpiresAt,
+    };
+  }
+  if (isPublisherPassExpired(account, now)) {
+    return {
+      active: false,
+      reason: "expired",
+      plan: account?.publisherPlan,
+      expiresAt: account?.publisherPassExpiresAt,
+    };
+  }
+  if (!account?.publishingPaid && !isAdminEmail(norm)) {
+    return { active: false, reason: "no-pass" };
+  }
+  return {
+    active: false,
+    reason: "not-approved",
+    plan: account?.publisherPlan,
+    expiresAt: account?.publisherPassExpiresAt,
+  };
 }
 
 export function isPaidBuilder(db: Database, email: string): boolean {

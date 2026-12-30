@@ -40,6 +40,8 @@ function cloneInitial(): Database {
       apiIdempotency: {},
       aiBuilds: [],
       aiUsageLogs: [],
+      ttsAudioCache: {},
+      ttsUsageLogs: [],
       creditLedger: [],
       monetaryTransactions: [],
       creditFxRates: {},
@@ -80,6 +82,8 @@ export function readDb(): Database {
   parsed.apiIdempotency ??= {};
   parsed.aiBuilds ??= [];
   parsed.aiUsageLogs ??= [];
+  parsed.ttsAudioCache ??= {};
+  parsed.ttsUsageLogs ??= [];
   parsed.creditLedger ??= [];
   parsed.monetaryTransactions ??= [];
   parsed.creditFxRates ??= {};

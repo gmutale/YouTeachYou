@@ -13,7 +13,8 @@ export type UploadScope =
   | "ngo"
   | "logo"
   | "teachback"
-  | "portfolio";
+  | "portfolio"
+  | "tts";
 export type StudentDisplayNameRule = "learner-choice" | "university-managed";
 export type DataModePreference = "auto" | "light" | "full";
 export type MediaVariantKind =
@@ -82,9 +83,12 @@ export interface UserAccount {
   dataMode?: DataModePreference;
   readAloudSpeed?: number;
   readAloudVoices?: Record<string, string>;
+  readAloudEnhanced?: boolean;
+  readAloudEnhancedVoices?: Record<string, string>;
   publishingPaid?: boolean;
   publisherPlan?: PublisherPlan;
   paidAt?: string;
+  publisherPassExpiresAt?: string;
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
   builderPaid?: boolean;
@@ -514,6 +518,7 @@ export interface CourseModule {
   listingType?: CourseListingType;
   priceCents?: number;
   priceCurrency?: string;
+  enhancedAudioVoices?: Record<string, string>;
   items: CuratedItem[];
 }
 
@@ -818,6 +823,8 @@ export interface UserPreferences {
   dataMode?: DataModePreference;
   readAloudSpeed?: number;
   readAloudVoices?: Record<string, string>;
+  readAloudEnhanced?: boolean;
+  readAloudEnhancedVoices?: Record<string, string>;
 }
 
 export interface CertificatePublicFields {
@@ -1335,6 +1342,57 @@ export interface CreditSwapRequest {
   updatedAt: string;
 }
 
+export interface TtsSentenceTiming {
+  index: number;
+  startChar: number;
+  endChar: number;
+  startTimeSeconds: number;
+  endTimeSeconds: number;
+}
+
+export interface TtsAudioRecord {
+  id: string;
+  cacheKey: string;
+  provider: string;
+  universityId: string;
+  courseId: string;
+  itemId: string;
+  languageKey: string;
+  languageTag: string;
+  voiceId: string;
+  voiceName?: string;
+  textHash: string;
+  charCount: number;
+  uploadFilename: string;
+  audioUrl: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSeconds?: number;
+  sentenceTimings?: TtsSentenceTiming[];
+  stale?: boolean;
+  staleAt?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TtsUsageEntry {
+  id: string;
+  timestamp: string;
+  monthKey: string;
+  userEmail: string;
+  provider: string;
+  voiceId: string;
+  languageTag: string;
+  universityId?: string;
+  courseId?: string;
+  itemId?: string;
+  charCount: number;
+  cached: boolean;
+  status: "ok" | "error";
+  errorCode?: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -1362,6 +1420,8 @@ export interface Database {
   apiIdempotency?: Record<string, ApiIdempotencyRecord>;
   aiBuilds?: AiBuildRecord[];
   aiUsageLogs?: AiUsageLogEntry[];
+  ttsAudioCache?: Record<string, TtsAudioRecord>;
+  ttsUsageLogs?: TtsUsageEntry[];
   creditLedger?: CreditLedgerEntry[];
   monetaryTransactions?: MonetaryTransaction[];
   creditFxRates?: Record<string, CreditFxRate>;
