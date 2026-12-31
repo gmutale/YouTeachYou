@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminCreditsPanel } from "@/components/AdminCreditsPanel";
+import { AdminPassPaymentsPanel } from "@/components/AdminPassPaymentsPanel";
 import { AdminTtsUsagePanel } from "@/components/AdminTtsUsagePanel";
 import {
   AdminUniversityPassesPanel,
@@ -12,6 +13,7 @@ import { ReviewFlagQueuePanel } from "@/components/ReviewFlagQueuePanel";
 import { listAiUsageLogs } from "@/lib/ai/buildManager";
 import { listApiAuditLogs } from "@/lib/apiAudit";
 import { getEffectiveFxRates, listAllUserCreditSummaries } from "@/lib/credits";
+import { listManualPassPaymentRequests } from "@/lib/passCheckout";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getAdminTtsUsageReport } from "@/lib/tts/service";
@@ -99,6 +101,8 @@ export default async function AdminPage() {
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const manualPaymentRequests = listManualPassPaymentRequests(db);
+
   return (
     <div className="space-y-8">
       <AdminVettingPanel
@@ -106,6 +110,7 @@ export default async function AdminPage() {
         currentAdminEmail={user.email}
         languageTag={user.preferredLanguage}
       />
+      <AdminPassPaymentsPanel initialRequests={manualPaymentRequests} />
       <AdminUniversityPassesPanel
         initialUniversities={adminUniversities}
         languageTag={user.preferredLanguage}

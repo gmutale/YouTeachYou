@@ -1,11 +1,28 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Check, CheckCircle2, Heart, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Coins,
+  CreditCard,
+  Heart,
+  Landmark,
+  Phone,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Star,
+  Wallet,
+} from "lucide-react";
 import { PassEmblem } from "@/components/PassBadge";
 import { getBrandingUiStrings } from "@/lib/brandingI18n";
 import { getPassesUiStrings } from "@/lib/passesI18n";
 import { getPassVisualTheme } from "@/lib/passVisuals";
-import { getAllPassPricing } from "@/lib/payments";
+import {
+  getAllPassPricing,
+  getPassPaymentOptions,
+  type PassPaymentOption,
+} from "@/lib/payments";
 import { buildPublicPricingCards } from "@/lib/pricing";
 import { formatPricingString, getPricingUiStrings } from "@/lib/pricingI18n";
 import { getSessionUser } from "@/lib/session";
@@ -19,9 +36,19 @@ export const metadata: Metadata = {
     "Learning and private study are always free. View transparent monthly and annual pricing for optional You Teach You passes.",
 };
 
+const PAYMENT_ICONS: Record<PassPaymentOption["id"], typeof CreditCard> = {
+  card: CreditCard,
+  "apple-pay": Smartphone,
+  paypal: Wallet,
+  "bank-transfer": Landmark,
+  "mobile-money": Phone,
+  credits: Coins,
+};
+
 export default async function PricingPage() {
   const user = await getSessionUser();
   const pricingByKind = getAllPassPricing();
+  const paymentOptions = getPassPaymentOptions();
   const cards = buildPublicPricingCards(pricingByKind, {
     isGuest: user.isGuest,
     isStudentPinAccount: user.isStudentPinAccount,
@@ -206,6 +233,65 @@ export default async function PricingPage() {
                   ) : null}
                 </div>
               </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="ways-to-pay-heading"
+        className="panel space-y-4"
+      >
+        <div className="space-y-1 max-w-3xl">
+          <div className="kicker">Ways to pay</div>
+          <h2 id="ways-to-pay-heading">
+            Flexible payment options — card via Stripe is preferred
+          </h2>
+          <p className="text-sm opacity-85">
+            <strong>Credit or Debit Card (via Stripe)</strong> is our preferred
+            option because it activates your pass automatically with no waiting.
+            If a card isn&apos;t convenient, you can also use Apple Pay / Google
+            Pay, PayPal, Bank Transfer / Wise, Mobile Money, or earned
+            University Credits.
+          </p>
+        </div>
+
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+          {paymentOptions.map((opt) => {
+            const Icon = PAYMENT_ICONS[opt.id] ?? CreditCard;
+            return (
+              <div
+                key={opt.id}
+                className={`rounded-xl border p-4 space-y-2 ${
+                  opt.preferred
+                    ? "border-[#164a43] bg-[#edf5f0] ring-1 ring-[#164a43]"
+                    : "border-[#d9ded6] bg-[#fffefa]"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="row font-semibold text-sm text-[var(--foreground)]">
+                    <Icon className="h-4 w-4 shrink-0 text-[#164a43]" aria-hidden="true" />
+                    <span>{opt.label}</span>
+                  </div>
+                </div>
+                <div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      opt.preferred
+                        ? "bg-[#164a43] text-white"
+                        : "bg-[#f0eee6] text-[#506763]"
+                    }`}
+                  >
+                    {opt.preferred && (
+                      <Star className="h-3 w-3 fill-current" aria-hidden="true" />
+                    )}
+                    {opt.badge}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--muted)] !m-0 leading-relaxed">
+                  {opt.detail}
+                </p>
+              </div>
             );
           })}
         </div>

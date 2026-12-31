@@ -5,10 +5,14 @@ import Link from "next/link";
 import {
   CheckCircle2,
   Clock,
+  Coins,
   CreditCard,
   Heart,
+  Landmark,
+  Phone,
   ShieldCheck,
   Smartphone,
+  Star,
   Upload,
   Wallet,
 } from "lucide-react";
@@ -18,6 +22,7 @@ import {
   formatBrandingString,
   getBrandingUiStrings,
 } from "@/lib/brandingI18n";
+import { formatCreditsLabel } from "@/lib/creditsShared";
 import { PassEmblem } from "./PassBadge";
 import {
   formatPassDate,
@@ -26,10 +31,16 @@ import {
   formatPassStatusLabel,
   getPassesUiStrings,
 } from "@/lib/passesI18n";
-import { ALL_PASS_KINDS, type PassPricingInfo } from "@/lib/payments";
+import {
+  ALL_PASS_KINDS,
+  getPassPaymentOptions,
+  type PassPaymentOption,
+  type PassPricingInfo,
+} from "@/lib/payments";
 import type { SessionUser } from "@/lib/session";
 import type {
   AnyPassKind,
+  ManualPassPaymentRequest,
   PaidPassPlan,
   PassKind,
   PaymentMethod,
@@ -49,6 +60,8 @@ interface PassCheckoutClientProps {
   initialUniversityId?: string;
   editableUniversities?: UniversityBrandingCheckoutOption[];
   pricingByKind: Record<AnyPassKind, PassPricingInfo>;
+  paymentOptions?: PassPaymentOption[];
+  initialManualRequests?: ManualPassPaymentRequest[];
   stripeLive: boolean;
   justPaidPass?: AnyPassKind | null;
   canceled?: boolean;
@@ -56,31 +69,14 @@ interface PassCheckoutClientProps {
   showTabs?: boolean;
 }
 
-const METHODS: Array<{
-  id: PaymentMethod;
-  label: string;
-  detail: string;
-  icon: typeof CreditCard;
-}> = [
-  {
-    id: "card",
-    label: "Credit or Debit Card",
-    detail: "Visa, Mastercard, Amex",
-    icon: CreditCard,
-  },
-  {
-    id: "apple-pay",
-    label: "Apple Pay / Google Pay",
-    detail: "Express wallet checkout",
-    icon: Smartphone,
-  },
-  {
-    id: "paypal",
-    label: "PayPal",
-    detail: "PayPal balance or linked bank",
-    icon: Wallet,
-  },
-];
+const METHOD_ICONS: Record<PassPaymentOption["id"], typeof CreditCard> = {
+  card: CreditCard,
+  "apple-pay": Smartphone,
+  paypal: Wallet,
+  "bank-transfer": Landmark,
+  "mobile-money": Phone,
+  credits: Coins,
+};
 
 export function PassCheckoutClient({
   user,
@@ -88,12 +84,15 @@ export function PassCheckoutClient({
   initialUniversityId,
   editableUniversities = [],
   pricingByKind,
+  paymentOptions,
+  initialManualRequests = [],
   stripeLive,
   justPaidPass = null,
   canceled = false,
   initialError = null,
   showTabs = true,
 }: PassCheckoutClientProps) {
+  const methods = paymentOptions ?? getPassPaymentOptions({});
   const s = getPassesUiStrings(user.preferredLanguage);
   const b = getBrandingUiStrings(user.preferredLanguage);
   const [activeKind, setActiveKind] = useState<AnyPassKind>(initialPass);
@@ -114,7 +113,12 @@ export function PassCheckoutClient({
     ? "monthly"
     : "annual";
   const [plan, setPlan] = useState<PaidPassPlan>(defaultPlan);
-  const [method, setMethod] = useState<PaymentMethod>("card");
+  const [method, setMethod] = useState<PassPaymentOption["id"]>("card");
+  const [manualReference, setManualReference] = useState("");
+  const [manualPayerNote, setManualPayerNote] = useState("");
+  const [manualRequests, setManualRequests] = useState<
+    ManualPassPaymentRequest[]
+  >(initialManualRequests);
   const [activatedPasses, setActivatedPasses] = useState<
     Partial<Record<PassKind, { plan: PaidPassPlan; expiresAt?: string | null }>>
   >(() =>
@@ -222,6 +226,48 @@ export function PassCheckoutClient({
       }
       setNgoStatus("pending");
       setMessage(s.ngoSubmittedNotice);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selectedMethodOption =
+    methods.find((m) => m.id === method) ?? methods[0];
+
+  async function handleManualPaymentSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPlanOption) return;
+    if (isBrandingTab && !selectedUniId) return;
+    if (!manualReference.trim()) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/payments/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pass: activeKind,
+          plan: selectedPlan,
+          method,
+          ...(isBrandingTab ? { universityId: selectedUniId } : {}),
+          reference: manualReference.trim(),
+          payerNote: manualPayerNote.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as {
+        request?: ManualPassPaymentRequest;
+        error?: string;
+      };
+      if (!res.ok || !data.request) {
+        setMessage(data.error || "Could not submit payment reference.");
+        return;
+      }
+      setManualRequests((prev) => [data.request!, ...prev]);
+      setManualReference("");
+      setManualPayerNote("");
+      setMessage(
+        `Submitted ${selectedMethodOption.label} payment reference (${data.request.reference}) for ${passDisplayName(activeKind)}. An administrator will verify and activate your pass shortly.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -722,29 +768,62 @@ export function PassCheckoutClient({
                   </div>
                 </div>
 
-                <div>
-                  <div className="kicker mb-2">{s.paymentMethodHeading}</div>
-                  <div className="grid gap-2.5 sm:grid-cols-3">
-                    {METHODS.map((m) => {
-                      const Icon = m.icon;
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="kicker">{s.paymentMethodHeading}</div>
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[#164a43]">
+                      <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      Preferred: Credit or Debit Card (instant activation)
+                    </span>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {methods.map((m) => {
+                      const Icon = METHOD_ICONS[m.id] ?? CreditCard;
+                      const isSelected = method === m.id;
                       return (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => setMethod(m.id)}
-                          aria-pressed={method === m.id}
-                          className={`panel text-left transition ${
-                            method === m.id
-                              ? "ring-2 ring-current"
-                              : "opacity-80"
+                          onClick={() => {
+                            setMethod(m.id);
+                            setMessage(null);
+                          }}
+                          aria-pressed={isSelected}
+                          className={`panel text-left transition flex flex-col justify-between gap-2 ${
+                            isSelected
+                              ? "ring-2 ring-[#164a43] bg-[#f4faf6]"
+                              : m.preferred
+                                ? "border-[#8fb5a4] bg-[#f7fbf8]"
+                                : "opacity-85 hover:opacity-100"
                           }`}
                         >
-                          <div className="row font-semibold text-sm">
-                            <Icon className="h-4 w-4" aria-hidden="true" />
-                            <span>{m.label}</span>
-                          </div>
-                          <div className="text-xs opacity-75 mt-1">
-                            {m.detail}
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="row font-semibold text-sm">
+                                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                <span>{m.label}</span>
+                              </div>
+                            </div>
+                            <div>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  m.preferred
+                                    ? "bg-[#164a43] text-white"
+                                    : "bg-[#f0eee6] text-[#506763]"
+                                }`}
+                              >
+                                {m.preferred && (
+                                  <Star
+                                    className="h-3 w-3 fill-current"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                {m.badge}
+                              </span>
+                            </div>
+                            <div className="text-xs opacity-80 leading-snug">
+                              {m.detail}
+                            </div>
                           </div>
                         </button>
                       );
@@ -752,26 +831,169 @@ export function PassCheckoutClient({
                   </div>
                 </div>
 
-                <div className="row between flow pt-2 border-t">
-                  <span className="text-xs opacity-75">
-                    {stripeLive ? s.stripeLiveNote : s.sandboxNote}
-                  </span>
-                  {selectedPlanOption && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleCheckout}
-                      className="btn"
-                    >
-                      {busy
-                        ? s.checkoutProcessing
-                        : formatPassesString(s.payButton, {
-                            pass: passDisplayName(activeKind),
-                            price: selectedPlanOption.priceLabel,
-                          })}
-                    </button>
-                  )}
-                </div>
+                {selectedMethodOption.flow === "instant" && (
+                  <div className="row between flow pt-3 border-t border-[var(--line)]">
+                    <span className="text-xs opacity-80">
+                      {stripeLive ? s.stripeLiveNote : s.sandboxNote}
+                    </span>
+                    {selectedPlanOption && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleCheckout}
+                        className="btn"
+                      >
+                        {busy
+                          ? s.checkoutProcessing
+                          : formatPassesString(s.payButton, {
+                              pass: passDisplayName(activeKind),
+                              price: selectedPlanOption.priceLabel,
+                            })}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {selectedMethodOption.flow === "manual" && selectedPlanOption && (
+                  <form
+                    onSubmit={handleManualPaymentSubmit}
+                    className="space-y-3 pt-3 border-t border-[var(--line)]"
+                  >
+                    <div className="rounded-lg border border-[#d9ded6] bg-[#fffefa] p-3 text-xs space-y-1">
+                      <div className="font-semibold text-[var(--foreground)]">
+                        How to pay via {selectedMethodOption.label} (
+                        {selectedPlanOption.priceLabel})
+                      </div>
+                      <p className="!m-0 opacity-85">
+                        {selectedMethodOption.instructions}
+                      </p>
+                      <p className="!m-0 opacity-75">
+                        Need instant automatic activation instead? Switch back to{" "}
+                        <button
+                          type="button"
+                          className="underline font-semibold text-[#164a43]"
+                          onClick={() => setMethod("card")}
+                        >
+                          Credit or Debit Card (Preferred)
+                        </button>
+                        .
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1 text-xs font-semibold block">
+                        <span>Transaction or receipt reference *</span>
+                        <input
+                          required
+                          minLength={4}
+                          maxLength={120}
+                          value={manualReference}
+                          onChange={(e) => setManualReference(e.target.value)}
+                          placeholder={
+                            selectedMethodOption.referencePlaceholder ||
+                            "Enter transaction reference"
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold block">
+                        <span>Sender name or note (optional)</span>
+                        <input
+                          maxLength={300}
+                          value={manualPayerNote}
+                          onChange={(e) => setManualPayerNote(e.target.value)}
+                          placeholder="e.g. Paid from school account or phone ending 42"
+                          className="w-full"
+                        />
+                      </label>
+                    </div>
+                    <div className="row between flow">
+                      <span className="text-xs opacity-75">
+                        An administrator verifies your reference and activates{" "}
+                        <strong>{passDisplayName(activeKind)}</strong>
+                        {isBrandingTab && selectedUni
+                          ? ` for ${selectedUni.name}`
+                          : ""}
+                        .
+                      </span>
+                      <button
+                        type="submit"
+                        disabled={busy || manualReference.trim().length < 4}
+                        className="btn compact"
+                      >
+                        {busy
+                          ? s.checkoutProcessing
+                          : `Submit ${selectedMethodOption.shortLabel} reference`}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {selectedMethodOption.flow === "credits" && (
+                  <div className="rounded-lg border border-[#c6d6cd] bg-[#edf5f0] p-4 space-y-2.5 text-sm">
+                    <div className="row between flow">
+                      <div className="font-semibold text-[#164a43] row">
+                        <Coins className="h-4 w-4" aria-hidden="true" />
+                        <span>Pay with University Credits</span>
+                      </div>
+                      <span className="text-xs font-semibold text-[#164a43]">
+                        Balance: {formatCreditsLabel(user.creditBalanceCents)}
+                      </span>
+                    </div>
+                    <p className="text-xs !m-0 opacity-90">
+                      Swap earned University Credits for any account pass or a
+                      Branding Pass for a chosen university. Open the University
+                      Credits hub to pick a pass swap offer.
+                    </p>
+                    <div className="row flow">
+                      <Link className="btn compact" href="/credits">
+                        Open University Credits swaps →
+                      </Link>
+                      <button
+                        type="button"
+                        className="btn compact pale"
+                        onClick={() => setMethod("card")}
+                      >
+                        Or pay instantly by Card (Preferred)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {manualRequests.length > 0 && (
+                  <div className="pt-3 border-t border-[var(--line)] space-y-2">
+                    <div className="kicker">Your submitted payment references</div>
+                    <ul className="space-y-1.5 text-xs">
+                      {manualRequests.slice(0, 5).map((req) => (
+                        <li
+                          key={req.id}
+                          className="row between flow rounded-lg border border-[#d9ded6] bg-[#fffefa] px-3 py-2"
+                        >
+                          <span>
+                            <strong>{passDisplayName(req.pass)}</strong>
+                            {req.universityName ? ` · ${req.universityName}` : ""}{" "}
+                            ({req.plan}) via <code>{req.method}</code> · Ref:{" "}
+                            <code>{req.reference}</code>
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-semibold ${
+                              req.status === "approved"
+                                ? "bg-[#edf6f1] text-[#1F6F54]"
+                                : req.status === "rejected"
+                                  ? "bg-[#fdf3ef] text-[#8A1F11]"
+                                  : "bg-[#fff4e5] text-[#8c3517]"
+                            }`}
+                          >
+                            {req.status === "pending"
+                              ? "Pending verification"
+                              : req.status === "approved"
+                                ? "Approved"
+                                : "Rejected"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </>
             )}
           </section>

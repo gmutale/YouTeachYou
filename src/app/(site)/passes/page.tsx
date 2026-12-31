@@ -3,11 +3,16 @@ import {
   PassCheckoutClient,
   type UniversityBrandingCheckoutOption,
 } from "@/components/PassCheckoutClient";
-import { confirmPassCheckout, CheckoutFlowError } from "@/lib/passCheckout";
+import {
+  confirmPassCheckout,
+  CheckoutFlowError,
+  listManualPassPaymentRequests,
+} from "@/lib/passCheckout";
 import { getPassesUiStrings } from "@/lib/passesI18n";
 import { getPricingUiStrings } from "@/lib/pricingI18n";
 import {
   getAllPassPricing,
+  getPassPaymentOptions,
   isStripeConfigured,
   normalizeAnyPassKind,
 } from "@/lib/payments";
@@ -108,6 +113,10 @@ export default async function PassesPage({
           }))
           .sort((a, b) => a.name.localeCompare(b.name));
 
+  const initialManualRequests = user.isStudentPinAccount
+    ? []
+    : listManualPassPaymentRequests(db, { buyerEmail: user.email });
+
   return (
     <PassCheckoutClient
       user={user}
@@ -115,6 +124,8 @@ export default async function PassesPage({
       initialUniversityId={justPaidUniversityId ?? initialUniversityId}
       editableUniversities={editableUniversities}
       pricingByKind={getAllPassPricing()}
+      paymentOptions={getPassPaymentOptions()}
+      initialManualRequests={initialManualRequests}
       stripeLive={isStripeConfigured()}
       justPaidPass={justPaidPass}
       canceled={params.canceled === "1"}

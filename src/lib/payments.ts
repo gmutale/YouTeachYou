@@ -1,8 +1,10 @@
 import type {
   AnyPassKind,
+  ManualPassPaymentMethod,
   PaidPassPlan,
   PassKind,
   PassPlan,
+  PaymentMethod,
   UniversityPassKind,
 } from "./types.ts";
 
@@ -245,6 +247,126 @@ export function getPassPricing(
     hasAnyPrice: monthly !== null || annual !== null,
     plans: { monthly, annual },
   };
+}
+
+export const PREFERRED_PAYMENT_METHOD: PaymentMethod = "card";
+
+export type PassPaymentFlow = "instant" | "manual" | "credits";
+
+export interface PassPaymentOption {
+  id: Exclude<PaymentMethod, "google-pay" | "sandbox">;
+  label: string;
+  shortLabel: string;
+  badge: string;
+  detail: string;
+  preferred: boolean;
+  flow: PassPaymentFlow;
+  /** Optional operator-configured transfer instructions (for PayPal / Bank / Mobile Money). */
+  instructions?: string;
+  /** Placeholder for the transaction / receipt reference input on manual methods. */
+  referencePlaceholder?: string;
+}
+
+export function isManualPassPaymentMethod(
+  method: unknown,
+): method is ManualPassPaymentMethod {
+  return (
+    method === "paypal" ||
+    method === "bank-transfer" ||
+    method === "mobile-money"
+  );
+}
+
+/**
+ * Single source of truth for all ways a user can pay for passes.
+ * Credit or Debit Card (via Stripe) is clearly designated as the preferred option
+ * because it activates passes immediately with automatic confirmation.
+ */
+export function getPassPaymentOptions(
+  env: Record<string, string | undefined> = process.env,
+): PassPaymentOption[] {
+  const supportEmail =
+    env.YTY_PASS_PAYMENT_SUPPORT_EMAIL?.trim() ||
+    env.EMAIL_FROM?.trim() ||
+    "the platform administrator";
+  const paypalDetails =
+    env.YTY_PAYPAL_DETAILS?.trim() ||
+    `Send the pass amount via PayPal to ${supportEmail} with your account email in the note, then submit your PayPal transaction ID below.`;
+  const bankDetails =
+    env.YTY_BANK_TRANSFER_DETAILS?.trim() ||
+    `Pay via bank transfer or Wise (contact ${supportEmail} if you need an invoice or local account details), then submit your transfer reference below.`;
+  const mobileMoneyDetails =
+    env.YTY_MOBILE_MONEY_DETAILS?.trim() ||
+    `Pay via M-Pesa, MTN MoMo, or Airtel Money (contact ${supportEmail} for the merchant/receiving number), then submit your SMS receipt code below.`;
+
+  return [
+    {
+      id: "card",
+      label: "Credit or Debit Card",
+      shortLabel: "Card (Stripe)",
+      badge: "Preferred · Instant",
+      detail:
+        "Visa, Mastercard, or Amex via Stripe Checkout — automatic instant activation and lowest overhead.",
+      preferred: true,
+      flow: "instant",
+    },
+    {
+      id: "apple-pay",
+      label: "Apple Pay / Google Pay",
+      shortLabel: "Apple Pay / Google Pay",
+      badge: "Instant",
+      detail:
+        "Express mobile and browser wallet checkout via Stripe with immediate pass activation.",
+      preferred: false,
+      flow: "instant",
+    },
+    {
+      id: "paypal",
+      label: "PayPal",
+      shortLabel: "PayPal",
+      badge: "Wallet or transfer",
+      detail:
+        "Pay with your PayPal balance or linked bank and submit your PayPal transaction ID for activation.",
+      preferred: false,
+      flow: "manual",
+      instructions: paypalDetails,
+      referencePlaceholder: "e.g. 7AB12345CD678901E",
+    },
+    {
+      id: "bank-transfer",
+      label: "Bank Transfer / Wise",
+      shortLabel: "Bank / Wise",
+      badge: "Schools & orgs",
+      detail:
+        "Ideal for schools, colleges, and organisations paying by bank transfer or Wise without a card.",
+      preferred: false,
+      flow: "manual",
+      instructions: bankDetails,
+      referencePlaceholder: "e.g. WISE-2027-44910 or bank ref",
+    },
+    {
+      id: "mobile-money",
+      label: "Mobile Money",
+      shortLabel: "Mobile Money",
+      badge: "M-Pesa · MoMo · Airtel",
+      detail:
+        "Pay from your phone using M-Pesa, MTN MoMo, or Airtel Money and submit your receipt reference.",
+      preferred: false,
+      flow: "manual",
+      instructions: mobileMoneyDetails,
+      referencePlaceholder: "e.g. MP270101.1422.A83912",
+    },
+    {
+      id: "credits",
+      label: "University Credits",
+      shortLabel: "University Credits",
+      badge: "Earned on platform",
+      detail:
+        "Swap University Credits earned from teaching and community engagement for any pass at /credits.",
+      preferred: false,
+      flow: "credits",
+    },
+  ];
 }
 
 export function getAllPassPricing(

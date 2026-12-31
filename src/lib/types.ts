@@ -11,7 +11,41 @@ export type UniversityPassPlan = PassPlan | "grace";
 export type PaidPassPlan = "monthly" | "annual";
 export type PublisherPlan = PassPlan;
 export type BuilderPlan = PassPlan;
-export type PaymentMethod = "card" | "apple-pay" | "google-pay" | "paypal" | "sandbox";
+export type PaymentMethod =
+  | "card"
+  | "apple-pay"
+  | "google-pay"
+  | "paypal"
+  | "bank-transfer"
+  | "mobile-money"
+  | "credits"
+  | "sandbox";
+
+export type ManualPassPaymentMethod =
+  | "paypal"
+  | "bank-transfer"
+  | "mobile-money";
+
+export type ManualPassPaymentStatus = "pending" | "approved" | "rejected";
+
+export interface ManualPassPaymentRequest {
+  id: string;
+  buyerEmail: string;
+  buyerName: string;
+  pass: AnyPassKind;
+  plan: PaidPassPlan;
+  universityId?: string;
+  universityName?: string;
+  method: ManualPassPaymentMethod;
+  amountCents: number;
+  reference: string;
+  payerNote?: string;
+  status: ManualPassPaymentStatus;
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNote?: string;
+}
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
 
 export interface UserPassRecord {
@@ -1485,4 +1519,5 @@ export interface Database {
   creditFxRates?: Record<string, CreditFxRate>;
   creditSwapOffers?: CreditSwapOffer[];
   creditSwapRequests?: CreditSwapRequest[];
+  passPaymentRequests?: ManualPassPaymentRequest[];
 }

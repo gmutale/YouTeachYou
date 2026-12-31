@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { BuilderPassCheckout } from "@/components/BuilderPassCheckout";
+import { listManualPassPaymentRequests } from "@/lib/passCheckout";
 import { getPassesUiStrings } from "@/lib/passesI18n";
 import {
   getAllPassPricing,
+  getPassPaymentOptions,
   isStripeConfigured,
   verifyStripeCheckoutSession,
 } from "@/lib/payments";
@@ -80,11 +82,17 @@ export default async function BuilderPassPage({
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
+  const initialManualRequests = user.isStudentPinAccount
+    ? []
+    : listManualPassPaymentRequests(db, { buyerEmail: user.email });
+
   return (
     <BuilderPassCheckout
       user={user}
       editableUniversities={editableUniversities}
       pricingByKind={getAllPassPricing()}
+      paymentOptions={getPassPaymentOptions()}
+      initialManualRequests={initialManualRequests}
       stripeLive={isStripeConfigured()}
       justPaid={justPaid}
       canceled={params.canceled === "1"}

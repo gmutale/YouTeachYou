@@ -106,6 +106,21 @@ For reference, typical hosted LMS platforms (such as Teachable, Thinkific, or Ka
 
 ---
 
+## Ways to pay
+
+You Teach You supports six payment options (rendered from `getPassPaymentOptions()` in `src/lib/payments.ts` on both `/pricing` and `/passes`):
+
+1. **Credit or Debit Card via Stripe *(Preferred · Instant activation)*** — Visa, Mastercard, or Amex. Clearly badged as the **Preferred** option because it activates passes automatically with zero manual verification delay and lowest processing overhead.
+2. **Apple Pay / Google Pay *(Instant activation)*** — Express mobile and browser wallet checkout through Stripe.
+3. **PayPal *(Wallet or transfer)*** — Users pay with PayPal and submit their transaction ID via `/api/payments/manual` for one-click admin confirmation on `/admin` (instructions configurable via `YTY_PAYPAL_DETAILS`).
+4. **Bank Transfer / Wise *(Schools & organisations)*** — Designed for schools, colleges, and institutions without corporate cards; users submit their transfer reference for admin verification (instructions configurable via `YTY_BANK_TRANSFER_DETAILS`).
+5. **Mobile Money *(M-Pesa, MTN MoMo, Airtel Money)*** — Phone-based payments for East and Southern Africa; users submit their SMS receipt reference for admin verification (instructions configurable via `YTY_MOBILE_MONEY_DETAILS`).
+6. **University Credits *(Earned on platform)*** — Contributors swap earned University Credits for any pass (including a Branding Pass for a chosen university) at `/credits`.
+
+Verified not-for-profits and NGOs can also apply on `/passes` to receive all five passes free.
+
+---
+
 ## Configuring, overriding, or hiding prices
 
 - **Code defaults:** `PASS_PRICE_CONFIG` in `src/lib/payments.ts`.

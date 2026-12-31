@@ -47,6 +47,7 @@ function cloneInitial(): Database {
       creditFxRates: {},
       creditSwapOffers: [],
       creditSwapRequests: [],
+      passPaymentRequests: [],
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -89,6 +90,7 @@ export function readDb(): Database {
   parsed.creditFxRates ??= {};
   parsed.creditSwapOffers ??= [];
   parsed.creditSwapRequests ??= [];
+  parsed.passPaymentRequests ??= [];
   return parsed;
 }
 

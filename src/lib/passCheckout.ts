@@ -1,6 +1,8 @@
+import crypto from "node:crypto";
 import {
   createStripeCheckoutSession,
   getPassPlanPrice,
+  isManualPassPaymentMethod,
   isStripeConfigured,
   normalizeAnyPassKind,
   PASS_PRICE_CONFIG,
@@ -10,6 +12,8 @@ import {
 import type {
   AnyPassKind,
   Database,
+  ManualPassPaymentMethod,
+  ManualPassPaymentRequest,
   PaidPassPlan,
   PaymentMethod,
 } from "./types.ts";
@@ -123,6 +127,25 @@ export async function startPassCheckout(
       );
     }
     universityName = authz.university.name;
+  }
+
+  if (method === "credits") {
+    throw new CheckoutFlowError(
+      "To pay with University Credits, request a credit swap on /credits.",
+      400,
+      "USE_CREDITS_SWAP",
+    );
+  }
+  if (
+    method === "bank-transfer" ||
+    method === "mobile-money" ||
+    (method === "paypal" && isStripeConfigured(env))
+  ) {
+    throw new CheckoutFlowError(
+      "Submit your payment reference using the manual payment form so an administrator can verify and activate your pass.",
+      400,
+      "MANUAL_PAYMENT_REQUIRED",
+    );
   }
 
   if (
@@ -328,4 +351,245 @@ export async function confirmPassCheckout(
     email: targetEmail,
     expiresAt: passRecord.expiresAt ?? null,
   };
+}
+
+export function listManualPassPaymentRequests(
+  db: Database,
+  options?: { buyerEmail?: string },
+): ManualPassPaymentRequest[] {
+  const list = [...(db.passPaymentRequests ?? [])];
+  const filtered = options?.buyerEmail
+    ? list.filter(
+        (r) =>
+          r.buyerEmail.toLowerCase() ===
+          options.buyerEmail!.trim().toLowerCase(),
+      )
+    : list;
+  return filtered.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+}
+
+export function submitManualPassPaymentRequest(
+  db: Database,
+  params: {
+    buyerEmail: string;
+    buyerName?: string;
+    buyerIsAdmin?: boolean;
+    buyerIsStudentPin?: boolean;
+    pass?: unknown;
+    plan?: PaidPassPlan;
+    method?: unknown;
+    universityId?: string;
+    reference?: string;
+    payerNote?: string;
+    env?: Record<string, string | undefined>;
+    now?: Date | number;
+  },
+): ManualPassPaymentRequest {
+  const email = (params.buyerEmail ?? "").trim().toLowerCase();
+  if (!email) {
+    throw new CheckoutFlowError("Sign in first.", 401, "UNAUTHORIZED");
+  }
+  if (params.buyerIsStudentPin || isStudentPinIdentifier(email)) {
+    throw new CheckoutFlowError(
+      "Student ID and PIN accounts are free for learning and cannot buy passes.",
+      403,
+      "STUDENT_ACCOUNT_FORBIDDEN",
+    );
+  }
+
+  const pass = normalizeAnyPassKind(params.pass ?? "publishing");
+  if (!pass) {
+    throw new CheckoutFlowError("Unknown pass type.", 400, "INVALID_PASS_KIND");
+  }
+
+  if (!isManualPassPaymentMethod(params.method)) {
+    throw new CheckoutFlowError(
+      "Choose PayPal, Bank Transfer / Wise, or Mobile Money for reference-based payments.",
+      400,
+      "INVALID_PAYMENT_METHOD",
+    );
+  }
+  const method: ManualPassPaymentMethod = params.method;
+
+  const plan: PaidPassPlan = params.plan === "annual" ? "annual" : "monthly";
+  const env = params.env ?? process.env;
+  const chosenPrice = getPassPlanPrice(pass, plan, env);
+  if (!chosenPrice) {
+    throw new CheckoutFlowError(
+      `Pricing for ${PASS_PRICE_CONFIG[pass].name} (${plan}) is not set yet.`,
+      400,
+      "PASS_PRICE_NOT_SET",
+    );
+  }
+
+  const reference = (params.reference ?? "").trim().replace(/\s+/g, " ");
+  if (reference.length < 4 || reference.length > 120) {
+    throw new CheckoutFlowError(
+      "Enter the payment transaction or receipt reference (4 to 120 characters).",
+      400,
+      "INVALID_REFERENCE",
+    );
+  }
+  const payerNote = (params.payerNote ?? "").trim().slice(0, 300) || undefined;
+
+  let universityId: string | undefined;
+  let universityName: string | undefined;
+  if (pass === "branding") {
+    universityId = params.universityId?.trim() || undefined;
+    if (!universityId) {
+      throw new CheckoutFlowError(
+        "Choose a university for this Branding Pass.",
+        400,
+        "UNIVERSITY_ID_REQUIRED",
+      );
+    }
+    const authz = canBuyUniversityPass(db, universityId, email, {
+      isAdmin: params.buyerIsAdmin,
+    });
+    if (!authz.allowed || !authz.university) {
+      throw new CheckoutFlowError(
+        authz.error ||
+          "Not authorised to buy a Branding Pass for this university.",
+        authz.status,
+        authz.status === 404 ? "NOT_FOUND" : "FORBIDDEN",
+      );
+    }
+    universityName = authz.university.name;
+  }
+
+  db.passPaymentRequests ??= [];
+  const normRef = reference.toLowerCase();
+  const duplicate = db.passPaymentRequests.find(
+    (r) =>
+      r.method === method &&
+      r.reference.toLowerCase() === normRef &&
+      r.status !== "rejected",
+  );
+  if (duplicate) {
+    throw new CheckoutFlowError(
+      "That payment reference has already been submitted.",
+      409,
+      "DUPLICATE_REFERENCE",
+    );
+  }
+
+  const nowMs =
+    typeof params.now === "number"
+      ? params.now
+      : params.now instanceof Date
+        ? params.now.getTime()
+        : Date.now();
+  const req: ManualPassPaymentRequest = {
+    id: `mpr-${crypto.randomUUID().slice(0, 12)}`,
+    buyerEmail: email,
+    buyerName: (params.buyerName || email.split("@")[0]).trim(),
+    pass,
+    plan,
+    ...(universityId ? { universityId, universityName } : {}),
+    method,
+    amountCents: chosenPrice.cents,
+    reference,
+    ...(payerNote ? { payerNote } : {}),
+    status: "pending",
+    submittedAt: new Date(nowMs).toISOString(),
+  };
+  db.passPaymentRequests.push(req);
+  return req;
+}
+
+export function reviewManualPassPaymentRequest(
+  db: Database,
+  params: {
+    requestId: string;
+    decision: "approve" | "reject";
+    adminEmail: string;
+    reviewNote?: string;
+    now?: Date | number;
+  },
+): {
+  request: ManualPassPaymentRequest;
+  expiresAt?: string | null;
+} {
+  const admin = (params.adminEmail ?? "").trim().toLowerCase();
+  if (!admin) {
+    throw new CheckoutFlowError("Admin sign-in required.", 401, "UNAUTHORIZED");
+  }
+  const list = db.passPaymentRequests ?? [];
+  const req = list.find((r) => r.id === params.requestId);
+  if (!req) {
+    throw new CheckoutFlowError("Payment request not found.", 404, "NOT_FOUND");
+  }
+  if (req.status !== "pending") {
+    throw new CheckoutFlowError(
+      `This payment request was already ${req.status}.`,
+      409,
+      "ALREADY_REVIEWED",
+    );
+  }
+
+  const nowMs =
+    typeof params.now === "number"
+      ? params.now
+      : params.now instanceof Date
+        ? params.now.getTime()
+        : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const reviewNote = (params.reviewNote ?? "").trim().slice(0, 300) || undefined;
+
+  if (params.decision === "reject") {
+    req.status = "rejected";
+    req.reviewedAt = nowIso;
+    req.reviewedBy = admin;
+    if (reviewNote) req.reviewNote = reviewNote;
+    return { request: req };
+  }
+
+  const paymentRef = `manual:${req.method}:${req.reference}`;
+  let expiresAt: string | null = null;
+
+  if (req.pass === "branding") {
+    if (!req.universityId) {
+      throw new CheckoutFlowError(
+        "Branding Pass payment request is missing its university.",
+        400,
+        "UNIVERSITY_ID_REQUIRED",
+      );
+    }
+    const authz = canBuyUniversityPass(db, req.universityId, req.buyerEmail, {
+      isAdmin: false,
+    });
+    if (!authz.allowed) {
+      throw new CheckoutFlowError(
+        authz.error ||
+          "Buyer is no longer authorised for this university's Branding Pass.",
+        authz.status,
+        authz.status === 404 ? "NOT_FOUND" : "FORBIDDEN",
+      );
+    }
+    const rec = grantUniversityPass(db, req.universityId, {
+      kind: "branding",
+      plan: req.plan,
+      boughtBy: req.buyerEmail,
+      paymentMethod: req.method,
+      paymentRef,
+      now: nowMs,
+    });
+    expiresAt = rec.expiresAt ?? null;
+  } else {
+    const rec = grantPass(db, req.buyerEmail, {
+      kind: req.pass,
+      plan: req.plan,
+      name: req.buyerName,
+      paymentMethod: req.method,
+      paymentRef,
+      now: nowMs,
+    });
+    expiresAt = rec.expiresAt ?? null;
+  }
+
+  req.status = "approved";
+  req.reviewedAt = nowIso;
+  req.reviewedBy = admin;
+  if (reviewNote) req.reviewNote = reviewNote;
+  return { request: req, expiresAt };
 }
