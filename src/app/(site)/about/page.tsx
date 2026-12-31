@@ -46,6 +46,9 @@ export default function AboutPage() {
         <Link className="btn compact" href="/discover">
           Explore universities
         </Link>
+        <Link className="btn compact pale" href="/pricing">
+          View pricing &amp; passes
+        </Link>
         <Link className="btn compact pale" href="/guidelines">
           Read platform guidelines
         </Link>

@@ -5,6 +5,7 @@ import {
 } from "@/components/PassCheckoutClient";
 import { confirmPassCheckout, CheckoutFlowError } from "@/lib/passCheckout";
 import { getPassesUiStrings } from "@/lib/passesI18n";
+import { getPricingUiStrings } from "@/lib/pricingI18n";
 import {
   getAllPassPricing,
   isStripeConfigured,
@@ -35,6 +36,7 @@ export default async function PassesPage({
   const initialUniversityId = params.university?.trim() || undefined;
   const user = await getSessionUser();
   const s = getPassesUiStrings(user.preferredLanguage);
+  const p = getPricingUiStrings(user.preferredLanguage);
 
   if (user.isGuest) {
     const nextQuery = new URLSearchParams({ pass: initialPass });
@@ -44,12 +46,17 @@ export default async function PassesPage({
         <div className="kicker">{s.passesKicker}</div>
         <h1>{s.signInToManagePasses}</h1>
         <p className="text-sm opacity-85">{s.passesSubtitle}</p>
-        <Link
-          className="btn compact"
-          href={`/signin?next=${encodeURIComponent(`/passes?${nextQuery.toString()}`)}`}
-        >
-          {s.signInButton}
-        </Link>
+        <div className="row flow">
+          <Link
+            className="btn compact"
+            href={`/signin?next=${encodeURIComponent(`/passes?${nextQuery.toString()}`)}`}
+          >
+            {s.signInButton}
+          </Link>
+          <Link className="btn compact pale" href="/pricing">
+            {p.viewPricingLink}
+          </Link>
+        </div>
       </section>
     );
   }

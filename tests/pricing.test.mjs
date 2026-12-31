@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  computeAnnualSavingsPercent,
+  getPublicPricingCards,
+} from "../src/lib/pricing.ts";
+import {
+  formatPricingString,
+  getPricingUiStrings,
+  resolvePricingUiLanguage,
+} from "../src/lib/pricingI18n.ts";
+
+test("anonymous visitor sees all five passes with default live pricing and sign-in CTAs", () => {
+  const cards = getPublicPricingCards({}, { isGuest: true });
+  assert.equal(cards.length, 5);
+
+  const byKind = Object.fromEntries(cards.map((c) => [c.kind, c]));
+
+  assert.equal(byKind.publishing.monthlyLabel, "$7 / month");
+  assert.equal(byKind.publishing.annualLabel, "$59 / year");
+  assert.equal(byKind.publishing.annualSavingsPercent, 30);
+  assert.equal(byKind.publishing.requiresApproval, true);
+  assert.equal(byKind.publishing.ctaKind, "sign-in");
+  assert.equal(
+    byKind.publishing.ctaHref,
+    "/signin?next=%2Fpasses%3Fpass%3Dpublishing",
+  );
+
+  assert.equal(byKind.builder.monthlyLabel, "$12 / month");
+  assert.equal(byKind.builder.annualLabel, "$99 / year");
+  assert.equal(byKind.builder.annualSavingsPercent, 31);
+  assert.equal(byKind.builder.ctaKind, "sign-in");
+  assert.equal(
+    byKind.builder.ctaHref,
+    "/signin?next=%2Fpasses%3Fpass%3Dbuilder",
+  );
+
+  for (const kind of ["voice", "certificates", "branding"]) {
+    assert.equal(byKind[kind].hasAnyPrice, false);
+    assert.equal(byKind[kind].ctaKind, "coming-soon");
+    assert.equal(byKind[kind].ctaHref, null);
+  }
+
+  assert.equal(byKind.branding.perUniversity, true);
+  assert.equal(byKind.publishing.perUniversity, false);
+});
+
+test("env overrides immediately publish prices and hide unset passes", () => {
+  const cards = getPublicPricingCards(
+    {
+      YTY_PASS_PUBLISHING_MONTHLY_CENTS: "unset",
+      YTY_PASS_PUBLISHING_ANNUAL_CENTS: "none",
+      YTY_PASS_BRANDING_MONTHLY_CENTS: "1500",
+      YTY_PASS_BRANDING_ANNUAL_CENTS: "15000",
+      YTY_PASS_VOICE_MONTHLY_CENTS: "500",
+    },
+    { isGuest: true },
+  );
+  const byKind = Object.fromEntries(cards.map((c) => [c.kind, c]));
+
+  assert.equal(byKind.publishing.hasAnyPrice, false);
+  assert.equal(byKind.publishing.ctaKind, "coming-soon");
+  assert.equal(byKind.publishing.ctaHref, null);
+
+  assert.equal(byKind.branding.hasAnyPrice, true);
+  assert.equal(byKind.branding.monthlyLabel, "$15 / month");
+  assert.equal(byKind.branding.annualLabel, "$150 / year");
+  assert.equal(byKind.branding.annualSavingsPercent, 17);
+  assert.equal(byKind.branding.ctaKind, "sign-in");
+  assert.equal(
+    byKind.branding.ctaHref,
+    "/signin?next=%2Fpasses%3Fpass%3Dbranding",
+  );
+
+  assert.equal(byKind.voice.hasAnyPrice, true);
+  assert.equal(byKind.voice.monthlyLabel, "$5 / month");
+  assert.equal(byKind.voice.annualLabel, null);
+  assert.equal(byKind.voice.annualSavingsPercent, null);
+});
+
+test("signed-in member sees buy or manage CTAs and student PIN accounts never see buy buttons", () => {
+  const memberCards = getPublicPricingCards(
+    { YTY_PASS_BRANDING_MONTHLY_CENTS: "1000" },
+    {
+      isGuest: false,
+      isStudentPinAccount: false,
+      passes: {
+        publishing: {
+          kind: "publishing",
+          active: true,
+          reason: "active",
+          plan: "annual",
+          requiresApproval: true,
+          isApproved: true,
+          hasPassRecord: true,
+          isNgo: false,
+          isAdmin: false,
+        },
+      },
+    },
+  );
+  const memberByKind = Object.fromEntries(memberCards.map((c) => [c.kind, c]));
+
+  assert.equal(memberByKind.publishing.isActiveForUser, true);
+  assert.equal(memberByKind.publishing.ctaKind, "manage");
+  assert.equal(memberByKind.publishing.ctaHref, "/passes?pass=publishing");
+
+  assert.equal(memberByKind.builder.isActiveForUser, false);
+  assert.equal(memberByKind.builder.ctaKind, "buy");
+  assert.equal(memberByKind.builder.ctaHref, "/passes?pass=builder");
+
+  assert.equal(memberByKind.branding.ctaKind, "buy");
+  assert.equal(memberByKind.branding.ctaHref, "/passes?pass=branding");
+
+  const studentCards = getPublicPricingCards(
+    { YTY_PASS_BRANDING_MONTHLY_CENTS: "1000" },
+    { isGuest: false, isStudentPinAccount: true },
+  );
+  for (const card of studentCards) {
+    assert.equal(card.ctaKind, "student-free");
+    assert.equal(card.ctaHref, null);
+  }
+});
+
+test("annual savings calculation and 7-language pricing i18n", () => {
+  assert.equal(computeAnnualSavingsPercent(700, 5900), 30);
+  assert.equal(computeAnnualSavingsPercent(1000, 12000), null);
+  assert.equal(computeAnnualSavingsPercent(null, 5900), null);
+
+  for (const lang of ["en", "es", "fr", "pt", "sw", "ny", "bem"]) {
+    assert.equal(resolvePricingUiLanguage(lang), lang);
+    const s = getPricingUiStrings(lang);
+    assert.ok(s.heading.length > 0);
+    assert.ok(s.faqs.length >= 4);
+  }
+  assert.equal(resolvePricingUiLanguage("es-MX"), "es");
+  assert.equal(resolvePricingUiLanguage("unknown"), "en");
+  assert.equal(formatPricingString("Save {pct}%", { pct: 30 }), "Save 30%");
+});

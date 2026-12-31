@@ -33,7 +33,9 @@ export function AppShell({
   const passStrings = getPassesUiStrings(user.preferredLanguage);
   const navItems = user.isAdmin
     ? [...destinations, ["/admin", "Vetting"]]
-    : destinations;
+    : user.isGuest
+      ? [...destinations, ["/pricing", "Pricing"]]
+      : destinations;
   return (
     <>
       <header className="mast">
@@ -184,6 +186,7 @@ export function AppShell({
         </div>
         <div className="row flow">
           <Link href="/about">About</Link>
+          <Link href="/pricing">Pricing</Link>
           <Link href="/credits">University credits</Link>
           <Link href="/developers">Developers &amp; API</Link>
           <Link href="/offline">Offline</Link>
