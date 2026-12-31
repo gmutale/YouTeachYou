@@ -659,20 +659,31 @@ test("migration script (dry run, apply with backup, idempotent second run) prese
 });
 
 test("Stripe checkout & verify support all four passes, hide Buy buttons when price is unset, and refuse student accounts", async () => {
-  // Default env: Publishing & Builder have prices; Voice & Certificates are unset (Buy buttons hidden)
+  // Default env: all four account-level passes have default prices
   const defaultPricing = getAllPassPricing({});
   assert.equal(defaultPricing.publishing.hasAnyPrice, true);
   assert.equal(defaultPricing.publishing.monthlyCents, 700);
   assert.equal(defaultPricing.publishing.annualCents, 5900);
+  assert.equal(defaultPricing.voice.hasAnyPrice, true);
+  assert.equal(defaultPricing.voice.monthlyCents, 1000);
+  assert.equal(defaultPricing.voice.annualCents, 8900);
+  assert.equal(defaultPricing.certificates.hasAnyPrice, true);
+  assert.equal(defaultPricing.certificates.monthlyCents, 500);
+  assert.equal(defaultPricing.certificates.annualCents, 4200);
   assert.equal(defaultPricing.builder.hasAnyPrice, true);
   assert.equal(defaultPricing.builder.monthlyCents, 1200);
   assert.equal(defaultPricing.builder.annualCents, 9900);
-  assert.equal(defaultPricing.voice.hasAnyPrice, false);
-  assert.equal(defaultPricing.certificates.hasAnyPrice, false);
-  assert.equal(isPassPriceConfigured("voice", {}), false);
-  assert.equal(isPassPriceConfigured("certificates", {}), false);
 
-  const mockEnvUnset = { STRIPE_SECRET_KEY: "sk_test_fake" };
+  // Explicitly unsetting Voice & Certificate prices hides Buy buttons (`hasAnyPrice === false`)
+  const mockEnvUnset = {
+    STRIPE_SECRET_KEY: "sk_test_fake",
+    YTY_PASS_VOICE_MONTHLY_CENTS: "unset",
+    YTY_PASS_VOICE_ANNUAL_CENTS: "unset",
+    YTY_PASS_CERTIFICATES_MONTHLY_CENTS: "none",
+    YTY_PASS_CERTIFICATES_ANNUAL_CENTS: "none",
+  };
+  assert.equal(isPassPriceConfigured("voice", mockEnvUnset), false);
+  assert.equal(isPassPriceConfigured("certificates", mockEnvUnset), false);
   let stripePostCalls = 0;
   const mockFetch = async (url, init) => {
     const urlStr = String(url);

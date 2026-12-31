@@ -688,12 +688,21 @@ test("Stripe checkout & confirm check buyer at both steps, pass universityId in 
   });
   db.universities.push(uni1, uni2);
 
-  // Price unset by default -> Buy button hidden (`hasAnyPrice === false`)
+  // Default pricing is configured ($9/mo, $79/yr); explicitly unsetting hides the Buy button
   const defaultPricing = getAllPassPricing({});
-  assert.equal(defaultPricing.branding.hasAnyPrice, false);
-  assert.equal(isPassPriceConfigured("branding", {}), false);
-  assert.equal(getPassPricing("branding", {}).plans.monthly, null);
-  assert.equal(getPassPricing("branding", {}).plans.annual, null);
+  assert.equal(defaultPricing.branding.hasAnyPrice, true);
+  assert.equal(defaultPricing.branding.monthlyCents, 900);
+  assert.equal(defaultPricing.branding.annualCents, 7900);
+  assert.equal(isPassPriceConfigured("branding", {}), true);
+
+  const unsetEnv = {
+    STRIPE_SECRET_KEY: "sk_test_mock",
+    YTY_PASS_BRANDING_MONTHLY_CENTS: "unset",
+    YTY_PASS_BRANDING_ANNUAL_CENTS: "unset",
+  };
+  assert.equal(isPassPriceConfigured("branding", unsetEnv), false);
+  assert.equal(getPassPricing("branding", unsetEnv).plans.monthly, null);
+  assert.equal(getPassPricing("branding", unsetEnv).plans.annual, null);
 
   await assert.rejects(
     () =>
@@ -703,7 +712,7 @@ test("Stripe checkout & confirm check buyer at both steps, pass universityId in 
         plan: "monthly",
         universityId: uni1.id,
         origin: "https://youteachyou.com",
-        env: { STRIPE_SECRET_KEY: "sk_test_mock" },
+        env: unsetEnv,
       }),
     (err) => err instanceof CheckoutFlowError && err.code === "PASS_PRICE_NOT_SET",
   );

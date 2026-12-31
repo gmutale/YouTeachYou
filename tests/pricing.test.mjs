@@ -26,6 +26,25 @@ test("anonymous visitor sees all five passes with default live pricing and sign-
     "/signin?next=%2Fpasses%3Fpass%3Dpublishing",
   );
 
+  assert.equal(byKind.voice.monthlyLabel, "$10 / month");
+  assert.equal(byKind.voice.annualLabel, "$89 / year");
+  assert.equal(byKind.voice.annualSavingsPercent, 26);
+  assert.equal(byKind.voice.ctaKind, "sign-in");
+  assert.equal(
+    byKind.voice.ctaHref,
+    "/signin?next=%2Fpasses%3Fpass%3Dvoice",
+  );
+
+  assert.equal(byKind.certificates.monthlyLabel, "$5 / month");
+  assert.equal(byKind.certificates.annualLabel, "$42 / year");
+  assert.equal(byKind.certificates.annualSavingsPercent, 30);
+  assert.equal(byKind.certificates.requiresApproval, true);
+  assert.equal(byKind.certificates.ctaKind, "sign-in");
+  assert.equal(
+    byKind.certificates.ctaHref,
+    "/signin?next=%2Fpasses%3Fpass%3Dcertificates",
+  );
+
   assert.equal(byKind.builder.monthlyLabel, "$12 / month");
   assert.equal(byKind.builder.annualLabel, "$99 / year");
   assert.equal(byKind.builder.annualSavingsPercent, 31);
@@ -35,13 +54,16 @@ test("anonymous visitor sees all five passes with default live pricing and sign-
     "/signin?next=%2Fpasses%3Fpass%3Dbuilder",
   );
 
-  for (const kind of ["voice", "certificates", "branding"]) {
-    assert.equal(byKind[kind].hasAnyPrice, false);
-    assert.equal(byKind[kind].ctaKind, "coming-soon");
-    assert.equal(byKind[kind].ctaHref, null);
-  }
-
+  assert.equal(byKind.branding.monthlyLabel, "$9 / month");
+  assert.equal(byKind.branding.annualLabel, "$79 / year");
+  assert.equal(byKind.branding.annualSavingsPercent, 27);
   assert.equal(byKind.branding.perUniversity, true);
+  assert.equal(byKind.branding.ctaKind, "sign-in");
+  assert.equal(
+    byKind.branding.ctaHref,
+    "/signin?next=%2Fpasses%3Fpass%3Dbranding",
+  );
+
   assert.equal(byKind.publishing.perUniversity, false);
 });
 
@@ -53,6 +75,7 @@ test("env overrides immediately publish prices and hide unset passes", () => {
       YTY_PASS_BRANDING_MONTHLY_CENTS: "1500",
       YTY_PASS_BRANDING_ANNUAL_CENTS: "15000",
       YTY_PASS_VOICE_MONTHLY_CENTS: "500",
+      YTY_PASS_VOICE_ANNUAL_CENTS: "unset",
     },
     { isGuest: true },
   );

@@ -82,10 +82,12 @@ export interface PassPriceConfig {
 
 /**
  * Single source of truth for all passes and their pricing.
- * - Publishing Pass: $7/mo, $59/yr (reworked lower now that voice & certificates are separate).
- * - Builder Pass: $12/mo, $99/yr (reworked for standalone Prompt-to-Build with expiry).
- * - Enhanced Voice Pass, Certificate Pass, and per-university Branding Pass prices
- *   are unset by default until configured via environment variables; Buy buttons stay hidden while unset.
+ * - Publishing Pass: $7/mo, $59/yr (save 30%).
+ * - Enhanced Voice Pass: $10/mo, $89/yr (save 26%).
+ * - Certificate Pass: $5/mo, $42/yr (save 30%).
+ * - Builder Pass: $12/mo, $99/yr (save 31%).
+ * - Branding Pass (per university): $9/mo, $79/yr (save 27%).
+ * Any pass can be overridden or hidden via its YTY_PASS_*_CENTS env vars ("unset"/"none" hides its Buy button).
  */
 export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
   publishing: {
@@ -102,8 +104,8 @@ export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
       "12 months of publishing universities and courses, student accounts, and course uploads (save 30%)",
   },
   voice: {
-    defaultMonthlyCents: null,
-    defaultAnnualCents: null,
+    defaultMonthlyCents: 1000,
+    defaultAnnualCents: 8900,
     monthlyEnvVar: "YTY_PASS_VOICE_MONTHLY_CENTS",
     annualEnvVar: "YTY_PASS_VOICE_ANNUAL_CENTS",
     name: "Enhanced Voice Pass",
@@ -112,11 +114,11 @@ export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
     monthlyDescription:
       "1 month of ElevenLabs enhanced read-aloud playback and audio generation",
     annualDescription:
-      "12 months of ElevenLabs enhanced read-aloud playback and audio generation",
+      "12 months of ElevenLabs enhanced read-aloud playback and audio generation (save 26%)",
   },
   certificates: {
-    defaultMonthlyCents: null,
-    defaultAnnualCents: null,
+    defaultMonthlyCents: 500,
+    defaultAnnualCents: 4200,
     monthlyEnvVar: "YTY_PASS_CERTIFICATES_MONTHLY_CENTS",
     annualEnvVar: "YTY_PASS_CERTIFICATES_ANNUAL_CENTS",
     name: "Certificate Pass",
@@ -125,7 +127,7 @@ export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
     monthlyDescription:
       "1 month of issuing verifiable completion certificates for your university",
     annualDescription:
-      "12 months of issuing verifiable completion certificates for your university",
+      "12 months of issuing verifiable completion certificates for your university (save 30%)",
   },
   builder: {
     defaultMonthlyCents: 1200,
@@ -141,8 +143,8 @@ export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
       "12 months of Prompt to Build AI drafting and curriculum generation (save 31%)",
   },
   branding: {
-    defaultMonthlyCents: null,
-    defaultAnnualCents: null,
+    defaultMonthlyCents: 900,
+    defaultAnnualCents: 7900,
     monthlyEnvVar: "YTY_PASS_BRANDING_MONTHLY_CENTS",
     annualEnvVar: "YTY_PASS_BRANDING_ANNUAL_CENTS",
     name: "Branding Pass",
@@ -152,7 +154,7 @@ export const PASS_PRICE_CONFIG: Record<AnyPassKind, PassPriceConfig> = {
     monthlyDescription:
       "1 month of custom university branding (logo, icon, colours, banner, font, footer, and branded student sign-in)",
     annualDescription:
-      "12 months of custom university branding (logo, icon, colours, banner, font, footer, and branded student sign-in)",
+      "12 months of custom university branding (logo, icon, colours, banner, font, footer, and branded student sign-in; save 27%)",
   },
 };
 
