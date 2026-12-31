@@ -15,6 +15,7 @@ import {
 } from "@/lib/passesI18n";
 import type { PaidPassPlan, UniversityPassRecord } from "@/lib/types";
 import type { UniversityPassStatus } from "@/lib/vetting";
+import { PassEmblem } from "./PassBadge";
 
 export interface AdminUniversityBrandingSummary {
   id: string;
@@ -87,10 +88,13 @@ export function AdminUniversityPassesPanel({
       className="space-y-4"
       aria-labelledby="admin-branding-passes-heading"
     >
-      <div>
-        <div className="kicker">{b.adminPanelKicker}</div>
-        <h2 id="admin-branding-passes-heading">{b.adminPanelHeading}</h2>
-        <p className="text-sm opacity-85">{b.adminPanelSubtitle}</p>
+      <div className="flex items-start gap-3">
+        <PassEmblem kind="branding" size="md" className="mt-0.5" />
+        <div>
+          <div className="kicker">{b.adminPanelKicker}</div>
+          <h2 id="admin-branding-passes-heading">{b.adminPanelHeading}</h2>
+          <p className="text-sm opacity-85">{b.adminPanelSubtitle}</p>
+        </div>
       </div>
 
       <div className="fields max-w-md !py-0">

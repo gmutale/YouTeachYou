@@ -27,6 +27,7 @@ import {
   getBrandingUiStrings,
 } from "@/lib/brandingI18n";
 import { formatPassDate } from "@/lib/passesI18n";
+import { PassEmblem } from "./PassBadge";
 import type {
   BrandFontId,
   UniversityFooterLink,
@@ -244,12 +245,15 @@ export function UniversityBrandingSection({
       aria-labelledby="uni-branding-heading"
     >
       <div className="row between flow items-start gap-2">
-        <div>
-          <div className="kicker">{s.sectionKicker}</div>
-          <h3 id="uni-branding-heading" className="!m-0 text-base font-semibold">
-            {s.sectionHeading}
-          </h3>
-          <p className="text-xs opacity-80 !mt-1 !mb-0">{s.perUniversityNote}</p>
+        <div className="flex items-start gap-3">
+          <PassEmblem kind="branding" size="md" className="mt-0.5" />
+          <div>
+            <div className="kicker">{s.sectionKicker}</div>
+            <h3 id="uni-branding-heading" className="!m-0 text-base font-semibold">
+              {s.sectionHeading}
+            </h3>
+            <p className="text-xs opacity-80 !mt-1 !mb-0">{s.perUniversityNote}</p>
+          </div>
         </div>
 
         <span

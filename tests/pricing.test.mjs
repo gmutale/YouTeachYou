@@ -1,5 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { contrastRatioHex } from "../src/lib/branding.ts";
+import { ALL_PASS_KINDS } from "../src/lib/payments.ts";
+import {
+  getPassVisualTheme,
+  PASS_VISUAL_THEMES,
+} from "../src/lib/passVisuals.ts";
 import {
   computeAnnualSavingsPercent,
   getPublicPricingCards,
@@ -159,4 +165,36 @@ test("annual savings calculation and 7-language pricing i18n", () => {
   assert.equal(resolvePricingUiLanguage("es-MX"), "es");
   assert.equal(resolvePricingUiLanguage("unknown"), "en");
   assert.equal(formatPricingString("Save {pct}%", { pct: 30 }), "Save 30%");
+});
+
+test("every pass has a unique visual motif, distinct colour palette, and WCAG AA contrast", () => {
+  const motifs = new Set();
+  const primaries = new Set();
+  const surfaces = new Set();
+
+  for (const kind of ALL_PASS_KINDS) {
+    const theme = getPassVisualTheme(kind);
+    assert.equal(theme.kind, kind);
+    assert.equal(PASS_VISUAL_THEMES[kind], theme);
+    assert.ok(theme.altDescription.length > 10);
+
+    motifs.add(theme.motif);
+    primaries.add(theme.primary);
+    surfaces.add(theme.surface);
+
+    const ratioOnSurface = contrastRatioHex(theme.primary, theme.surface);
+    const ratioOnPaper = contrastRatioHex(theme.primary, "#FAF9F4");
+    assert.ok(
+      ratioOnSurface >= 4.5,
+      `${kind} primary ${theme.primary} on ${theme.surface} must be >= 4.5:1 (got ${ratioOnSurface.toFixed(2)})`,
+    );
+    assert.ok(
+      ratioOnPaper >= 4.5,
+      `${kind} primary ${theme.primary} on #FAF9F4 must be >= 4.5:1 (got ${ratioOnPaper.toFixed(2)})`,
+    );
+  }
+
+  assert.equal(motifs.size, ALL_PASS_KINDS.length);
+  assert.equal(primaries.size, ALL_PASS_KINDS.length);
+  assert.equal(surfaces.size, ALL_PASS_KINDS.length);
 });

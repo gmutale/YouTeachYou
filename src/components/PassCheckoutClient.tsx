@@ -18,6 +18,7 @@ import {
   formatBrandingString,
   getBrandingUiStrings,
 } from "@/lib/brandingI18n";
+import { PassEmblem } from "./PassBadge";
 import {
   formatPassDate,
   formatPassesString,
@@ -307,12 +308,17 @@ export function PassCheckoutClient({
   return (
     <div className="space-y-6 max-w-3xl">
       <section className="space-y-2">
-        <div className="kicker">{s.passesKicker}</div>
-        <h1>{passDisplayName(activeKind)}</h1>
-        <p className="text-sm opacity-85">
-          {passDisplayDescription(activeKind)}{" "}
-          {isBrandingTab ? b.perUniversityNote : s.passesSubtitle}
-        </p>
+        <div className="flex items-start gap-4">
+          <PassEmblem kind={activeKind} size="lg" className="mt-0.5" />
+          <div className="space-y-1.5 min-w-0">
+            <div className="kicker">{s.passesKicker}</div>
+            <h1>{passDisplayName(activeKind)}</h1>
+            <p className="text-sm opacity-85">
+              {passDisplayDescription(activeKind)}{" "}
+              {isBrandingTab ? b.perUniversityNote : s.passesSubtitle}
+            </p>
+          </div>
+        </div>
       </section>
 
       {showTabs && (
@@ -347,6 +353,7 @@ export function PassCheckoutClient({
                 }}
                 className={`btn compact ${isSelected ? "" : "pale"}`}
               >
+                <PassEmblem kind={kind} size="xs" />
                 <span>{passDisplayName(kind)}</span>
                 {isActive && (
                   <CheckCircle2

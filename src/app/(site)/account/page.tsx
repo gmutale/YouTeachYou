@@ -2,6 +2,8 @@ import Link from "next/link";
 import { CheckCircle2, Clock, Landmark, Lock, ShieldCheck } from "lucide-react";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ApiTokensPanel } from "@/components/ApiTokensPanel";
+import { PassEmblem } from "@/components/PassBadge";
+import { getPassVisualTheme } from "@/lib/passVisuals";
 import { listApiAuditLogs } from "@/lib/apiAudit";
 import { listApiTokensForUser } from "@/lib/apiTokens";
 import {
@@ -146,16 +148,22 @@ export default async function AccountPage() {
               !isPendingApproval &&
               priceInfo.hasAnyPrice;
 
+            const visual = getPassVisualTheme(kind);
+
             return (
               <article
                 key={kind}
                 className="rounded-xl border border-[#d9ded6] bg-[#faf9f4] p-4 flex flex-col justify-between gap-3"
+                style={{ borderTop: `3px solid ${visual.stripe}` }}
               >
                 <div className="space-y-1.5">
                   <div className="row between items-start gap-2">
-                    <h3 className="text-base font-semibold !m-0">
-                      {s.passNames[kind]}
-                    </h3>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <PassEmblem kind={kind} size="md" />
+                      <h3 className="text-base font-semibold !m-0">
+                        {s.passNames[kind]}
+                      </h3>
+                    </div>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${
                         isActive
@@ -255,14 +263,17 @@ export default async function AccountPage() {
           className="panel space-y-4"
           aria-labelledby="account-branding-passes-heading"
         >
-          <div>
-            <div className="kicker">{b.accountSectionKicker}</div>
-            <h2 id="account-branding-passes-heading">
-              {b.accountSectionHeading}
-            </h2>
-            <p className="text-sm opacity-85 !mb-0">
-              {b.accountSectionSubtitle}
-            </p>
+          <div className="flex items-start gap-3">
+            <PassEmblem kind="branding" size="md" className="mt-0.5" />
+            <div>
+              <div className="kicker">{b.accountSectionKicker}</div>
+              <h2 id="account-branding-passes-heading">
+                {b.accountSectionHeading}
+              </h2>
+              <p className="text-sm opacity-85 !mb-0">
+                {b.accountSectionSubtitle}
+              </p>
+            </div>
           </div>
 
           {managedUniversities.length === 0 ? (

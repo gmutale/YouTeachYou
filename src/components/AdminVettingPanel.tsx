@@ -10,6 +10,7 @@ import {
   getPassesUiStrings,
 } from "@/lib/passesI18n";
 import { PASS_KINDS } from "@/lib/payments";
+import { PassEmblem } from "./PassBadge";
 import type { CreatorStatus, PassKind, PassPlan, UserAccount } from "@/lib/types";
 import type { PassStatus } from "@/lib/vetting";
 
@@ -229,7 +230,10 @@ export function AdminVettingPanel({
                           className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-2.5 space-y-1.5 text-xs"
                         >
                           <div className="row between items-center gap-2">
-                            <strong>{s.passNames[kind]}</strong>
+                            <span className="inline-flex items-center gap-1.5">
+                              <PassEmblem kind={kind} size="xs" />
+                              <strong>{s.passNames[kind]}</strong>
+                            </span>
                             <span
                               className={`rounded-full px-2 py-0.5 font-semibold ${
                                 active

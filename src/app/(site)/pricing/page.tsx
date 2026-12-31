@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, CheckCircle2, Heart, ShieldCheck, Sparkles } from "lucide-react";
+import { PassEmblem } from "@/components/PassBadge";
 import { getBrandingUiStrings } from "@/lib/brandingI18n";
 import { getPassesUiStrings } from "@/lib/passesI18n";
+import { getPassVisualTheme } from "@/lib/passVisuals";
 import { getAllPassPricing } from "@/lib/payments";
 import { buildPublicPricingCards } from "@/lib/pricing";
 import { formatPricingString, getPricingUiStrings } from "@/lib/pricingI18n";
@@ -84,27 +86,39 @@ export default async function PricingPage() {
             const scopeLabel = card.perUniversity
               ? p.scopePerUniversity
               : p.scopePerAccount;
+            const visual = getPassVisualTheme(card.kind);
 
             return (
               <article
                 key={card.kind}
                 aria-labelledby={`pass-card-${card.kind}`}
                 className="panel flex flex-col justify-between gap-5"
+                style={{ borderTop: `4px solid ${visual.stripe}` }}
               >
                 <div className="space-y-3">
-                  <div className="row between flow">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-[#fffefa] px-2.5 py-0.5 text-xs font-semibold text-[var(--muted)]">
-                      {card.perUniversity && (
-                        <Sparkles size={12} aria-hidden="true" />
-                      )}
-                      {scopeLabel}
-                    </span>
-                    {card.isActiveForUser && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#c6d6cd] bg-[#edf5f0] px-2.5 py-0.5 text-xs font-semibold text-[#164a43]">
-                        <CheckCircle2 size={12} aria-hidden="true" />
-                        {p.activeBadge}
+                  <div className="flex items-start justify-between gap-3">
+                    <PassEmblem kind={card.kind} size="lg" />
+                    <div className="flex flex-col items-end gap-1.5">
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: visual.surface,
+                          borderColor: visual.border,
+                          color: visual.primary,
+                        }}
+                      >
+                        {card.perUniversity && (
+                          <Sparkles size={12} aria-hidden="true" />
+                        )}
+                        {scopeLabel}
                       </span>
-                    )}
+                      {card.isActiveForUser && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#c6d6cd] bg-[#edf5f0] px-2.5 py-0.5 text-xs font-semibold text-[#164a43]">
+                          <CheckCircle2 size={12} aria-hidden="true" />
+                          {p.activeBadge}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div>
