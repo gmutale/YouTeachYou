@@ -252,7 +252,15 @@ export function UniversityBrandingSection({
             <h3 id="uni-branding-heading" className="!m-0 text-base font-semibold">
               {s.sectionHeading}
             </h3>
-            <p className="text-xs opacity-80 !mt-1 !mb-0">{s.perUniversityNote}</p>
+            <p className="text-xs opacity-80 !mt-1 !mb-0">
+              {s.perUniversityNote}{" "}
+              <Link
+                href="/passes/guide#branding-pass"
+                className="underline font-medium"
+              >
+                Step-by-step Branding guide →
+              </Link>
+            </p>
           </div>
         </div>
 

@@ -1,6 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { contrastRatioHex } from "../src/lib/branding.ts";
+import {
+  canAccessPassGuide,
+  getPassGuideImageUrl,
+  getPassGuideScreenshot,
+  PASS_GUIDE_SCREENSHOTS,
+} from "../src/lib/passGuide.ts";
 import { ALL_PASS_KINDS } from "../src/lib/payments.ts";
 import {
   getPassVisualTheme,
@@ -197,4 +205,54 @@ test("every pass has a unique visual motif, distinct colour palette, and WCAG AA
   assert.equal(motifs.size, ALL_PASS_KINDS.length);
   assert.equal(primaries.size, ALL_PASS_KINDS.length);
   assert.equal(surfaces.size, ALL_PASS_KINDS.length);
+});
+
+test("Pass User Guide is strictly logged-in-only and all 12 PNG screenshots exist behind auth-gated URLs", () => {
+  assert.equal(canAccessPassGuide({ isGuest: true }), false);
+  assert.equal(canAccessPassGuide({ isGuest: false }), true);
+
+  // Path traversal and unknown slugs are rejected
+  assert.equal(getPassGuideScreenshot("../package.json"), null);
+  assert.equal(getPassGuideScreenshot("nonexistent"), null);
+  assert.equal(getPassGuideScreenshot(""), null);
+
+  assert.equal(PASS_GUIDE_SCREENSHOTS.length, 12);
+
+  const assetDir = path.join(process.cwd(), "src", "assets", "pass-guide");
+  const coveredPasses = new Set();
+  let brandingShotCount = 0;
+
+  for (const shot of PASS_GUIDE_SCREENSHOTS) {
+    assert.equal(getPassGuideScreenshot(shot.slug), shot);
+    assert.ok(shot.alt.length > 20);
+    assert.ok(shot.caption.length > 20);
+
+    const url = getPassGuideImageUrl(shot.slug);
+    assert.ok(
+      url.startsWith("/api/passes/guide/images/"),
+      `Expected auth-gated image URL, got ${url}`,
+    );
+
+    const fullPath = path.join(assetDir, shot.file);
+    assert.ok(fs.existsSync(fullPath), `Missing guide screenshot ${shot.file}`);
+    const buf = fs.readFileSync(fullPath);
+    assert.ok(buf.length > 5000, `Screenshot ${shot.file} unexpectedly small`);
+    // Verify PNG magic signature
+    assert.deepEqual(
+      [buf[0], buf[1], buf[2], buf[3]],
+      [0x89, 0x50, 0x4e, 0x47],
+      `Expected PNG bytes for ${shot.file}`,
+    );
+
+    if (shot.pass) coveredPasses.add(shot.pass);
+    if (shot.pass === "branding") brandingShotCount += 1;
+  }
+
+  for (const kind of ALL_PASS_KINDS) {
+    assert.ok(coveredPasses.has(kind), `Missing guide screenshot for ${kind}`);
+  }
+  assert.ok(
+    brandingShotCount >= 5,
+    `Expected at least 5 Branding Pass screenshots, got ${brandingShotCount}`,
+  );
 });

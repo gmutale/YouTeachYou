@@ -115,6 +115,9 @@ export default async function AccountPage() {
               {s.managePassesLink}
             </Link>
           )}
+          <Link className="btn compact pale" href="/passes/guide">
+            Pass user guide →
+          </Link>
           {user.isAdmin && (
             <Link className="btn compact pale" href="/admin">
               Admin vetting &amp; oversight

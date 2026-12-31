@@ -315,7 +315,17 @@ export function PassCheckoutClient({
             <h1>{passDisplayName(activeKind)}</h1>
             <p className="text-sm opacity-85">
               {passDisplayDescription(activeKind)}{" "}
-              {isBrandingTab ? b.perUniversityNote : s.passesSubtitle}
+              {isBrandingTab ? b.perUniversityNote : s.passesSubtitle}{" "}
+              <Link
+                href={
+                  isBrandingTab
+                    ? "/passes/guide#branding-pass"
+                    : "/passes/guide"
+                }
+                className="underline font-medium"
+              >
+                Read the visual Pass User Guide →
+              </Link>
             </p>
           </div>
         </div>

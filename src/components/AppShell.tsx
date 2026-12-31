@@ -193,6 +193,7 @@ export function AppShell({
           <Link href="/verify">Verify certificate</Link>
           <Link href="/guidelines">Guidelines</Link>
           {!user.isStudentPinAccount && <Link href="/passes">Passes</Link>}
+          {!user.isGuest && <Link href="/passes/guide">Pass guide</Link>}
           <Link href="/discover">Explore universities →</Link>
         </div>
       </footer>

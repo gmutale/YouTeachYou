@@ -255,6 +255,11 @@ export default async function PricingPage() {
         <Link className="btn compact" href="/discover">
           {p.exploreUniversitiesCta}
         </Link>
+        {!user.isGuest && (
+          <Link className="btn compact pale" href="/passes/guide">
+            Read the Pass User Guide →
+          </Link>
+        )}
         <Link className="btn compact pale" href="/credits">
           {p.universityCreditsCta}
         </Link>

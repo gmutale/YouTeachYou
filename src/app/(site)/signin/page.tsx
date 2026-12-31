@@ -13,7 +13,7 @@ import { readDb } from "@/lib/store";
 function safeDestination(next?: string, universityId?: string): string {
   if (typeof next === "string") {
     if (
-      /^\/(university(\?(new=1|id=[a-zA-Z0-9-]+(&course=[a-zA-Z0-9-]+)?))?|account|goals|portfolio|discover|streams|publish|passes|credits|admin)?$/.test(
+      /^\/(university(\?(new=1|id=[a-zA-Z0-9-]+(&course=[a-zA-Z0-9-]+)?))?|account|goals|portfolio|discover|streams|publish|passes(\/guide|\?pass=[a-z]+(&university=[a-zA-Z0-9-]+)?)?|pricing|credits|admin)?$/.test(
         next,
       )
     ) {
