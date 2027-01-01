@@ -15,6 +15,7 @@ interface UploadedAttachment {
 export function SponsorRequestHub({
   initialRequests,
   platformSharePercent,
+  minAdminScoresForContentRequest,
   creditBalanceCents,
   stripeConfigured,
   viewerEmail,
@@ -24,6 +25,7 @@ export function SponsorRequestHub({
 }: {
   initialRequests: ContentCreationRequest[];
   platformSharePercent: number;
+  minAdminScoresForContentRequest: number;
   creditBalanceCents: number;
   stripeConfigured: boolean;
   viewerEmail: string;
@@ -54,6 +56,11 @@ export function SponsorRequestHub({
   const [fulfillNoteById, setFulfillNoteById] = useState<
     Record<string, string>
   >({});
+  const [pitchByReqId, setPitchByReqId] = useState<Record<string, string>>({});
+  const [scoreByPropId, setScoreByPropId] = useState<Record<string, string>>(
+    {},
+  );
+  const [noteByPropId, setNoteByPropId] = useState<Record<string, string>>({});
 
   const parsedDollars = Number(amountAudDollars);
   const amountAudCents = Number.isFinite(parsedDollars)
@@ -442,7 +449,7 @@ export function SponsorRequestHub({
                     {req.claimedByName && (
                       <>
                         {" "}
-                        · Claimed by <strong>{req.claimedByName}</strong>
+                        · Awarded to <strong>{req.claimedByName}</strong>
                       </>
                     )}
                   </p>
@@ -501,22 +508,6 @@ export function SponsorRequestHub({
                       </button>
                     )}
 
-                    {req.status === "open" && !isSponsor && (
-                      <button
-                        type="button"
-                        className="btn compact"
-                        disabled={busy}
-                        onClick={() =>
-                          void runAction(
-                            { action: "claim", requestId: req.id },
-                            `Claimed "${req.title}".`,
-                          )
-                        }
-                      >
-                        Claim request
-                      </button>
-                    )}
-
                     {(req.status === "pending-payment" ||
                       req.status === "open") &&
                       (isSponsor || isAdmin) && (
@@ -542,8 +533,258 @@ export function SponsorRequestHub({
                       )}
                   </div>
 
+                  {/* Non-sponsor user proposal form (text-only, no attachments) */}
+                  {req.status === "open" && !isSponsor && (
+                    <div className="mt-3 pt-3 border-t border-[#d9ded6] space-y-2">
+                      {(() => {
+                        const myProposal = (req.proposals ?? []).find(
+                          (p) => p.applicantEmail === normViewer,
+                        );
+                        return (
+                          <>
+                            {myProposal && (
+                              <div className="rounded border border-[#d9ded6] bg-white p-2.5 text-xs space-y-1">
+                                <div className="font-semibold text-[#164a43]">
+                                  Your proposal ({myProposal.status})
+                                </div>
+                                <p className="text-[#506763] whitespace-pre-wrap !m-0">
+                                  {myProposal.pitch}
+                                </p>
+                              </div>
+                            )}
+                            <form
+                              className="space-y-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void runAction(
+                                  {
+                                    action: "submitProposal",
+                                    requestId: req.id,
+                                    pitch:
+                                      pitchByReqId[req.id] ??
+                                      myProposal?.pitch ??
+                                      "",
+                                  },
+                                  myProposal
+                                    ? "Updated your proposal for administrator review."
+                                    : "Submitted your proposal for administrator review.",
+                                );
+                              }}
+                            >
+                              <label className="text-xs font-semibold block">
+                                {myProposal
+                                  ? "Update your pitch (no attachments)"
+                                  : "Offer to take on this work — state why you are the best candidate (no attachments)"}
+                                <textarea
+                                  required
+                                  minLength={10}
+                                  maxLength={5000}
+                                  rows={3}
+                                  placeholder="Explain your background, teaching approach, and why you are the best candidate to fulfill this request..."
+                                  value={
+                                    pitchByReqId[req.id] ??
+                                    myProposal?.pitch ??
+                                    ""
+                                  }
+                                  onChange={(e) =>
+                                    setPitchByReqId((prev) => ({
+                                      ...prev,
+                                      [req.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="mt-1"
+                                />
+                              </label>
+                              <button
+                                type="submit"
+                                className="btn compact"
+                                disabled={busy}
+                              >
+                                {myProposal
+                                  ? "Update proposal"
+                                  : "Submit proposal"}
+                              </button>
+                            </form>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {/* Administrator assessment, private notes, scoring, and awarding */}
+                  {isAdmin && (req.proposals ?? []).length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-[#d9ded6] space-y-3">
+                      <div className="kicker">
+                        Administrator assessment ({req.proposals!.length}{" "}
+                        {req.proposals!.length === 1
+                          ? "proposal"
+                          : "proposals"}{" "}
+                        · min {minAdminScoresForContentRequest} admin{" "}
+                        {minAdminScoresForContentRequest === 1
+                          ? "score"
+                          : "scores"}{" "}
+                        to award)
+                      </div>
+                      {req.proposals!.map((prop) => {
+                        const reviews = prop.adminReviews ?? [];
+                        const avgScore =
+                          reviews.length > 0
+                            ? (
+                                reviews.reduce((acc, r) => acc + r.score, 0) /
+                                reviews.length
+                              ).toFixed(1)
+                            : null;
+                        const myReview = reviews.find(
+                          (r) => r.adminEmail === normViewer,
+                        );
+                        const canAward =
+                          req.status === "open" &&
+                          reviews.length >= minAdminScoresForContentRequest;
+                        return (
+                          <div
+                            key={prop.id}
+                            className="rounded border border-[#d9ded6] bg-white p-3 space-y-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <strong>
+                                {prop.applicantName} ({prop.applicantEmail}) ·{" "}
+                                {prop.status}
+                              </strong>
+                              <span className="font-semibold text-[#164a43]">
+                                {reviews.length}/
+                                {minAdminScoresForContentRequest} scores
+                                {avgScore !== null ? ` · Avg ${avgScore}/100` : ""}
+                              </span>
+                            </div>
+                            <p className="text-[#506763] whitespace-pre-wrap !m-0">
+                              {prop.pitch}
+                            </p>
+                            {reviews.length > 0 && (
+                              <div className="rounded bg-[#faf9f4] border border-[#e6eae3] p-2 space-y-1">
+                                <div className="font-semibold text-[#172f31]">
+                                  Private administrator notes &amp; scores
+                                </div>
+                                {reviews.map((rev) => (
+                                  <div
+                                    key={rev.adminEmail}
+                                    className="text-[#506763]"
+                                  >
+                                    <strong>{rev.adminName}:</strong>{" "}
+                                    {rev.score}/100
+                                    {rev.privateNote
+                                      ? ` — ${rev.privateNote}`
+                                      : ""}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <form
+                              className="flex flex-wrap items-end gap-2 pt-1"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void runAction(
+                                  {
+                                    action: "scoreProposal",
+                                    requestId: req.id,
+                                    proposalId: prop.id,
+                                    score: Number(
+                                      scoreByPropId[prop.id] ??
+                                        myReview?.score ??
+                                        80,
+                                    ),
+                                    privateNote:
+                                      noteByPropId[prop.id] ??
+                                      myReview?.privateNote ??
+                                      "",
+                                  },
+                                  `Saved score and private note for ${prop.applicantName}.`,
+                                );
+                              }}
+                            >
+                              <label className="font-semibold w-24">
+                                Score (0–100)
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="0.5"
+                                  required
+                                  value={
+                                    scoreByPropId[prop.id] ??
+                                    (myReview ? String(myReview.score) : "")
+                                  }
+                                  onChange={(e) =>
+                                    setScoreByPropId((prev) => ({
+                                      ...prev,
+                                      [prop.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                              <label className="font-semibold flex-1 min-w-[200px]">
+                                Private admin note
+                                <input
+                                  maxLength={2000}
+                                  placeholder="Internal assessment note (admins only)"
+                                  value={
+                                    noteByPropId[prop.id] ??
+                                    myReview?.privateNote ??
+                                    ""
+                                  }
+                                  onChange={(e) =>
+                                    setNoteByPropId((prev) => ({
+                                      ...prev,
+                                      [prop.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                              <button
+                                type="submit"
+                                className="btn compact pale"
+                                disabled={busy}
+                              >
+                                Save score
+                              </button>
+                              {req.status === "open" && (
+                                <button
+                                  type="button"
+                                  className="btn compact"
+                                  disabled={busy || !canAward}
+                                  title={
+                                    canAward
+                                      ? `Award request to ${prop.applicantName}`
+                                      : `Needs at least ${minAdminScoresForContentRequest} admin score(s) before awarding`
+                                  }
+                                  onClick={() => {
+                                    if (
+                                      confirm(
+                                        `Award "${req.title}" to ${prop.applicantName}?`,
+                                      )
+                                    ) {
+                                      void runAction(
+                                        {
+                                          action: "award",
+                                          requestId: req.id,
+                                          proposalId: prop.id,
+                                        },
+                                        `Awarded "${req.title}" to ${prop.applicantName}.`,
+                                      );
+                                    }
+                                  }}
+                                >
+                                  Award work
+                                </button>
+                              )}
+                            </form>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {((req.status === "claimed" && (isClaimer || isAdmin)) ||
-                    (req.status === "open" && !isSponsor)) && (
+                    (req.status === "open" && isAdmin)) && (
                     <form
                       className="mt-2 pt-2 border-t border-[#d9ded6] flex flex-wrap items-end gap-2"
                       onSubmit={(e) => {

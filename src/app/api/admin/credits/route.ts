@@ -103,7 +103,14 @@ export async function POST(req: Request) {
     if (action === "updateSystemSettings") {
       const systemSettings = updateSystemSettings(db, {
         adminEmail: user.email,
-        platformSharePercent: Number(body?.platformSharePercent),
+        platformSharePercent:
+          body?.platformSharePercent !== undefined
+            ? Number(body.platformSharePercent)
+            : undefined,
+        minAdminScoresForContentRequest:
+          body?.minAdminScoresForContentRequest !== undefined
+            ? Number(body.minAdminScoresForContentRequest)
+            : undefined,
       });
       writeDb(db);
       return NextResponse.json({ systemSettings });

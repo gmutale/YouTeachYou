@@ -30,7 +30,8 @@ export default async function SponsorPage({
   const params = await searchParams;
   const db = readDb();
   const requests = listContentCreationRequests(db, user.email, user.isAdmin);
-  const { platformSharePercent } = getSystemSettings(db);
+  const { platformSharePercent, minAdminScoresForContentRequest } =
+    getSystemSettings(db);
   const { availableCents } = getUserCreditSummary(db, user.email);
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
 
@@ -38,6 +39,7 @@ export default async function SponsorPage({
     <SponsorRequestHub
       initialRequests={requests}
       platformSharePercent={platformSharePercent}
+      minAdminScoresForContentRequest={minAdminScoresForContentRequest ?? 1}
       creditBalanceCents={availableCents}
       stripeConfigured={stripeConfigured}
       viewerEmail={user.email}

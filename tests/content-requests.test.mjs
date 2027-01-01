@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  awardContentCreationRequest,
   cancelContentCreationRequest,
-  claimContentCreationRequest,
   confirmContentRequestPayment,
   ContentRequestError,
   createContentCreationRequest,
   fulfillContentCreationRequest,
+  listContentCreationRequests,
   MIN_CONTENT_REQUEST_AUD_CENTS,
+  scoreContentRequestProposal,
+  submitContentRequestProposal,
 } from "../src/lib/contentRequests.ts";
 import { getUserCreditSummary, updateSystemSettings } from "../src/lib/credits.ts";
 import { canAccessUpload, validateUploadRequest } from "../src/lib/uploads.ts";
@@ -130,13 +133,95 @@ test("content creation requests enforce AU$50 minimum, allow only course or lect
   );
   assert.equal(canAccessUpload(db, db.uploads["outline.pdf"], "", false), false);
 
-  // Creator claims and fulfills -> AU$40 (4000 cents) credited to creator
-  claimContentCreationRequest(db, {
+  // Cannot fulfill an un-awarded open request as a regular creator
+  assert.throws(
+    () =>
+      fulfillContentCreationRequest(db, {
+        requestId: req.id,
+        actorEmail: "creator@example.org",
+        fulfilledUrl: "/university?id=uni-1&course=c-1",
+      }),
+    (err) => err instanceof ContentRequestError && err.status === 409,
+  );
+
+  // Any signed-in non-sponsor user can submit a text-only proposal
+  const proposal = submitContentRequestProposal(db, {
     requestId: req.id,
-    creatorEmail: "creator@example.org",
+    applicantEmail: "creator@example.org",
+    pitch: "I have 10 years of small-shop bookkeeping experience and an existing syllabus.",
+  });
+  assert.equal(proposal.status, "submitted");
+
+  // Non-admin cannot score or award
+  assert.throws(
+    () =>
+      scoreContentRequestProposal(db, {
+        requestId: req.id,
+        proposalId: proposal.id,
+        adminEmail: "creator@example.org",
+        actorIsAdmin: false,
+        score: 95,
+        privateNote: "Self score",
+      }),
+    (err) => err instanceof ContentRequestError && err.status === 403,
+  );
+
+  // Configure minimum 2 admin scores in system settings
+  updateSystemSettings(db, {
+    adminEmail: "admin1@example.org",
+    minAdminScoresForContentRequest: 2,
+  });
+
+  // First admin scores and leaves private note
+  scoreContentRequestProposal(db, {
+    requestId: req.id,
+    proposalId: proposal.id,
+    adminEmail: "admin1@example.org",
+    actorIsAdmin: true,
+    score: 90,
+    privateNote: "Strong practical background.",
+  });
+
+  // Awarding with only 1 score fails when min is 2
+  assert.throws(
+    () =>
+      awardContentCreationRequest(db, {
+        requestId: req.id,
+        proposalId: proposal.id,
+        adminEmail: "admin1@example.org",
+        actorIsAdmin: true,
+      }),
+    (err) => err instanceof ContentRequestError && err.status === 400,
+  );
+
+  // Second admin scores and leaves private note
+  scoreContentRequestProposal(db, {
+    requestId: req.id,
+    proposalId: proposal.id,
+    adminEmail: "admin2@example.org",
+    actorIsAdmin: true,
+    score: 85,
+    privateNote: "Good teaching outline.",
+  });
+
+  // Non-admins never see private admin notes or scores
+  const creatorView = listContentCreationRequests(db, "creator@example.org", false);
+  assert.equal(creatorView[0].proposals[0].adminReviews.length, 0);
+  const adminView = listContentCreationRequests(db, "admin1@example.org", true);
+  assert.equal(adminView[0].proposals[0].adminReviews.length, 2);
+
+  // Admin awards the work once min scores are met
+  awardContentCreationRequest(db, {
+    requestId: req.id,
+    proposalId: proposal.id,
+    adminEmail: "admin1@example.org",
+    actorIsAdmin: true,
   });
   assert.equal(req.status, "claimed");
+  assert.equal(req.claimedByEmail, "creator@example.org");
+  assert.equal(proposal.status, "awarded");
 
+  // Awarded creator fulfills -> AU$40 (4000 cents) credited to creator
   const { ledgerEntry } = fulfillContentCreationRequest(db, {
     requestId: req.id,
     actorEmail: "creator@example.org",

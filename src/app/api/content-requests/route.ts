@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  awardContentCreationRequest,
   cancelContentCreationRequest,
   claimContentCreationRequest,
   confirmContentRequestPayment,
@@ -7,6 +8,8 @@ import {
   createContentCreationRequest,
   fulfillContentCreationRequest,
   listContentCreationRequests,
+  scoreContentRequestProposal,
+  submitContentRequestProposal,
 } from "@/lib/contentRequests";
 import { CreditError, getSystemSettings, getUserCreditSummary } from "@/lib/credits";
 import { getSessionUser } from "@/lib/session";
@@ -209,6 +212,43 @@ export async function PATCH(req: Request) {
         actorEmail: user.email,
         actorIsAdmin: user.isAdmin,
         stripeSessionId: stripeSessionId || undefined,
+      });
+      writeDb(db);
+      return NextResponse.json({ request });
+    }
+
+    if (action === "submitProposal") {
+      const proposal = submitContentRequestProposal(db, {
+        requestId,
+        applicantEmail: user.email,
+        applicantName: user.name,
+        pitch: String(body.pitch ?? ""),
+      });
+      writeDb(db);
+      return NextResponse.json({ proposal });
+    }
+
+    if (action === "scoreProposal") {
+      const proposal = scoreContentRequestProposal(db, {
+        requestId,
+        proposalId: String(body.proposalId ?? ""),
+        adminEmail: user.email,
+        adminName: user.name,
+        actorIsAdmin: user.isAdmin,
+        score: Number(body.score),
+        privateNote:
+          typeof body.privateNote === "string" ? body.privateNote : undefined,
+      });
+      writeDb(db);
+      return NextResponse.json({ proposal });
+    }
+
+    if (action === "award") {
+      const request = awardContentCreationRequest(db, {
+        requestId,
+        proposalId: String(body.proposalId ?? ""),
+        adminEmail: user.email,
+        actorIsAdmin: user.isAdmin,
       });
       writeDb(db);
       return NextResponse.json({ request });

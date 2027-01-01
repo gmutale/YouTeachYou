@@ -1550,6 +1550,30 @@ export interface ContentRequestAttachment {
   size: number;
 }
 
+export type ContentRequestProposalStatus =
+  | "submitted"
+  | "awarded"
+  | "not-selected";
+
+export interface ContentRequestAdminReview {
+  adminEmail: string;
+  adminName: string;
+  score: number;
+  privateNote?: string;
+  updatedAt: string;
+}
+
+export interface ContentRequestProposal {
+  id: string;
+  applicantEmail: string;
+  applicantName: string;
+  pitch: string;
+  status: ContentRequestProposalStatus;
+  adminReviews: ContentRequestAdminReview[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ContentCreationRequest {
   id: string;
   sponsorEmail: string;
@@ -1568,6 +1592,9 @@ export interface ContentCreationRequest {
   claimedByEmail?: string;
   claimedByName?: string;
   claimedAt?: string;
+  awardedProposalId?: string;
+  awardedByEmail?: string;
+  proposals?: ContentRequestProposal[];
   fulfilledUrl?: string;
   fulfilledNote?: string;
   fulfilledAt?: string;
@@ -1578,6 +1605,7 @@ export interface ContentCreationRequest {
 
 export interface SystemSettings {
   platformSharePercent: number;
+  minAdminScoresForContentRequest?: number;
   updatedAt?: string;
   updatedBy?: string;
 }

@@ -39,6 +39,7 @@ export class CreditError extends Error {
 }
 
 export const DEFAULT_PLATFORM_SHARE_PERCENT = 20;
+export const DEFAULT_MIN_ADMIN_SCORES_FOR_CONTENT_REQUEST = 1;
 
 export function getSystemSettings(db: Database): SystemSettings {
   const raw = db.systemSettings?.platformSharePercent;
@@ -46,8 +47,16 @@ export function getSystemSettings(db: Database): SystemSettings {
     typeof raw === "number" && Number.isFinite(raw) && raw >= 0 && raw <= 100
       ? Number(raw.toFixed(2))
       : DEFAULT_PLATFORM_SHARE_PERCENT;
+  const rawMinScores = db.systemSettings?.minAdminScoresForContentRequest;
+  const minScores =
+    typeof rawMinScores === "number" &&
+    Number.isInteger(rawMinScores) &&
+    rawMinScores >= 1
+      ? rawMinScores
+      : DEFAULT_MIN_ADMIN_SCORES_FOR_CONTENT_REQUEST;
   return {
     platformSharePercent: pct,
+    minAdminScoresForContentRequest: minScores,
     ...(db.systemSettings?.updatedAt
       ? { updatedAt: db.systemSettings.updatedAt }
       : {}),
@@ -59,19 +68,39 @@ export function getSystemSettings(db: Database): SystemSettings {
 
 export function updateSystemSettings(
   db: Database,
-  params: { adminEmail: string; platformSharePercent: number },
+  params: {
+    adminEmail: string;
+    platformSharePercent?: number;
+    minAdminScoresForContentRequest?: number;
+  },
 ): SystemSettings {
   const admin = normEmail(params.adminEmail);
   if (!admin) throw new CreditError("Administrator email is required.", 401);
-  const pct = Number(params.platformSharePercent);
+  const current = getSystemSettings(db);
+  const pct =
+    params.platformSharePercent !== undefined
+      ? Number(params.platformSharePercent)
+      : current.platformSharePercent;
   if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
     throw new CreditError(
       "Platform share percentage must be between 0 and 100.",
       400,
     );
   }
+  const minScores =
+    params.minAdminScoresForContentRequest !== undefined
+      ? Number(params.minAdminScoresForContentRequest)
+      : (current.minAdminScoresForContentRequest ??
+        DEFAULT_MIN_ADMIN_SCORES_FOR_CONTENT_REQUEST);
+  if (!Number.isInteger(minScores) || minScores < 1 || minScores > 50) {
+    throw new CreditError(
+      "Minimum admin scores must be a whole number between 1 and 50.",
+      400,
+    );
+  }
   const next: SystemSettings = {
     platformSharePercent: Number(pct.toFixed(2)),
+    minAdminScoresForContentRequest: minScores,
     updatedAt: new Date().toISOString(),
     updatedBy: admin,
   };

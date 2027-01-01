@@ -51,7 +51,10 @@ function cloneInitial(): Database {
       passPaymentRequests: [],
       deletedRecords: [],
       courseWithdrawals: [],
-      systemSettings: { platformSharePercent: 20 },
+      systemSettings: {
+        platformSharePercent: 20,
+        minAdminScoresForContentRequest: 1,
+      },
       contentCreationRequests: [],
     };
   }
@@ -98,7 +101,11 @@ export function readDb(): Database {
   parsed.passPaymentRequests ??= [];
   parsed.deletedRecords ??= [];
   parsed.courseWithdrawals ??= [];
-  parsed.systemSettings ??= { platformSharePercent: 20 };
+  parsed.systemSettings ??= {
+    platformSharePercent: 20,
+    minAdminScoresForContentRequest: 1,
+  };
+  parsed.systemSettings.minAdminScoresForContentRequest ??= 1;
   parsed.contentCreationRequests ??= [];
   if (purgeExpiredDeletedRecords(parsed) > 0) {
     writeDb(parsed);

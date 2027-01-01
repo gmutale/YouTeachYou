@@ -8,6 +8,7 @@ import {
 import type {
   ContentCreationRequest,
   ContentRequestAttachment,
+  ContentRequestProposal,
   ContentRequestTargetType,
   CreditLedgerEntry,
   Database,
@@ -66,6 +67,19 @@ export function listContentCreationRequests(
         return Boolean(norm && req.sponsorEmail === norm);
       }
       return true;
+    })
+    .map((req) => {
+      if (viewerIsAdmin) return req;
+      const sanitizedProposals = (req.proposals ?? [])
+        .filter((p) => p.applicantEmail === norm)
+        .map((p) => ({
+          ...p,
+          adminReviews: [],
+        }));
+      return {
+        ...req,
+        proposals: sanitizedProposals,
+      };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -261,6 +275,218 @@ export function confirmContentRequestPayment(
   return req;
 }
 
+export function submitContentRequestProposal(
+  db: Database,
+  params: {
+    requestId: string;
+    applicantEmail: string;
+    applicantName?: string;
+    pitch: string;
+    now?: number | Date;
+  },
+): ContentRequestProposal {
+  const applicantEmail = normEmail(params.applicantEmail);
+  if (!applicantEmail) throw new ContentRequestError("Sign in first.", 401);
+  const req = (db.contentCreationRequests ?? []).find(
+    (r) => r.id === params.requestId,
+  );
+  if (!req) {
+    throw new ContentRequestError("Content Creation Request not found.", 404);
+  }
+  if (req.status !== "open") {
+    throw new ContentRequestError(
+      "Proposals can only be submitted for open Content Creation Requests.",
+      409,
+    );
+  }
+  if (req.sponsorEmail === applicantEmail) {
+    throw new ContentRequestError(
+      "You cannot apply to fulfill your own Content Creation Request.",
+      400,
+    );
+  }
+  const pitch = (params.pitch ?? "").trim().slice(0, 5000);
+  if (pitch.length < 10) {
+    throw new ContentRequestError(
+      "Please explain why you are the best candidate (at least 10 characters).",
+      400,
+    );
+  }
+
+  const nowMs =
+    params.now instanceof Date
+      ? params.now.getTime()
+      : (params.now ?? Date.now());
+  const nowIso = new Date(nowMs).toISOString();
+  req.proposals ??= [];
+
+  const existing = req.proposals.find(
+    (p) => p.applicantEmail === applicantEmail,
+  );
+  if (existing) {
+    existing.pitch = pitch;
+    existing.applicantName =
+      (params.applicantName ?? "").trim() ||
+      displayNameForEmail(db, applicantEmail);
+    existing.updatedAt = nowIso;
+    req.updatedAt = nowIso;
+    return existing;
+  }
+
+  const proposal: ContentRequestProposal = {
+    id: `prop-${crypto.randomUUID().slice(0, 12)}`,
+    applicantEmail,
+    applicantName:
+      (params.applicantName ?? "").trim() ||
+      displayNameForEmail(db, applicantEmail),
+    pitch,
+    status: "submitted",
+    adminReviews: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  req.proposals.push(proposal);
+  req.updatedAt = nowIso;
+  return proposal;
+}
+
+export function scoreContentRequestProposal(
+  db: Database,
+  params: {
+    requestId: string;
+    proposalId: string;
+    adminEmail: string;
+    adminName?: string;
+    actorIsAdmin?: boolean;
+    score: number;
+    privateNote?: string;
+    now?: number | Date;
+  },
+): ContentRequestProposal {
+  const adminEmail = normEmail(params.adminEmail);
+  if (!adminEmail) throw new ContentRequestError("Sign in first.", 401);
+  if (!params.actorIsAdmin) {
+    throw new ContentRequestError(
+      "Administrator access is required to score and add private notes.",
+      403,
+    );
+  }
+  const req = (db.contentCreationRequests ?? []).find(
+    (r) => r.id === params.requestId,
+  );
+  if (!req) {
+    throw new ContentRequestError("Content Creation Request not found.", 404);
+  }
+  const proposal = (req.proposals ?? []).find(
+    (p) => p.id === params.proposalId,
+  );
+  if (!proposal) {
+    throw new ContentRequestError("Proposal not found.", 404);
+  }
+  const score = Number(params.score);
+  if (!Number.isFinite(score) || score < 0 || score > 100) {
+    throw new ContentRequestError("Score must be between 0 and 100.", 400);
+  }
+  const privateNote = (params.privateNote ?? "").trim().slice(0, 2000);
+  const nowMs =
+    params.now instanceof Date
+      ? params.now.getTime()
+      : (params.now ?? Date.now());
+  const nowIso = new Date(nowMs).toISOString();
+  const adminName =
+    (params.adminName ?? "").trim() || displayNameForEmail(db, adminEmail);
+
+  proposal.adminReviews ??= [];
+  const existing = proposal.adminReviews.find(
+    (r) => r.adminEmail === adminEmail,
+  );
+  if (existing) {
+    existing.score = Number(score.toFixed(1));
+    existing.adminName = adminName;
+    existing.privateNote = privateNote || undefined;
+    existing.updatedAt = nowIso;
+  } else {
+    proposal.adminReviews.push({
+      adminEmail,
+      adminName,
+      score: Number(score.toFixed(1)),
+      ...(privateNote ? { privateNote } : {}),
+      updatedAt: nowIso,
+    });
+  }
+  proposal.updatedAt = nowIso;
+  req.updatedAt = nowIso;
+  return proposal;
+}
+
+export function awardContentCreationRequest(
+  db: Database,
+  params: {
+    requestId: string;
+    proposalId: string;
+    adminEmail: string;
+    actorIsAdmin?: boolean;
+    now?: number | Date;
+  },
+): ContentCreationRequest {
+  const adminEmail = normEmail(params.adminEmail);
+  if (!adminEmail) throw new ContentRequestError("Sign in first.", 401);
+  if (!params.actorIsAdmin) {
+    throw new ContentRequestError(
+      "Only administrators can award a Content Creation Request.",
+      403,
+    );
+  }
+  const req = (db.contentCreationRequests ?? []).find(
+    (r) => r.id === params.requestId,
+  );
+  if (!req) {
+    throw new ContentRequestError("Content Creation Request not found.", 404);
+  }
+  if (req.status !== "open") {
+    throw new ContentRequestError(
+      "Only open Content Creation Requests can be awarded.",
+      409,
+    );
+  }
+  const proposal = (req.proposals ?? []).find(
+    (p) => p.id === params.proposalId,
+  );
+  if (!proposal) {
+    throw new ContentRequestError("Proposal not found.", 404);
+  }
+
+  const minScores =
+    getSystemSettings(db).minAdminScoresForContentRequest ?? 1;
+  const currentScoreCount = (proposal.adminReviews ?? []).length;
+  if (currentScoreCount < minScores) {
+    throw new ContentRequestError(
+      `This proposal needs scores from at least ${minScores} ${minScores === 1 ? "administrator" : "administrators"} before awarding (currently ${currentScoreCount}).`,
+      400,
+    );
+  }
+
+  const nowMs =
+    params.now instanceof Date
+      ? params.now.getTime()
+      : (params.now ?? Date.now());
+  const nowIso = new Date(nowMs).toISOString();
+
+  for (const p of req.proposals ?? []) {
+    p.status = p.id === proposal.id ? "awarded" : "not-selected";
+    p.updatedAt = nowIso;
+  }
+
+  req.status = "claimed";
+  req.claimedByEmail = proposal.applicantEmail;
+  req.claimedByName = proposal.applicantName;
+  req.claimedAt = nowIso;
+  req.awardedProposalId = proposal.id;
+  req.awardedByEmail = adminEmail;
+  req.updatedAt = nowIso;
+  return req;
+}
+
 export function claimContentCreationRequest(
   db: Database,
   params: {
@@ -324,16 +550,12 @@ export function fulfillContentCreationRequest(
   if (!req) {
     throw new ContentRequestError("Content Creation Request not found.", 404);
   }
-  if (req.status !== "open" && req.status !== "claimed") {
+  if (req.status !== "claimed" && !(req.status === "open" && params.actorIsAdmin)) {
     throw new ContentRequestError(
-      `Cannot fulfill a request with status "${req.status}".`,
+      req.status === "open"
+        ? "An administrator must award this request before it can be fulfilled."
+        : `Cannot fulfill a request with status "${req.status}".`,
       409,
-    );
-  }
-  if (req.status === "open" && req.sponsorEmail === actor && !params.actorIsAdmin) {
-    throw new ContentRequestError(
-      "You cannot fulfill your own Content Creation Request.",
-      400,
     );
   }
   if (
@@ -342,7 +564,7 @@ export function fulfillContentCreationRequest(
     !params.actorIsAdmin
   ) {
     throw new ContentRequestError(
-      "Only the creator who claimed this request (or an admin) can fulfill it.",
+      "Only the awarded creator (or an admin) can fulfill it.",
       403,
     );
   }

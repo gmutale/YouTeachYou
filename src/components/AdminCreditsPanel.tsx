@@ -54,6 +54,9 @@ export function AdminCreditsPanel({
   const [platformSharePercent, setPlatformSharePercent] = useState<string>(
     String(initialSystemSettings?.platformSharePercent ?? 20),
   );
+  const [minAdminScores, setMinAdminScores] = useState<string>(
+    String(initialSystemSettings?.minAdminScoresForContentRequest ?? 1),
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -293,7 +296,7 @@ export function AdminCreditsPanel({
       {/* Direct platform-owner swap */}
       <details className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-4 space-y-3">
         <summary className="font-semibold">
-          System settings · Platform revenue share
+          System settings · Platform revenue share &amp; assessment
         </summary>
         <form
           className="space-y-3 pt-2"
@@ -303,8 +306,9 @@ export function AdminCreditsPanel({
               {
                 action: "updateSystemSettings",
                 platformSharePercent: Number(platformSharePercent),
+                minAdminScoresForContentRequest: Number(minAdminScores),
               },
-              `Platform share updated to ${platformSharePercent}% (user/university receives ${Math.max(0, 100 - Number(platformSharePercent)).toFixed(2).replace(/\.00$/, "")}%).`,
+              `System settings saved (${platformSharePercent}% platform share, min ${minAdminScores} admin score(s) to award Content Creation Requests).`,
             );
             if (ok) {
               router.refresh();
@@ -316,7 +320,7 @@ export function AdminCreditsPanel({
             platform passes), this percentage goes to the platform and the
             remainder goes to the user/university.
           </p>
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-wrap items-end gap-4">
             <label className="text-xs font-semibold">
               Platform share (%)
               <input
@@ -327,6 +331,19 @@ export function AdminCreditsPanel({
                 required
                 value={platformSharePercent}
                 onChange={(e) => setPlatformSharePercent(e.target.value)}
+                className="mt-1 w-32"
+              />
+            </label>
+            <label className="text-xs font-semibold">
+              Min admin scores to award Content Creation Request
+              <input
+                type="number"
+                min="1"
+                max="50"
+                step="1"
+                required
+                value={minAdminScores}
+                onChange={(e) => setMinAdminScores(e.target.value)}
                 className="mt-1 w-32"
               />
             </label>
