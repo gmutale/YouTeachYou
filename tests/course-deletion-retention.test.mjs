@@ -8,9 +8,11 @@ import {
 } from "../src/lib/retention.ts";
 import {
   attachCourseDeletionEligibilityToUniversityView,
+  attachCourseWithdrawalsToUniversityView,
   deleteCourseFromUniversity,
   deleteUniversityById,
   universityView,
+  withdrawCourseFromUniversity,
 } from "../src/lib/universities.ts";
 
 function makeDb() {
@@ -201,4 +203,53 @@ test("deleteUniversityById archives deleted university for 30 days and purges af
     2,
   );
   assert.equal(db.deletedRecords.length, 0);
+});
+
+test("withdrawCourseFromUniversity unenrolls direct and university learners and records withdrawal for both provider and student", () => {
+  const db = makeDb();
+  db.universities[0].courses[0].visibilityOverride = "inherit";
+  db.universities[0].courses[0].learners = ["direct@example.org"];
+  db.universities[0].learners = ["uni-learner@example.org"];
+
+  const withdrawnAtMs = Date.UTC(2027, 0, 1, 15, 0, 0);
+  const result = withdrawCourseFromUniversity(db, {
+    universityId: "uni-1",
+    courseId: "course-1",
+    actorEmail: "owner@example.org",
+    now: withdrawnAtMs,
+  });
+
+  assert.deepEqual(result.unenrolledLearners, [
+    "direct@example.org",
+    "uni-learner@example.org",
+  ]);
+  assert.equal(db.universities[0].courses[0].learners.length, 0);
+  assert.equal(db.universities[0].courses[0].visibilityOverride, "private");
+  assert.equal(
+    db.universities[0].courses[0].withdrawnAt,
+    new Date(withdrawnAtMs).toISOString(),
+  );
+  assert.equal(db.courseWithdrawals.length, 1);
+
+  // Provider sees the withdrawal record and unenrolled learners
+  const ownerView = attachCourseWithdrawalsToUniversityView(
+    universityView(db.universities[0], "owner@example.org", true),
+    db,
+    "owner@example.org",
+  );
+  assert.equal(ownerView?.courseWithdrawals?.length, 1);
+  assert.deepEqual(ownerView?.courseWithdrawals?.[0]?.unenrolledLearners, [
+    "direct@example.org",
+    "uni-learner@example.org",
+  ]);
+
+  // Unenrolled student sees their withdrawal notice (and not the full provider roster)
+  const studentView = attachCourseWithdrawalsToUniversityView(
+    universityView(db.universities[0], "direct@example.org", true),
+    db,
+    "direct@example.org",
+  );
+  assert.equal(studentView?.courseWithdrawals, undefined);
+  assert.equal(studentView?.myCourseWithdrawals?.length, 1);
+  assert.equal(studentView?.myCourseWithdrawals?.[0]?.courseId, "course-1");
 });

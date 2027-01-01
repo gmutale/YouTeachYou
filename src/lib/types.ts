@@ -598,6 +598,8 @@ export interface CourseModule {
   priceCents?: number;
   priceCurrency?: string;
   enhancedAudioVoices?: Record<string, string>;
+  withdrawnAt?: string;
+  withdrawnBy?: string;
   items: CuratedItem[];
 }
 
@@ -1365,7 +1367,11 @@ export interface MonetaryTransaction {
   fxRateToAud: number;
   /** Equivalent AUD in cents (AU$1 = 100 cents = 1 University credit). */
   audCents: number;
-  /** University credits minted to seller upon verification (in credit-cents; equals audCents). */
+  /** Platform share percentage applied when recorded (default 20%). */
+  platformSharePercent?: number;
+  /** Platform share in AUD cents retained by the platform. */
+  platformShareCents?: number;
+  /** University credits minted to seller upon verification (in credit-cents; equals audCents - platformShareCents). */
   creditsCents: number;
   buyerEnrolledAtRecord?: boolean;
   receiptNote?: string;
@@ -1514,6 +1520,24 @@ export interface DeletedRecord {
   };
 }
 
+export interface CourseWithdrawalRecord {
+  id: string;
+  universityId: string;
+  universityName: string;
+  courseId: string;
+  courseTitle: string;
+  withdrawnBy: string;
+  withdrawnAt: string;
+  reason?: string;
+  unenrolledLearners: string[];
+}
+
+export interface SystemSettings {
+  platformSharePercent: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -1550,4 +1574,6 @@ export interface Database {
   creditSwapRequests?: CreditSwapRequest[];
   passPaymentRequests?: ManualPassPaymentRequest[];
   deletedRecords?: DeletedRecord[];
+  courseWithdrawals?: CourseWithdrawalRecord[];
+  systemSettings?: SystemSettings;
 }

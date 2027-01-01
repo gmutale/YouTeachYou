@@ -9,6 +9,7 @@ import {
   executeDirectAdminSwap,
   getEffectiveFxRates,
   getPublicUserCreditBalanceCents,
+  getSystemSettings,
   getUserCreditSummary,
   grantEngagementCredit,
   listGrantableEngagementsForUniversity,
@@ -18,6 +19,7 @@ import {
   requestCreditSwap,
   settleCreditSwapRequest,
   updateSwapOffer,
+  updateSystemSettings,
   upsertFxRate,
 } from "../src/lib/credits.ts";
 import {
@@ -203,7 +205,9 @@ test("monetary credit recognition enforces unique external reference, dual selle
   });
   assert.equal(tx.status, "pending-buyer");
   assert.equal(tx.audCents, 10000);
-  assert.equal(tx.creditsCents, 10000);
+  assert.equal(tx.platformSharePercent, 20);
+  assert.equal(tx.platformShareCents, 2000);
+  assert.equal(tx.creditsCents, 8000);
   assert.equal(tx.buyerEnrolledAtRecord, true);
 
   // Zero credits minted before buyer confirms
@@ -243,7 +247,7 @@ test("monetary credit recognition enforces unique external reference, dual selle
     (err) => err instanceof CreditError && err.status === 403,
   );
 
-  // 2. Buyer confirms -> transaction becomes verified and 100 University credits are minted to Nilina Hope
+  // 2. Buyer confirms -> transaction becomes verified and 80 University credits (80%) are minted to Nilina Hope
   const { transaction: verified, ledgerEntry } = confirmMonetaryTransaction(db, {
     txId: tx.id,
     actorEmail: student,
@@ -254,12 +258,12 @@ test("monetary credit recognition enforces unique external reference, dual selle
   assert.equal(verified.ledgerEntryId, ledgerEntry.id);
   assert.equal(ledgerEntry.monetaryTxId, verified.id);
   assert.equal(ledgerEntry.externalReference, "PAYPAL-AU-991042");
-  assert.equal(ledgerEntry.deltaCents, 10000);
+  assert.equal(ledgerEntry.deltaCents, 8000);
 
   const nilinaSummary = getUserCreditSummary(db, nilina);
-  assert.equal(nilinaSummary.balanceCents, 10000);
-  assert.equal(nilinaSummary.monetaryEarnedCents, 10000);
-  assert.equal(formatCreditsLabel(nilinaSummary.balanceCents), "100 University credits");
+  assert.equal(nilinaSummary.balanceCents, 8000);
+  assert.equal(nilinaSummary.monetaryEarnedCents, 8000);
+  assert.equal(formatCreditsLabel(nilinaSummary.balanceCents), "80 University credits");
 
   // Re-confirming an already verified tx fails with 409
   assert.throws(
@@ -308,7 +312,9 @@ test("buyer-initiated non-AUD monetary payment converts via FX rate to AUD and c
   assert.equal(tx.status, "pending-seller");
   assert.equal(tx.fxRateToAud, 1.5);
   assert.equal(tx.audCents, 7500);
-  assert.equal(tx.creditsCents, 7500);
+  assert.equal(tx.platformSharePercent, 20);
+  assert.equal(tx.platformShareCents, 1500);
+  assert.equal(tx.creditsCents, 6000);
 
   // Seller confirms and enrols buyer in course
   const { transaction } = confirmMonetaryTransaction(db, {
@@ -317,7 +323,7 @@ test("buyer-initiated non-AUD monetary payment converts via FX rate to AUD and c
     enrolBuyerInCourse: true,
   });
   assert.equal(transaction.status, "verified");
-  assert.equal(getUserCreditSummary(db, nilina).balanceCents, 7500);
+  assert.equal(getUserCreditSummary(db, nilina).balanceCents, 6000);
   assert.ok(course.learners.includes(outsider));
 
   // Disputed transaction blocks verification and mints no credits
@@ -340,14 +346,14 @@ test("buyer-initiated non-AUD monetary payment converts via FX rate to AUD and c
     () => confirmMonetaryTransaction(db, { txId: badTx.id, actorEmail: nilina }),
     (err) => err instanceof CreditError && err.status === 400,
   );
-  assert.equal(getUserCreditSummary(db, nilina).balanceCents, 7500);
+  assert.equal(getUserCreditSummary(db, nilina).balanceCents, 6000);
 });
 
 test("platform owner can offer swaps, reserve/settle user requests, activate Publisher Pass, and run direct swaps", () => {
   const db = freshDb();
   const { nilina, student, admin, uni, course } = setupNilinaScenario(db);
 
-  // Give Nilina 100 University credits via verified payment
+  // Give Nilina 100 University credits via verified payment (AU$125 * 80% = 100 credits after 20% platform share)
   const tx = recordMonetaryTransaction(db, {
     actorEmail: nilina,
     universityId: uni.id,
@@ -356,7 +362,7 @@ test("platform owner can offer swaps, reserve/settle user requests, activate Pub
     provider: "paypal",
     externalReference: "PP-100-SWAP",
     currency: "AUD",
-    amountCents: 10000,
+    amountCents: 12500,
   });
   confirmMonetaryTransaction(db, { txId: tx.id, actorEmail: student });
   assert.equal(getUserCreditSummary(db, nilina).balanceCents, 10000);
@@ -513,4 +519,49 @@ test("children's / university-managed student credit balances stay private on pu
   assert.equal(formatCreditNumber(1250), "12.50");
   assert.equal(formatCreditsLabel(100), "1 University credit");
   assert.equal(formatMoneyFromCents(10000, "AUD"), "AU$100.00");
+});
+
+test("system settings configure platform share percentage for user-paid content", () => {
+  const db = freshDb();
+  const { nilina, student, admin, uni, course } = setupNilinaScenario(db);
+
+  assert.equal(getSystemSettings(db).platformSharePercent, 20);
+
+  assert.throws(
+    () =>
+      updateSystemSettings(db, {
+        adminEmail: admin,
+        platformSharePercent: -5,
+      }),
+    (err) => err instanceof CreditError && err.status === 400,
+  );
+  assert.throws(
+    () =>
+      updateSystemSettings(db, {
+        adminEmail: admin,
+        platformSharePercent: 101,
+      }),
+    (err) => err instanceof CreditError && err.status === 400,
+  );
+
+  const updated = updateSystemSettings(db, {
+    adminEmail: admin,
+    platformSharePercent: 15,
+  });
+  assert.equal(updated.platformSharePercent, 15);
+  assert.equal(getSystemSettings(db).platformSharePercent, 15);
+
+  const tx = recordMonetaryTransaction(db, {
+    actorEmail: nilina,
+    universityId: uni.id,
+    courseId: course.id,
+    buyerEmail: student,
+    provider: "paypal",
+    externalReference: "PP-CUSTOM-SHARE",
+    currency: "AUD",
+    amountCents: 10000,
+  });
+  assert.equal(tx.platformSharePercent, 15);
+  assert.equal(tx.platformShareCents, 1500);
+  assert.equal(tx.creditsCents, 8500);
 });

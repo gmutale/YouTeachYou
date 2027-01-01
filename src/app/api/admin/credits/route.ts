@@ -4,10 +4,12 @@ import {
   CreditError,
   executeDirectAdminSwap,
   getEffectiveFxRates,
+  getSystemSettings,
   listAllUserCreditSummaries,
   rejectCreditSwapRequest,
   settleCreditSwapRequest,
   updateSwapOffer,
+  updateSystemSettings,
   upsertFxRate,
 } from "@/lib/credits";
 import { normalizeAnyPassKind } from "@/lib/payments";
@@ -55,6 +57,7 @@ export async function GET() {
   const recentLedger = [...(db.creditLedger ?? [])]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 100);
+  const systemSettings = getSystemSettings(db);
 
   return NextResponse.json({
     userSummaries,
@@ -63,6 +66,7 @@ export async function GET() {
     swapRequests,
     monetaryTransactions,
     recentLedger,
+    systemSettings,
   });
 }
 
@@ -94,6 +98,15 @@ export async function POST(req: Request) {
       });
       writeDb(db);
       return NextResponse.json({ rate, fxRates: getEffectiveFxRates(db) });
+    }
+
+    if (action === "updateSystemSettings") {
+      const systemSettings = updateSystemSettings(db, {
+        adminEmail: user.email,
+        platformSharePercent: Number(body?.platformSharePercent),
+      });
+      writeDb(db);
+      return NextResponse.json({ systemSettings });
     }
 
     if (action === "createOffer") {

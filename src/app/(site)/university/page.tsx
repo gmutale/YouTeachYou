@@ -16,6 +16,7 @@ import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import {
   attachCourseDeletionEligibilityToUniversityView,
+  attachCourseWithdrawalsToUniversityView,
   catalogue,
 } from "@/lib/universities";
 import {
@@ -88,13 +89,17 @@ export default async function UniversityPage({
         (u) => u.id === db.preferences[user.email]?.activeUniversityId,
       ) ?? mine[0]);
   const active = activeBase
-    ? (attachCourseDeletionEligibilityToUniversityView(
-        attachRemixNoticesToUniversityView(
-          attachMediaVariantsToUniversityView(activeBase, db),
+    ? (attachCourseWithdrawalsToUniversityView(
+        attachCourseDeletionEligibilityToUniversityView(
+          attachRemixNoticesToUniversityView(
+            attachMediaVariantsToUniversityView(activeBase, db),
+            db,
+            user.email,
+          ),
           db,
-          user.email,
         ),
         db,
+        user.email,
       ) ?? undefined)
     : undefined;
   const editable = list

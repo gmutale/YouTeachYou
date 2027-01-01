@@ -50,6 +50,8 @@ function cloneInitial(): Database {
       creditSwapRequests: [],
       passPaymentRequests: [],
       deletedRecords: [],
+      courseWithdrawals: [],
+      systemSettings: { platformSharePercent: 20 },
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -94,6 +96,8 @@ export function readDb(): Database {
   parsed.creditSwapRequests ??= [];
   parsed.passPaymentRequests ??= [];
   parsed.deletedRecords ??= [];
+  parsed.courseWithdrawals ??= [];
+  parsed.systemSettings ??= { platformSharePercent: 20 };
   if (purgeExpiredDeletedRecords(parsed) > 0) {
     writeDb(parsed);
   }

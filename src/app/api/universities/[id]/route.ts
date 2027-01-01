@@ -11,11 +11,13 @@ import { readDb, writeDb } from "@/lib/store";
 import { syncCourseTtsAudioStaleness } from "@/lib/tts/service";
 import {
   attachCourseDeletionEligibilityToUniversityView,
+  attachCourseWithdrawalsToUniversityView,
   changeUniversity,
   CourseError,
   deleteCourseFromUniversity,
   input,
   universityView,
+  withdrawCourseFromUniversity,
 } from "@/lib/universities";
 import {
   extractUploadFilename,
@@ -132,6 +134,17 @@ export async function PATCH(
         actorEmail: user.email,
         actorIsAdmin: user.isAdmin,
       });
+    } else if (body.action === "withdrawCourse") {
+      if (typeof body.courseId !== "string" || !body.courseId.trim()) {
+        throw new CourseError("Course ID is required.", 400);
+      }
+      withdrawCourseFromUniversity(db, {
+        universityId: uni.id,
+        courseId: body.courseId,
+        actorEmail: user.email,
+        actorIsAdmin: user.isAdmin,
+        reason: typeof body.reason === "string" ? body.reason : undefined,
+      });
     } else {
       changeUniversity(uni, user.email, body, {
         ownerApproved,
@@ -193,22 +206,26 @@ export async function PATCH(
 
     writeDb(db);
     return Response.json({
-      university: attachCourseDeletionEligibilityToUniversityView(
-        attachRemixNoticesToUniversityView(
-          attachMediaVariantsToUniversityView(
-            universityView(uni, user.email, ownerApproved, Date.now(), {
-              brandingPassStatus: getUniversityPassStatus(
-                db,
-                uni.id,
-                "branding",
-              ),
-            }),
+      university: attachCourseWithdrawalsToUniversityView(
+        attachCourseDeletionEligibilityToUniversityView(
+          attachRemixNoticesToUniversityView(
+            attachMediaVariantsToUniversityView(
+              universityView(uni, user.email, ownerApproved, Date.now(), {
+                brandingPassStatus: getUniversityPassStatus(
+                  db,
+                  uni.id,
+                  "branding",
+                ),
+              }),
+              db,
+            ),
             db,
+            user.email,
           ),
           db,
-          user.email,
         ),
         db,
+        user.email,
       ),
     });
   } catch (error) {

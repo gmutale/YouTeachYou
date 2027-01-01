@@ -19,11 +19,13 @@ import type {
   CreditSwapOffer,
   CreditSwapRequest,
   MonetaryTransaction,
+  SystemSettings,
 } from "@/lib/types";
 
 interface AdminCreditsPanelProps {
   initialUserSummaries: UserCreditSummary[];
   initialFxRates: Record<string, CreditFxRate>;
+  initialSystemSettings?: SystemSettings;
   initialOffers: CreditSwapOffer[];
   initialSwapRequests: CreditSwapRequest[];
   initialMonetary: MonetaryTransaction[];
@@ -33,6 +35,7 @@ interface AdminCreditsPanelProps {
 export function AdminCreditsPanel({
   initialUserSummaries,
   initialFxRates,
+  initialSystemSettings,
   initialOffers,
   initialSwapRequests,
   initialMonetary,
@@ -48,6 +51,9 @@ export function AdminCreditsPanel({
     useState<CreditSwapRequest[]>(initialSwapRequests);
   const [monetary, setMonetary] =
     useState<MonetaryTransaction[]>(initialMonetary);
+  const [platformSharePercent, setPlatformSharePercent] = useState<string>(
+    String(initialSystemSettings?.platformSharePercent ?? 20),
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -283,6 +289,53 @@ export function AdminCreditsPanel({
           </div>
         )}
       </div>
+
+      {/* Direct platform-owner swap */}
+      <details className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-4 space-y-3">
+        <summary className="font-semibold">
+          System settings · Platform revenue share
+        </summary>
+        <form
+          className="space-y-3 pt-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const ok = await callAdmin(
+              {
+                action: "updateSystemSettings",
+                platformSharePercent: Number(platformSharePercent),
+              },
+              `Platform share updated to ${platformSharePercent}% (user/university receives ${Math.max(0, 100 - Number(platformSharePercent)).toFixed(2).replace(/\.00$/, "")}%).`,
+            );
+            if (ok) {
+              router.refresh();
+            }
+          }}
+        >
+          <p className="text-xs text-[#506763] !m-0">
+            For paid content where payment goes to the user or university (not
+            platform passes), this percentage goes to the platform and the
+            remainder goes to the user/university.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-xs font-semibold">
+              Platform share (%)
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                required
+                value={platformSharePercent}
+                onChange={(e) => setPlatformSharePercent(e.target.value)}
+                className="mt-1 w-32"
+              />
+            </label>
+            <button type="submit" className="btn compact" disabled={busy}>
+              Save system settings
+            </button>
+          </div>
+        </form>
+      </details>
 
       {/* Direct platform-owner swap */}
       <details className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-4 space-y-3">

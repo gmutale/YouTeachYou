@@ -41,6 +41,7 @@ import type {
   CourseRemixTerms,
   CourseTranslation,
   CourseTranslationItem,
+  CourseWithdrawalRecord,
   CuratedItem,
   Offer,
   StudentDisplayNameRule,
@@ -391,6 +392,8 @@ export function universityView(
         originalChangeNotice: undefined as CourseRemixChangeNotice | undefined,
         canDelete: undefined as boolean | undefined,
         deleteBlockedReason: undefined as string | undefined,
+        withdrawnAt: course.withdrawnAt,
+        withdrawnBy: course.withdrawnBy,
         translations: viewer.editor
           ? (course.translations ?? {})
           : rights.locked
@@ -472,6 +475,8 @@ export function universityView(
       (uni.progressSharing?.[normalizeAddress(email)] ??
         uni.progressSharing?.[email])?.learnerApproved,
     ),
+    courseWithdrawals: undefined as CourseWithdrawalRecord[] | undefined,
+    myCourseWithdrawals: undefined as CourseWithdrawalRecord[] | undefined,
     teacherRequestedProgress: Boolean(
       (uni.progressSharing?.[normalizeAddress(email)] ??
         uni.progressSharing?.[email])?.teacherRequested,
@@ -501,6 +506,25 @@ export function attachCourseDeletionEligibilityToUniversityView(
         deleteBlockedReason: eligibility.reason,
       };
     }),
+  };
+}
+
+export function attachCourseWithdrawalsToUniversityView(
+  view: UniversityView | null | undefined,
+  db: import("./types.ts").Database,
+  viewerEmail = "",
+): UniversityView | null | undefined {
+  if (!view) return view;
+  const all = (db.courseWithdrawals ?? [])
+    .filter((w) => w.universityId === view.id)
+    .sort((a, b) => Date.parse(b.withdrawnAt) - Date.parse(a.withdrawnAt));
+  const norm = normalizeAddress(viewerEmail);
+  return {
+    ...view,
+    courseWithdrawals: view.editor ? all : undefined,
+    myCourseWithdrawals: norm
+      ? all.filter((w) => w.unenrolledLearners.includes(norm))
+      : undefined,
   };
 }
 
@@ -1764,6 +1788,99 @@ export function copyCourseToUniversity(
   });
   targetUni.courses.push(copied);
   return copied;
+}
+
+/**
+ * Withdraws a course even if students are enrolled: unenrolls all students from
+ * the course, sets it private ("Teaching team only"), and records the withdrawal
+ * for both the provider and each unenrolled student to see.
+ */
+export function withdrawCourseFromUniversity(
+  db: import("./types.ts").Database,
+  params: {
+    universityId: string;
+    courseId: string;
+    actorEmail: string;
+    actorIsAdmin?: boolean;
+    reason?: string;
+    now?: number | Date;
+  },
+): {
+  courseId: string;
+  title: string;
+  unenrolledLearners: string[];
+  withdrawalRecord: CourseWithdrawalRecord;
+} {
+  const email = normalizeAddress(params.actorEmail);
+  requireAccess(!!email);
+  const uni = db.universities.find((u) => u.id === params.universityId);
+  if (!uni) throw new CourseError("University not found.", 404);
+  const isOwner = uni.ownerEmail.toLowerCase() === email;
+  const isEditor = isOwner || role(uni, email, true).editor;
+  if (!isEditor && !params.actorIsAdmin) {
+    throw new CourseError(
+      "Only editors can withdraw courses in this university.",
+      403,
+    );
+  }
+  const course = uni.courses.find((c) => c.id === params.courseId);
+  if (!course) throw new CourseError("Course not found.", 404);
+
+  const staff = new Set<string>([
+    normalizeAddress(uni.ownerEmail),
+    ...(uni.collaborators ?? []).map((c) => normalizeAddress(c)),
+  ]);
+  const includedInUni =
+    course.visibilityOverride !== "private" &&
+    course.visibilityOverride !== "standalone";
+  const enrolledSet = new Set<string>();
+  for (const addr of course.learners ?? []) {
+    const norm = normalizeAddress(addr);
+    if (norm && !staff.has(norm)) enrolledSet.add(norm);
+  }
+  if (includedInUni) {
+    for (const addr of uni.learners ?? []) {
+      const norm = normalizeAddress(addr);
+      if (norm && !staff.has(norm)) enrolledSet.add(norm);
+    }
+  }
+  const unenrolledLearners = [...enrolledSet].sort();
+
+  const nowMs =
+    params.now instanceof Date
+      ? params.now.getTime()
+      : (params.now ?? Date.now());
+  const withdrawnAt = new Date(nowMs).toISOString();
+
+  course.learners = [];
+  course.visibilityOverride = "private";
+  course.withdrawnAt = withdrawnAt;
+  course.withdrawnBy = email;
+
+  const cleanReason =
+    typeof params.reason === "string" ? params.reason.trim().slice(0, 500) : "";
+
+  const withdrawalRecord: CourseWithdrawalRecord = {
+    id: crypto.randomUUID(),
+    universityId: uni.id,
+    universityName: uni.name,
+    courseId: course.id,
+    courseTitle: course.title,
+    withdrawnBy: email,
+    withdrawnAt,
+    ...(cleanReason ? { reason: cleanReason } : {}),
+    unenrolledLearners,
+  };
+
+  db.courseWithdrawals ??= [];
+  db.courseWithdrawals.push(withdrawalRecord);
+
+  return {
+    courseId: course.id,
+    title: course.title,
+    unenrolledLearners,
+    withdrawalRecord,
+  };
 }
 
 /**

@@ -12,7 +12,11 @@ import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ReviewFlagQueuePanel } from "@/components/ReviewFlagQueuePanel";
 import { listAiUsageLogs } from "@/lib/ai/buildManager";
 import { listApiAuditLogs } from "@/lib/apiAudit";
-import { getEffectiveFxRates, listAllUserCreditSummaries } from "@/lib/credits";
+import {
+  getEffectiveFxRates,
+  getSystemSettings,
+  listAllUserCreditSummaries,
+} from "@/lib/credits";
 import { listManualPassPaymentRequests } from "@/lib/passCheckout";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
@@ -102,6 +106,7 @@ export default async function AdminPage() {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const manualPaymentRequests = listManualPassPaymentRequests(db);
+  const systemSettings = getSystemSettings(db);
 
   return (
     <div className="space-y-8">
@@ -118,6 +123,7 @@ export default async function AdminPage() {
       <AdminCreditsPanel
         initialUserSummaries={creditSummaries}
         initialFxRates={fxRates}
+        initialSystemSettings={systemSettings}
         initialOffers={swapOffers}
         initialSwapRequests={swapRequests}
         initialMonetary={monetaryTransactions}

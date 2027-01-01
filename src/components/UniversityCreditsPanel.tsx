@@ -328,6 +328,10 @@ export function UniversityCreditsPanel({
                   {formatMoneyFromCents(tx.amountCents, tx.currency)}
                   {tx.currency !== "AUD"
                     ? ` × ${tx.fxRateToAud} = ${formatMoneyFromCents(tx.audCents, "AUD")}`
+                    : ""}
+                  {typeof tx.platformShareCents === "number" &&
+                  tx.platformShareCents > 0
+                    ? ` · Platform share (${tx.platformSharePercent ?? 20}%): ${formatMoneyFromCents(tx.platformShareCents, "AUD")}`
                     : ""}{" "}
                   · Buyer: {tx.buyerName}
                 </div>

@@ -20,6 +20,7 @@ import type {
   MonetaryTransaction,
   PaidPassPlan,
   PassKind,
+  SystemSettings,
   University,
 } from "./types";
 import {
@@ -35,6 +36,65 @@ export class CreditError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+export const DEFAULT_PLATFORM_SHARE_PERCENT = 20;
+
+export function getSystemSettings(db: Database): SystemSettings {
+  const raw = db.systemSettings?.platformSharePercent;
+  const pct =
+    typeof raw === "number" && Number.isFinite(raw) && raw >= 0 && raw <= 100
+      ? Number(raw.toFixed(2))
+      : DEFAULT_PLATFORM_SHARE_PERCENT;
+  return {
+    platformSharePercent: pct,
+    ...(db.systemSettings?.updatedAt
+      ? { updatedAt: db.systemSettings.updatedAt }
+      : {}),
+    ...(db.systemSettings?.updatedBy
+      ? { updatedBy: db.systemSettings.updatedBy }
+      : {}),
+  };
+}
+
+export function updateSystemSettings(
+  db: Database,
+  params: { adminEmail: string; platformSharePercent: number },
+): SystemSettings {
+  const admin = normEmail(params.adminEmail);
+  if (!admin) throw new CreditError("Administrator email is required.", 401);
+  const pct = Number(params.platformSharePercent);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+    throw new CreditError(
+      "Platform share percentage must be between 0 and 100.",
+      400,
+    );
+  }
+  const next: SystemSettings = {
+    platformSharePercent: Number(pct.toFixed(2)),
+    updatedAt: new Date().toISOString(),
+    updatedBy: admin,
+  };
+  db.systemSettings = next;
+  return next;
+}
+
+export function computeRevenueSplit(
+  audCents: number,
+  platformSharePercent: number,
+): {
+  platformSharePercent: number;
+  platformShareCents: number;
+  sellerShareCents: number;
+} {
+  const pct = Math.max(0, Math.min(100, Number(platformSharePercent) || 0));
+  const platformShareCents = Math.round((audCents * pct) / 100);
+  const sellerShareCents = Math.max(0, audCents - platformShareCents);
+  return {
+    platformSharePercent: Number(pct.toFixed(2)),
+    platformShareCents,
+    sellerShareCents,
+  };
 }
 
 const VALID_ENGAGEMENT_KINDS: readonly EngagementCreditKind[] = [
@@ -779,6 +839,12 @@ export function recordMonetaryTransaction(
     );
   }
 
+  const { platformSharePercent } = getSystemSettings(db);
+  const { platformShareCents, sellerShareCents } = computeRevenueSplit(
+    audCents,
+    platformSharePercent,
+  );
+
   const receiptUrl = sanitizeReceiptUrl(params.receiptUrl);
   const receiptNote = (params.receiptNote || "").trim().slice(0, 500) || undefined;
   const now = new Date().toISOString();
@@ -799,7 +865,9 @@ export function recordMonetaryTransaction(
     amountCents,
     fxRateToAud,
     audCents,
-    creditsCents: audCents, // AU$1 = 1 University credit
+    platformSharePercent,
+    platformShareCents,
+    creditsCents: sellerShareCents, // Remaining share after platform fee (AU$1 = 1 credit)
     buyerEnrolledAtRecord,
     ...(receiptNote ? { receiptNote } : {}),
     ...(receiptUrl ? { receiptUrl } : {}),

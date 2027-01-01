@@ -1033,6 +1033,36 @@ export function CourseCard({
               save={save}
               parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
             />
+            {(!c.withdrawnAt || c.visibilityOverride !== "private") && (
+              <div className="mt-4 pt-3 border-t border-[#d9ded6] flex flex-wrap items-center justify-between gap-2">
+                <small className="text-[#506763]">
+                  Withdraw this course to unenroll any active students, record
+                  the change for both you and them, and set it to Teaching team
+                  only.
+                </small>
+                <button
+                  type="button"
+                  className="btn compact pale"
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `Withdraw "${c.title}"? Any enrolled students will be unenrolled and the withdrawal will be recorded for both you and those students.`,
+                      )
+                    ) {
+                      void save({ action: "withdrawCourse", courseId: c.id });
+                    }
+                  }}
+                >
+                  Withdraw course
+                </button>
+              </div>
+            )}
+            {c.withdrawnAt && (
+              <p className="mt-3 pt-3 border-t border-[#d9ded6] text-xs text-[#506763]">
+                Withdrawn on {new Date(c.withdrawnAt).toLocaleDateString()}
+                {c.withdrawnBy ? ` by ${c.withdrawnBy}` : ""}.
+              </p>
+            )}
             {c.canDelete ? (
               <div className="mt-4 pt-3 border-t border-[#d9ded6] flex flex-wrap items-center justify-between gap-2">
                 <small className="text-[#506763]">
@@ -1041,7 +1071,7 @@ export function CourseCard({
                 </small>
                 <button
                   type="button"
-                  className="text-link text-[#8c3517]"
+                  className="btn compact !bg-[#b91c1c] !text-white hover:!bg-[#991b1b]"
                   onClick={() => {
                     if (
                       confirm(

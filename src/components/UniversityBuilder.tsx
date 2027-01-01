@@ -553,6 +553,25 @@ function People({ uni, save }: { uni: UniversityView; save: Save }) {
           {remove(email, true)}
         </div>
       ))}
+      {uni.courseWithdrawals && uni.courseWithdrawals.length > 0 && (
+        <div className="mt-3 pt-3 border-t border-[#d9ded6] space-y-2">
+          <div className="kicker">Course withdrawals</div>
+          {uni.courseWithdrawals.map((w) => (
+            <div className="entry" key={w.id}>
+              <b>{w.courseTitle}</b>
+              <small className="block">
+                Withdrawn on {new Date(w.withdrawnAt).toLocaleDateString()} by{" "}
+                {w.withdrawnBy} · {w.unenrolledLearners.length}{" "}
+                {w.unenrolledLearners.length === 1 ? "student" : "students"}{" "}
+                unenrolled
+                {w.unenrolledLearners.length > 0
+                  ? ` (${w.unenrolledLearners.join(", ")})`
+                  : ""}
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
     </details>
   );
 }
@@ -995,6 +1014,26 @@ export function UniversityBuilder({
                   />
                 </details>
               )}
+              {!uni.editor &&
+                uni.myCourseWithdrawals &&
+                uni.myCourseWithdrawals.length > 0 && (
+                  <div
+                    role="status"
+                    className="panel mb-4 border-[#e5c9bf] bg-[#fdf5f2] space-y-1.5"
+                  >
+                    <div className="kicker text-[#8c3517]">
+                      Course withdrawal notice
+                    </div>
+                    {uni.myCourseWithdrawals.map((w) => (
+                      <p key={w.id} className="text-xs text-[#506763] !m-0">
+                        You were unenrolled from{" "}
+                        <strong>{w.courseTitle}</strong> because the course was
+                        withdrawn on{" "}
+                        {new Date(w.withdrawnAt).toLocaleDateString()}.
+                      </p>
+                    ))}
+                  </div>
+                )}
               {courseId && !uni.courses.some((c) => c.id === courseId) && (
                 <p role="status">This course is currently unavailable.</p>
               )}
