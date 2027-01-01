@@ -1034,15 +1034,15 @@ export function CourseCard({
               parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
             />
             {(!c.withdrawnAt || c.visibilityOverride !== "private") && (
-              <div className="mt-4 pt-3 border-t border-[#d9ded6] flex flex-wrap items-center justify-between gap-2">
-                <small className="text-[#506763]">
+              <div className="mt-4 rounded-lg border border-[#e5c9bf] bg-[#fdf5f2] p-3 flex flex-wrap items-center justify-between gap-2">
+                <small className="text-[#6b2f1b] font-medium">
                   Withdraw this course to unenroll any active students, record
                   the change for both you and them, and set it to Teaching team
                   only.
                 </small>
                 <button
                   type="button"
-                  className="btn compact pale"
+                  className="btn compact !bg-[#b45309] !text-white hover:!bg-[#92400e]"
                   onClick={() => {
                     if (
                       confirm(

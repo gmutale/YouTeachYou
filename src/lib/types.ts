@@ -91,7 +91,8 @@ export type UploadScope =
   | "banner"
   | "teachback"
   | "portfolio"
-  | "tts";
+  | "tts"
+  | "content-request";
 export type StudentDisplayNameRule = "learner-choice" | "university-managed";
 export type DataModePreference = "auto" | "light" | "full";
 export type MediaVariantKind =
@@ -1532,6 +1533,49 @@ export interface CourseWithdrawalRecord {
   unenrolledLearners: string[];
 }
 
+export type ContentRequestTargetType = "course" | "lecture";
+
+export type ContentRequestStatus =
+  | "pending-payment"
+  | "open"
+  | "claimed"
+  | "fulfilled"
+  | "cancelled";
+
+export interface ContentRequestAttachment {
+  filename: string;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface ContentCreationRequest {
+  id: string;
+  sponsorEmail: string;
+  sponsorName: string;
+  targetType: ContentRequestTargetType;
+  title: string;
+  description: string;
+  attachments: ContentRequestAttachment[];
+  amountAudCents: number;
+  platformShareCents: number;
+  creatorPayoutCents: number;
+  paymentProvider: "stripe" | "manual" | "credits";
+  paymentReference?: string;
+  stripeSessionId?: string;
+  status: ContentRequestStatus;
+  claimedByEmail?: string;
+  claimedByName?: string;
+  claimedAt?: string;
+  fulfilledUrl?: string;
+  fulfilledNote?: string;
+  fulfilledAt?: string;
+  payoutLedgerEntryId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SystemSettings {
   platformSharePercent: number;
   updatedAt?: string;
@@ -1576,4 +1620,5 @@ export interface Database {
   deletedRecords?: DeletedRecord[];
   courseWithdrawals?: CourseWithdrawalRecord[];
   systemSettings?: SystemSettings;
+  contentCreationRequests?: ContentCreationRequest[];
 }

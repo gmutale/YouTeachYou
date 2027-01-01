@@ -52,6 +52,7 @@ function cloneInitial(): Database {
       deletedRecords: [],
       courseWithdrawals: [],
       systemSettings: { platformSharePercent: 20 },
+      contentCreationRequests: [],
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -98,6 +99,7 @@ export function readDb(): Database {
   parsed.deletedRecords ??= [];
   parsed.courseWithdrawals ??= [];
   parsed.systemSettings ??= { platformSharePercent: 20 };
+  parsed.contentCreationRequests ??= [];
   if (purgeExpiredDeletedRecords(parsed) > 0) {
     writeDb(parsed);
   }

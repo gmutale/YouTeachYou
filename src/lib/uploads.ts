@@ -209,6 +209,10 @@ export function validateUploadRequest(
     return { ok: true, scope: "portfolio" };
   }
 
+  if (rawScope === "content-request") {
+    return { ok: true, scope: "content-request" };
+  }
+
   if (rawScope === "logo" || rawScope === "icon" || rawScope === "banner") {
     const label =
       rawScope === "icon"
@@ -827,6 +831,18 @@ export function canAccessUpload(
 
   if (record.scope === "portfolio") {
     return canAccessUploadViaPortfolio(db, record, email, options);
+  }
+
+  if (record.scope === "content-request") {
+    if (!email) return false;
+    const url = `/api/uploads/${encodeURIComponent(record.filename)}`;
+    return (db.contentCreationRequests ?? []).some(
+      (req) =>
+        req.status !== "cancelled" &&
+        req.attachments.some(
+          (att) => att.filename === record.filename || att.url === url,
+        ),
+    );
   }
 
   if (

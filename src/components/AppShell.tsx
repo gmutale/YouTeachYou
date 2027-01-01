@@ -17,6 +17,7 @@ const destinations = [
   ["/university", "My university"],
   ["/streams", "Lectures"],
   ["/discover", "Discover"],
+  ["/sponsor", "Sponsor"],
   ["/goals", "Goals"],
   ["/portfolio", "Portfolio"],
 ];
