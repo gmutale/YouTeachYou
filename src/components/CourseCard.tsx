@@ -1033,6 +1033,35 @@ export function CourseCard({
               save={save}
               parentWindow={{ startsAt: uni.startsAt, endsAt: uni.endsAt }}
             />
+            {c.canDelete ? (
+              <div className="mt-4 pt-3 border-t border-[#d9ded6] flex flex-wrap items-center justify-between gap-2">
+                <small className="text-[#506763]">
+                  No students enrolled or transactions recorded. Deleted courses
+                  are retained for 30 days before permanent removal.
+                </small>
+                <button
+                  type="button"
+                  className="text-link text-[#8c3517]"
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `Delete "${c.title}"? Deleted records are retained for 30 days before permanent removal from the system.`,
+                      )
+                    ) {
+                      void save({ action: "deleteCourse", courseId: c.id });
+                    }
+                  }}
+                >
+                  Delete course
+                </button>
+              </div>
+            ) : (
+              c.deleteBlockedReason && (
+                <p className="mt-3 pt-3 border-t border-[#d9ded6] text-xs text-[#506763]">
+                  {c.deleteBlockedReason}
+                </p>
+              )
+            )}
           </details>
         ) : c.locked ? (
           <p className="inline-flex items-center gap-1.5 text-sm font-medium text-[#8c3517]">

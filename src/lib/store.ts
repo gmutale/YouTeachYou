@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { INITIAL_DB } from "./seed.ts";
+import { purgeExpiredDeletedRecords } from "./retention.ts";
 import type { Database, GoalMilestone, UserPreferences } from "./types.ts";
 
 const DATA_DIR = process.env.YTY_DATA_DIR || path.join(process.cwd(), "data");
@@ -48,6 +49,7 @@ function cloneInitial(): Database {
       creditSwapOffers: [],
       creditSwapRequests: [],
       passPaymentRequests: [],
+      deletedRecords: [],
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -91,6 +93,10 @@ export function readDb(): Database {
   parsed.creditSwapOffers ??= [];
   parsed.creditSwapRequests ??= [];
   parsed.passPaymentRequests ??= [];
+  parsed.deletedRecords ??= [];
+  if (purgeExpiredDeletedRecords(parsed) > 0) {
+    writeDb(parsed);
+  }
   return parsed;
 }
 

@@ -1192,6 +1192,7 @@ export function UniversityBuilder({
                     collapsible
                     onNotice={setNotice}
                   />
+                  <People uni={uni} save={save} />
                   <details className="panel">
                     <summary>Settings</summary>
                     <Settings
@@ -1206,7 +1207,6 @@ export function UniversityBuilder({
                       }}
                     />
                   </details>
-                  <People uni={uni} save={save} />
                 </>
               )}
             </aside>

@@ -10,8 +10,10 @@ import { getSessionUser } from "@/lib/session";
 import { readDb, writeDb } from "@/lib/store";
 import { syncCourseTtsAudioStaleness } from "@/lib/tts/service";
 import {
+  attachCourseDeletionEligibilityToUniversityView,
   changeUniversity,
   CourseError,
+  deleteCourseFromUniversity,
   input,
   universityView,
 } from "@/lib/universities";
@@ -120,11 +122,23 @@ export async function PATCH(
         }
       }
     }
-    changeUniversity(uni, user.email, body, {
-      ownerApproved,
-      actorApproved,
-      brandingActive: brandingStatus.active,
-    });
+    if (body.action === "deleteCourse") {
+      if (typeof body.courseId !== "string" || !body.courseId.trim()) {
+        throw new CourseError("Course ID is required.", 400);
+      }
+      deleteCourseFromUniversity(db, {
+        universityId: uni.id,
+        courseId: body.courseId,
+        actorEmail: user.email,
+        actorIsAdmin: user.isAdmin,
+      });
+    } else {
+      changeUniversity(uni, user.email, body, {
+        ownerApproved,
+        actorApproved,
+        brandingActive: brandingStatus.active,
+      });
+    }
 
     // Keep linked transcript upload records synchronized when teachers add or edit transcripts
     if (
@@ -179,15 +193,22 @@ export async function PATCH(
 
     writeDb(db);
     return Response.json({
-      university: attachRemixNoticesToUniversityView(
-        attachMediaVariantsToUniversityView(
-          universityView(uni, user.email, ownerApproved, Date.now(), {
-            brandingPassStatus: getUniversityPassStatus(db, uni.id, "branding"),
-          }),
+      university: attachCourseDeletionEligibilityToUniversityView(
+        attachRemixNoticesToUniversityView(
+          attachMediaVariantsToUniversityView(
+            universityView(uni, user.email, ownerApproved, Date.now(), {
+              brandingPassStatus: getUniversityPassStatus(
+                db,
+                uni.id,
+                "branding",
+              ),
+            }),
+            db,
+          ),
           db,
+          user.email,
         ),
         db,
-        user.email,
       ),
     });
   } catch (error) {

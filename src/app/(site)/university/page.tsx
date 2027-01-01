@@ -14,7 +14,10 @@ import { attachMediaVariantsToUniversityView } from "@/lib/mediaProcessing";
 import { attachRemixNoticesToUniversityView } from "@/lib/remix";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
-import { catalogue } from "@/lib/universities";
+import {
+  attachCourseDeletionEligibilityToUniversityView,
+  catalogue,
+} from "@/lib/universities";
 import {
   canPublishUniversity,
   getPassStatus,
@@ -85,10 +88,13 @@ export default async function UniversityPage({
         (u) => u.id === db.preferences[user.email]?.activeUniversityId,
       ) ?? mine[0]);
   const active = activeBase
-    ? (attachRemixNoticesToUniversityView(
-        attachMediaVariantsToUniversityView(activeBase, db),
+    ? (attachCourseDeletionEligibilityToUniversityView(
+        attachRemixNoticesToUniversityView(
+          attachMediaVariantsToUniversityView(activeBase, db),
+          db,
+          user.email,
+        ),
         db,
-        user.email,
       ) ?? undefined)
     : undefined;
   const editable = list

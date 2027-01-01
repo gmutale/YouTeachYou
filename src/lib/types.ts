@@ -1485,6 +1485,35 @@ export interface TtsUsageEntry {
   errorCode?: string;
 }
 
+export type DeletedRecordType = "course" | "university";
+
+export interface DeletedRecord {
+  id: string;
+  recordType: DeletedRecordType;
+  recordId: string;
+  universityId: string;
+  universityName?: string;
+  title: string;
+  deletedBy: string;
+  deletedAt: string;
+  purgeAfter: string;
+  payload: {
+    course?: CourseModule;
+    university?: University;
+    quizzes?: Quiz[];
+    quizAttempts?: QuizAttempt[];
+    submissions?: AssignmentSubmission[];
+    discussionPosts?: DiscussionPost[];
+    studyCircles?: StudyCircle[];
+    studyCirclePosts?: StudyCirclePost[];
+    teachBacks?: TeachBack[];
+    teachBackComments?: TeachBackComment[];
+    courseReviews?: CourseReview[];
+    uploadRecords?: Record<string, UploadRecord>;
+    ttsAudioCache?: Record<string, TtsAudioRecord>;
+  };
+}
+
 export interface Database {
   universities: University[];
   streams: LectureStream[];
@@ -1520,4 +1549,5 @@ export interface Database {
   creditSwapOffers?: CreditSwapOffer[];
   creditSwapRequests?: CreditSwapRequest[];
   passPaymentRequests?: ManualPassPaymentRequest[];
+  deletedRecords?: DeletedRecord[];
 }

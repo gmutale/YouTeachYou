@@ -1,4 +1,9 @@
 import {
+  createDeletedRecord,
+  getCourseDeletionEligibility,
+  purgeExpiredDeletedRecords,
+} from "./retention.ts";
+import {
   evaluateBrandColorContrast,
   hasBrandingFieldsInPayload,
   hasReadableBrandContrast,
@@ -384,6 +389,8 @@ export function universityView(
             : undefined,
         enhancedAudioVoices: course.enhancedAudioVoices ?? {},
         originalChangeNotice: undefined as CourseRemixChangeNotice | undefined,
+        canDelete: undefined as boolean | undefined,
+        deleteBlockedReason: undefined as string | undefined,
         translations: viewer.editor
           ? (course.translations ?? {})
           : rights.locked
@@ -478,6 +485,24 @@ export function universityView(
 
 export type UniversityView = NonNullable<ReturnType<typeof universityView>>;
 export type CourseView = UniversityView["courses"][number];
+
+export function attachCourseDeletionEligibilityToUniversityView(
+  view: UniversityView | null | undefined,
+  db: import("./types.ts").Database,
+): UniversityView | null | undefined {
+  if (!view || !view.editor) return view;
+  return {
+    ...view,
+    courses: view.courses.map((course) => {
+      const eligibility = getCourseDeletionEligibility(db, view.id, course.id);
+      return {
+        ...course,
+        canDelete: eligibility.canDelete,
+        deleteBlockedReason: eligibility.reason,
+      };
+    }),
+  };
+}
 
 export function catalogue(
   universities: University[],
@@ -1753,6 +1778,8 @@ export function deleteCourseFromUniversity(
     courseId: string;
     actorEmail: string;
     actorIsAdmin?: boolean;
+    now?: number | Date;
+    allowWithTransactions?: boolean;
   },
 ): { courseId: string; title: string } {
   const email = params.actorEmail.trim().toLowerCase();
@@ -1766,9 +1793,92 @@ export function deleteCourseFromUniversity(
   }
   const idx = uni.courses.findIndex((c) => c.id === params.courseId);
   if (idx === -1) throw new CourseError("Course not found.", 404);
+
+  if (!params.allowWithTransactions) {
+    const eligibility = getCourseDeletionEligibility(db, uni.id, params.courseId);
+    if (!eligibility.canDelete) {
+      throw new CourseError(
+        eligibility.reason || "This course cannot be deleted.",
+        409,
+      );
+    }
+  }
+
   const [removed] = uni.courses.splice(idx, 1);
   const cid = removed.id;
   const uid = uni.id;
+
+  const archivedQuizzes = (db.quizzes ?? []).filter(
+    (q) => q.universityId === uid && q.courseId === cid,
+  );
+  const archivedQuizAttempts = (db.quizAttempts ?? []).filter(
+    (a) => a.universityId === uid && a.courseId === cid,
+  );
+  const archivedSubmissions = (db.submissions ?? []).filter(
+    (s) => s.universityId === uid && s.courseId === cid,
+  );
+  const archivedDiscussionPosts = (db.discussionPosts ?? []).filter(
+    (p) => p.universityId === uid && p.courseId === cid,
+  );
+  const archivedStudyCircles = (db.studyCircles ?? []).filter(
+    (sc) => sc.universityId === uid && sc.courseId === cid,
+  );
+  const archivedStudyCirclePosts = (db.studyCirclePosts ?? []).filter(
+    (p) => p.universityId === uid && p.courseId === cid,
+  );
+  const archivedTeachBacks = (db.teachBacks ?? []).filter(
+    (tb) => tb.universityId === uid && tb.courseId === cid,
+  );
+  const archivedTeachBackComments = (db.teachBackComments ?? []).filter(
+    (c) => c.universityId === uid && c.courseId === cid,
+  );
+  const archivedCourseReviews = (db.courseReviews ?? []).filter(
+    (r) => r.universityId === uid && r.courseId === cid,
+  );
+  const archivedUploadRecords: Record<string, import("./types.ts").UploadRecord> = {};
+  if (db.uploads) {
+    for (const [key, rec] of Object.entries(db.uploads)) {
+      if (rec.universityId === uid && rec.courseId === cid) {
+        archivedUploadRecords[key] = rec;
+      }
+    }
+  }
+  const archivedTtsCache: Record<string, import("./types.ts").TtsAudioRecord> = {};
+  if (db.ttsAudioCache) {
+    for (const [key, rec] of Object.entries(db.ttsAudioCache)) {
+      if (rec.universityId === uid && rec.courseId === cid) {
+        archivedTtsCache[key] = rec;
+      }
+    }
+  }
+
+  db.deletedRecords ??= [];
+  purgeExpiredDeletedRecords(db, params.now);
+  db.deletedRecords.push(
+    createDeletedRecord({
+      recordType: "course",
+      recordId: cid,
+      universityId: uid,
+      universityName: uni.name,
+      title: removed.title,
+      deletedBy: email,
+      now: params.now,
+      payload: {
+        course: removed,
+        quizzes: archivedQuizzes,
+        quizAttempts: archivedQuizAttempts,
+        submissions: archivedSubmissions,
+        discussionPosts: archivedDiscussionPosts,
+        studyCircles: archivedStudyCircles,
+        studyCirclePosts: archivedStudyCirclePosts,
+        teachBacks: archivedTeachBacks,
+        teachBackComments: archivedTeachBackComments,
+        courseReviews: archivedCourseReviews,
+        uploadRecords: archivedUploadRecords,
+        ttsAudioCache: archivedTtsCache,
+      },
+    }),
+  );
 
   db.quizzes = (db.quizzes ?? []).filter(
     (q) => !(q.universityId === uid && q.courseId === cid),
@@ -1831,6 +1941,7 @@ export function deleteUniversityById(
     universityId: string;
     actorEmail: string;
     actorIsAdmin?: boolean;
+    now?: number | Date;
   },
 ): { universityId: string; name: string } {
   const email = params.actorEmail.trim().toLowerCase();
@@ -1842,32 +1953,57 @@ export function deleteUniversityById(
     throw new CourseError("Only the university owner can delete this university.", 403);
   }
   const uid = uni.id;
+  const uniSnapshot: University = JSON.parse(JSON.stringify(uni)) as University;
   for (const course of [...uni.courses]) {
     deleteCourseFromUniversity(db, {
       universityId: uid,
       courseId: course.id,
       actorEmail: email,
       actorIsAdmin: params.actorIsAdmin,
+      now: params.now,
+      allowWithTransactions: true,
     });
   }
   db.universities.splice(idx, 1);
   db.goals = (db.goals ?? []).filter(
     (g) => g.suggestedByUniversityId !== uid,
   );
+  const archivedUniUploads: Record<string, import("./types.ts").UploadRecord> = {};
   if (db.uploads) {
     for (const [key, rec] of Object.entries(db.uploads)) {
       if (rec.universityId === uid) {
+        archivedUniUploads[key] = rec;
         delete db.uploads[key];
       }
     }
   }
+  const archivedUniTts: Record<string, import("./types.ts").TtsAudioRecord> = {};
   if (db.ttsAudioCache) {
     for (const [key, rec] of Object.entries(db.ttsAudioCache)) {
       if (rec.universityId === uid) {
+        archivedUniTts[key] = rec;
         delete db.ttsAudioCache[key];
       }
     }
   }
+  db.deletedRecords ??= [];
+  purgeExpiredDeletedRecords(db, params.now);
+  db.deletedRecords.push(
+    createDeletedRecord({
+      recordType: "university",
+      recordId: uid,
+      universityId: uid,
+      universityName: uni.name,
+      title: uni.name,
+      deletedBy: email,
+      now: params.now,
+      payload: {
+        university: uniSnapshot,
+        uploadRecords: archivedUniUploads,
+        ttsAudioCache: archivedUniTts,
+      },
+    }),
+  );
   for (const pref of Object.values(db.preferences ?? {})) {
     if (pref.activeUniversityId === uid) {
       pref.activeUniversityId = db.universities.find(
