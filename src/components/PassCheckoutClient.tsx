@@ -7,6 +7,7 @@ import {
   Clock,
   Coins,
   CreditCard,
+  Globe,
   Heart,
   Landmark,
   Phone,
@@ -23,6 +24,7 @@ import {
   getBrandingUiStrings,
 } from "@/lib/brandingI18n";
 import { formatCreditsLabel } from "@/lib/creditsShared";
+import type { PassCheckoutGatewayInfo } from "@/lib/paymentGateways/uiProps";
 import { PassEmblem } from "./PassBadge";
 import {
   formatPassDate,
@@ -43,6 +45,8 @@ import type {
   ManualPassPaymentRequest,
   PaidPassPlan,
   PassKind,
+  PaymentCurrency,
+  PaymentGatewayId,
   PaymentMethod,
 } from "@/lib/types";
 import type { UniversityPassStatus } from "@/lib/vetting";
@@ -61,12 +65,29 @@ interface PassCheckoutClientProps {
   editableUniversities?: UniversityBrandingCheckoutOption[];
   pricingByKind: Record<AnyPassKind, PassPricingInfo>;
   paymentOptions?: PassPaymentOption[];
+  gatewayInfo?: PassCheckoutGatewayInfo;
   initialManualRequests?: ManualPassPaymentRequest[];
   stripeLive: boolean;
   justPaidPass?: AnyPassKind | null;
   canceled?: boolean;
   initialError?: string | null;
   showTabs?: boolean;
+}
+
+interface CheckoutSelectableOption {
+  key: string;
+  method: PaymentMethod;
+  gateway?: PaymentGatewayId;
+  label: string;
+  shortLabel: string;
+  badge: string;
+  detail: string;
+  preferred: boolean;
+  flow: "instant" | "manual" | "credits";
+  instructions?: string;
+  referencePlaceholder?: string;
+  iconKey: PassPaymentOption["id"];
+  currencyHint?: PaymentCurrency;
 }
 
 const METHOD_ICONS: Record<PassPaymentOption["id"], typeof CreditCard> = {
@@ -78,6 +99,20 @@ const METHOD_ICONS: Record<PassPaymentOption["id"], typeof CreditCard> = {
   credits: Coins,
 };
 
+const REGION_CURRENCY_PRESETS: readonly {
+  country: string;
+  currency: PaymentCurrency;
+  label: string;
+}[] = [
+  { country: "US", currency: "USD", label: "International / US (USD)" },
+  {
+    country: "ZM",
+    currency: "ZMW",
+    label: "Zambia (ZMW — MTN MoMo, Airtel Money, Zamtel & Cards)",
+  },
+  { country: "AU", currency: "AUD", label: "Australia (AUD)" },
+];
+
 export function PassCheckoutClient({
   user,
   initialPass,
@@ -85,6 +120,7 @@ export function PassCheckoutClient({
   editableUniversities = [],
   pricingByKind,
   paymentOptions,
+  gatewayInfo,
   initialManualRequests = [],
   stripeLive,
   justPaidPass = null,
@@ -92,7 +128,12 @@ export function PassCheckoutClient({
   initialError = null,
   showTabs = true,
 }: PassCheckoutClientProps) {
-  const methods = paymentOptions ?? getPassPaymentOptions({});
+  const baseMethods = paymentOptions ?? getPassPaymentOptions({});
+  const stripeAvailable = gatewayInfo
+    ? gatewayInfo.stripeAvailable
+    : stripeLive;
+  const flutterwaveAvailable = gatewayInfo?.flutterwaveAvailable ?? false;
+  const flutterwaveEnv = gatewayInfo?.flutterwaveEnv ?? "test";
   const s = getPassesUiStrings(user.preferredLanguage);
   const b = getBrandingUiStrings(user.preferredLanguage);
   const [activeKind, setActiveKind] = useState<AnyPassKind>(initialPass);
@@ -113,7 +154,14 @@ export function PassCheckoutClient({
     ? "monthly"
     : "annual";
   const [plan, setPlan] = useState<PaidPassPlan>(defaultPlan);
-  const [method, setMethod] = useState<PassPaymentOption["id"]>("card");
+  const [country, setCountry] = useState<string>("US");
+  const [currency, setCurrency] = useState<PaymentCurrency>("USD");
+  const [selectedOptionKey, setSelectedOptionKey] = useState<string>(() =>
+    !stripeAvailable && flutterwaveAvailable ? "flw-card" : "card",
+  );
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [recurringCard, setRecurringCard] = useState(true);
+  const [subscriptionCanceled, setSubscriptionCanceled] = useState(false);
   const [manualReference, setManualReference] = useState("");
   const [manualPayerNote, setManualPayerNote] = useState("");
   const [manualRequests, setManualRequests] = useState<
@@ -231,8 +279,172 @@ export function PassCheckoutClient({
     }
   }
 
+  const zambiaFirst = country === "ZM" || currency === "ZMW";
+
+  // Build ordered checkout options:
+  // - When Flutterwave is enabled & configured, show Flutterwave (Mobile Money + Card) alongside Stripe.
+  // - When buyer picks Zambia / ZMW, put Flutterwave Mobile Money (MTN MoMo, Airtel Money, Zamtel Kwacha) FIRST.
+  // - When only Stripe is active (or local sandbox with no keys), keep existing 6 options unchanged.
+  const selectableOptions: CheckoutSelectableOption[] = (() => {
+    if (!flutterwaveAvailable) {
+      return baseMethods.map((m) => ({
+        key: m.id,
+        method: m.id,
+        gateway: m.flow === "instant" && stripeAvailable ? "stripe" : undefined,
+        label: m.label,
+        shortLabel: m.shortLabel,
+        badge: m.badge,
+        detail: m.detail,
+        preferred: m.preferred,
+        flow: m.flow,
+        instructions: m.instructions,
+        referencePlaceholder: m.referencePlaceholder,
+        iconKey: m.id,
+        currencyHint: "USD" as PaymentCurrency,
+      }));
+    }
+
+    const flwMobileMoney: CheckoutSelectableOption = {
+      key: "flw-mobile-money",
+      method: "mobile-money",
+      gateway: "flutterwave",
+      label: "Mobile Money (MTN MoMo · Airtel · Zamtel)",
+      shortLabel: "Mobile Money (Flutterwave)",
+      badge: zambiaFirst
+        ? "Recommended in Zambia · Instant"
+        : "ZMW · Prepaid",
+      detail:
+        "Pay instantly in ZMW with MTN MoMo, Airtel Money, or Zamtel Kwacha via Flutterwave. Prepaid period with renewal reminders.",
+      preferred: zambiaFirst,
+      flow: "instant",
+      iconKey: "mobile-money",
+      currencyHint: "ZMW",
+    };
+
+    const flwCard: CheckoutSelectableOption = {
+      key: "flw-card",
+      method: "card",
+      gateway: "flutterwave",
+      label: "Card via Flutterwave",
+      shortLabel: "Card (Flutterwave)",
+      badge:
+        !stripeAvailable && !zambiaFirst
+          ? "Preferred · Instant"
+          : currency === "AUD"
+            ? "AUD Direct · Auto-renew"
+            : "ZMW / USD / AUD · Auto-renew",
+      detail:
+        "Visa or Mastercard via Flutterwave in ZMW, USD, or AUD with recurring monthly or yearly payment plans.",
+      preferred: (!stripeAvailable && !zambiaFirst) || currency === "AUD",
+      flow: "instant",
+      iconKey: "card",
+      currencyHint: currency,
+    };
+
+    const stripeCard: CheckoutSelectableOption = {
+      key: "card",
+      method: "card",
+      gateway: "stripe",
+      label: "Credit or Debit Card (Stripe)",
+      shortLabel: "Card (Stripe)",
+      badge:
+        !zambiaFirst && currency === "USD"
+          ? "Preferred · Instant"
+          : "USD · Instant",
+      detail:
+        "Visa, Mastercard, or Amex via Stripe Checkout — instant activation in USD.",
+      preferred: !zambiaFirst && currency === "USD",
+      flow: "instant",
+      iconKey: "card",
+      currencyHint: "USD",
+    };
+
+    const stripeWallet: CheckoutSelectableOption = {
+      key: "apple-pay",
+      method: "apple-pay",
+      gateway: "stripe",
+      label: "Apple Pay / Google Pay (Stripe)",
+      shortLabel: "Apple Pay / Google Pay",
+      badge: "Instant · USD",
+      detail:
+        "Express mobile and browser wallet checkout via Stripe with immediate pass activation.",
+      preferred: false,
+      flow: "instant",
+      iconKey: "apple-pay",
+      currencyHint: "USD",
+    };
+
+    const extras: CheckoutSelectableOption[] = baseMethods
+      .filter((m) => m.id === "paypal" || m.id === "bank-transfer" || m.id === "credits")
+      .map((m) => ({
+        key: m.id,
+        method: m.id,
+        label: m.label,
+        shortLabel: m.shortLabel,
+        badge: m.badge,
+        detail: m.detail,
+        preferred: false,
+        flow: m.flow,
+        instructions: m.instructions,
+        referencePlaceholder: m.referencePlaceholder,
+        iconKey: m.id,
+      }));
+
+    if (zambiaFirst) {
+      return [
+        flwMobileMoney,
+        flwCard,
+        ...(stripeAvailable ? [stripeCard, stripeWallet] : []),
+        ...extras,
+      ];
+    }
+
+    return [
+      ...(stripeAvailable ? [stripeCard, stripeWallet] : []),
+      flwCard,
+      flwMobileMoney,
+      ...extras,
+    ];
+  })();
+
   const selectedMethodOption =
-    methods.find((m) => m.id === method) ?? methods[0];
+    selectableOptions.find((m) => m.key === selectedOptionKey) ??
+    selectableOptions[0];
+
+  const effectiveCurrency: PaymentCurrency =
+    selectedMethodOption.gateway === "stripe"
+      ? "USD"
+      : selectedMethodOption.key === "flw-mobile-money"
+        ? "ZMW"
+        : currency;
+
+  function displayPlanPriceLabel(
+    kind: AnyPassKind,
+    planId: PaidPassPlan,
+    curr: PaymentCurrency,
+  ): string {
+    const fromGateway =
+      gatewayInfo?.pricesByPassAndCurrency?.[kind]?.[planId]?.[curr]?.formatted;
+    if (fromGateway) return fromGateway;
+    return pricingByKind[kind].plans[planId]?.priceLabel ?? "";
+  }
+
+  function handleRegionCurrencyChange(nextCountry: string, nextCurrency: PaymentCurrency) {
+    setCountry(nextCountry);
+    setCurrency(nextCurrency);
+    setMessage(null);
+    if (flutterwaveAvailable) {
+      if (nextCountry === "ZM" || nextCurrency === "ZMW") {
+        setSelectedOptionKey("flw-mobile-money");
+      } else if (nextCurrency === "AUD") {
+        setSelectedOptionKey("flw-card");
+      } else if (stripeAvailable) {
+        setSelectedOptionKey("card");
+      } else {
+        setSelectedOptionKey("flw-card");
+      }
+    }
+  }
 
   async function handleManualPaymentSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -248,7 +460,7 @@ export function PassCheckoutClient({
         body: JSON.stringify({
           pass: activeKind,
           plan: selectedPlan,
-          method,
+          method: selectedMethodOption.method,
           ...(isBrandingTab ? { universityId: selectedUniId } : {}),
           reference: manualReference.trim(),
           payerNote: manualPayerNote.trim() || undefined,
@@ -284,7 +496,19 @@ export function PassCheckoutClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           plan: selectedPlan,
-          method,
+          method: selectedMethodOption.method,
+          ...(selectedMethodOption.gateway
+            ? { gateway: selectedMethodOption.gateway }
+            : {}),
+          currency: effectiveCurrency,
+          country,
+          ...(selectedMethodOption.key === "flw-mobile-money" &&
+          phoneNumber.trim()
+            ? { phoneNumber: phoneNumber.trim() }
+            : {}),
+          ...(selectedMethodOption.key === "flw-card"
+            ? { recurring: recurringCard }
+            : {}),
           pass: activeKind,
           ...(isBrandingTab ? { universityId: selectedUniId } : {}),
         }),
@@ -327,6 +551,32 @@ export function PassCheckoutClient({
           ),
         );
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancelSubscription() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/payments/subscription/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pass: activeKind,
+          ...(isBrandingTab ? { universityId: selectedUniId } : {}),
+        }),
+      });
+      const data = (await res.json()) as { canceled?: boolean; error?: string };
+      if (!res.ok || !data.canceled) {
+        setMessage(data.error || "Could not cancel recurring subscription.");
+        return;
+      }
+      setSubscriptionCanceled(true);
+      setMessage(
+        "Auto-renewal canceled. Your pass stays active until its current expiry date.",
+      );
     } finally {
       setBusy(false);
     }
@@ -654,7 +904,39 @@ export function PassCheckoutClient({
               <Link className="btn compact pale" href="/account">
                 {s.passesHeading}
               </Link>
+              {!isNgoPass &&
+                !subscriptionCanceled &&
+                Boolean(
+                  isBrandingTab
+                    ? selectedUniStatus?.subscriptionId &&
+                        !selectedUniStatus?.subscriptionCanceledAt
+                    : userPassStatus?.subscriptionId &&
+                        !userPassStatus?.subscriptionCanceledAt,
+                ) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="btn compact pale"
+                    onClick={() => void handleCancelSubscription()}
+                  >
+                    Cancel auto-renewal
+                  </button>
+                )}
             </div>
+            {!isNgoPass &&
+              (isBrandingTab
+                ? selectedUniStatus?.billingMode === "prepaid"
+                : userPassStatus?.billingMode === "prepaid") &&
+              activeExpiry && (
+                <p className="text-xs opacity-80 !mb-0">
+                  Prepaid mobile money pass — does not auto-charge. We will
+                  remind you before{" "}
+                  <strong>
+                    {formatPassDate(activeExpiry, user.preferredLanguage)}
+                  </strong>{" "}
+                  so you can renew when ready.
+                </p>
+              )}
           </section>
 
           {isNgoPass && stripeLive && !donationDismissed && (
@@ -738,6 +1020,42 @@ export function PassCheckoutClient({
               </div>
             ) : (
               <>
+                {flutterwaveAvailable && (
+                  <div className="rounded-lg border border-[#d9ded6] bg-[#faf9f4] p-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="row text-xs font-semibold">
+                      <Globe className="h-4 w-4 shrink-0 text-[#164a43]" aria-hidden="true" />
+                      <span>Country / Currency</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {REGION_CURRENCY_PRESETS.map((preset) => {
+                        const isPicked =
+                          country === preset.country &&
+                          currency === preset.currency;
+                        return (
+                          <button
+                            key={preset.country}
+                            type="button"
+                            aria-pressed={isPicked}
+                            onClick={() =>
+                              handleRegionCurrencyChange(
+                                preset.country,
+                                preset.currency,
+                              )
+                            }
+                            className={`btn compact ${isPicked ? "" : "pale"}`}
+                          >
+                            {preset.country === "ZM"
+                              ? "Zambia (ZMW)"
+                              : preset.country === "AU"
+                                ? "Australia (AUD)"
+                                : "International (USD)"}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <div className="kicker mb-2">{s.choosePlanHeading}</div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -757,7 +1075,11 @@ export function PassCheckoutClient({
                         >
                           <div className="font-semibold">{p.label}</div>
                           <div className="text-lg font-bold mt-1">
-                            {p.priceLabel}
+                            {displayPlanPriceLabel(
+                              activeKind,
+                              id,
+                              effectiveCurrency,
+                            )}
                           </div>
                           <div className="text-xs opacity-75 mt-1">
                             {p.interval}
@@ -773,19 +1095,25 @@ export function PassCheckoutClient({
                     <div className="kicker">{s.paymentMethodHeading}</div>
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-[#164a43]">
                       <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                      Preferred: Credit or Debit Card (instant activation)
+                      {zambiaFirst && flutterwaveAvailable
+                        ? "Recommended in Zambia: Mobile Money (MTN MoMo · Airtel · Zamtel)"
+                        : "Preferred: Credit or Debit Card (instant activation)"}
                     </span>
                   </div>
                   <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {methods.map((m) => {
-                      const Icon = METHOD_ICONS[m.id] ?? CreditCard;
-                      const isSelected = method === m.id;
+                    {selectableOptions.map((m) => {
+                      const Icon = METHOD_ICONS[m.iconKey] ?? CreditCard;
+                      const isSelected = selectedMethodOption.key === m.key;
                       return (
                         <button
-                          key={m.id}
+                          key={m.key}
                           type="button"
                           onClick={() => {
-                            setMethod(m.id);
+                            setSelectedOptionKey(m.key);
+                            if (m.key === "flw-mobile-money") {
+                              setCurrency("ZMW");
+                              setCountry("ZM");
+                            }
                             setMessage(null);
                           }}
                           aria-pressed={isSelected}
@@ -832,25 +1160,79 @@ export function PassCheckoutClient({
                 </div>
 
                 {selectedMethodOption.flow === "instant" && (
-                  <div className="row between flow pt-3 border-t border-[var(--line)]">
-                    <span className="text-xs opacity-80">
-                      {stripeLive ? s.stripeLiveNote : s.sandboxNote}
-                    </span>
-                    {selectedPlanOption && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleCheckout}
-                        className="btn"
-                      >
-                        {busy
-                          ? s.checkoutProcessing
-                          : formatPassesString(s.payButton, {
-                              pass: passDisplayName(activeKind),
-                              price: selectedPlanOption.priceLabel,
-                            })}
-                      </button>
+                  <div className="space-y-3 pt-3 border-t border-[var(--line)]">
+                    {selectedMethodOption.key === "flw-mobile-money" && (
+                      <div className="rounded-lg border border-[#c6d6cd] bg-[#f4faf6] p-3 text-xs space-y-2">
+                        <div className="font-semibold text-[#164a43]">
+                          Zambia Mobile Money via Flutterwave (MTN MoMo, Airtel
+                          Money, Zamtel Kwacha)
+                        </div>
+                        <p className="!m-0 opacity-85">
+                          Billed in <strong>ZMW</strong> as a prepaid{" "}
+                          {selectedPlan === "annual" ? "1-year" : "1-month"}{" "}
+                          pass. Mobile money will not auto-charge you; we will
+                          send a renewal reminder before expiry.
+                        </p>
+                        <label className="block space-y-1 font-semibold">
+                          <span>Mobile money phone number (optional)</span>
+                          <input
+                            type="tel"
+                            value={phoneNumber}
+                            onChange={(e) => setPhoneNumber(e.target.value)}
+                            placeholder="e.g. +260 97 000 0000"
+                            className="w-full max-w-xs"
+                          />
+                        </label>
+                      </div>
                     )}
+
+                    {selectedMethodOption.key === "flw-card" && (
+                      <div className="rounded-lg border border-[#d9ded6] bg-[#fffefa] p-3 text-xs space-y-1.5">
+                        <label className="flex items-center gap-2 cursor-pointer font-medium">
+                          <input
+                            type="checkbox"
+                            checked={recurringCard}
+                            onChange={(e) => setRecurringCard(e.target.checked)}
+                          />
+                          <span>
+                            Auto-renew{" "}
+                            {selectedPlan === "annual" ? "yearly" : "monthly"}{" "}
+                            via Flutterwave payment plan (cancel any time)
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="row between flow">
+                      <span className="text-xs opacity-80">
+                        {selectedMethodOption.gateway === "flutterwave"
+                          ? flutterwaveEnv === "test"
+                            ? "Flutterwave Test Mode — payment is verified server-side before activating your pass."
+                            : "Verified server-side with Flutterwave before activating your pass."
+                          : stripeLive
+                            ? s.stripeLiveNote
+                            : s.sandboxNote}
+                      </span>
+                      {selectedPlanOption && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={handleCheckout}
+                          className="btn"
+                        >
+                          {busy
+                            ? s.checkoutProcessing
+                            : formatPassesString(s.payButton, {
+                                pass: passDisplayName(activeKind),
+                                price: displayPlanPriceLabel(
+                                  activeKind,
+                                  selectedPlan,
+                                  effectiveCurrency,
+                                ),
+                              })}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -872,9 +1254,19 @@ export function PassCheckoutClient({
                         <button
                           type="button"
                           className="underline font-semibold text-[#164a43]"
-                          onClick={() => setMethod("card")}
+                          onClick={() =>
+                            setSelectedOptionKey(
+                              zambiaFirst && flutterwaveAvailable
+                                ? "flw-mobile-money"
+                                : stripeAvailable
+                                  ? "card"
+                                  : "flw-card",
+                            )
+                          }
                         >
-                          Credit or Debit Card (Preferred)
+                          {zambiaFirst && flutterwaveAvailable
+                            ? "Mobile Money (Instant)"
+                            : "Credit or Debit Card (Preferred)"}
                         </button>
                         .
                       </p>
@@ -951,9 +1343,17 @@ export function PassCheckoutClient({
                       <button
                         type="button"
                         className="btn compact pale"
-                        onClick={() => setMethod("card")}
+                        onClick={() =>
+                          setSelectedOptionKey(
+                            zambiaFirst && flutterwaveAvailable
+                              ? "flw-mobile-money"
+                              : stripeAvailable
+                                ? "card"
+                                : "flw-card",
+                          )
+                        }
                       >
-                        Or pay instantly by Card (Preferred)
+                        Or pay instantly online
                       </button>
                     </div>
                   </div>

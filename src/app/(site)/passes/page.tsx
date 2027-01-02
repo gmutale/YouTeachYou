@@ -8,6 +8,7 @@ import {
   CheckoutFlowError,
   listManualPassPaymentRequests,
 } from "@/lib/passCheckout";
+import { buildPassCheckoutGatewayInfo } from "@/lib/paymentGateways/uiProps";
 import { getPassesUiStrings } from "@/lib/passesI18n";
 import { getPricingUiStrings } from "@/lib/pricingI18n";
 import {
@@ -32,6 +33,10 @@ export default async function PassesPage({
     pass?: string;
     university?: string;
     session_id?: string;
+    gateway?: string;
+    transaction_id?: string;
+    tx_ref?: string;
+    status?: string;
     canceled?: string;
   }>;
 }) {
@@ -71,10 +76,22 @@ export default async function PassesPage({
   let confirmError: string | null = null;
 
   const db = readDb();
-  if (params.session_id && !user.isStudentPinAccount) {
+  const isFlwReturn =
+    (params.gateway === "flutterwave" ||
+      Boolean(params.tx_ref) ||
+      Boolean(params.transaction_id)) &&
+    params.status !== "cancelled";
+
+  if ((params.session_id || isFlwReturn) && !user.isStudentPinAccount) {
     try {
       const result = await confirmPassCheckout(db, {
-        sessionId: params.session_id,
+        ...(params.session_id
+          ? { sessionId: params.session_id, gateway: "stripe" as const }
+          : {
+              gateway: "flutterwave" as const,
+              transactionId: params.transaction_id,
+              txRef: params.tx_ref,
+            }),
         actorEmail: user.email,
         actorName: user.name,
         actorIsAdmin: user.isAdmin,
@@ -87,6 +104,7 @@ export default async function PassesPage({
         justPaidUniversityId = result.universityId;
       }
     } catch (err) {
+      writeDb(db);
       if (err instanceof CheckoutFlowError) {
         confirmError = err.message;
       }
@@ -125,10 +143,11 @@ export default async function PassesPage({
       editableUniversities={editableUniversities}
       pricingByKind={getAllPassPricing()}
       paymentOptions={getPassPaymentOptions()}
+      gatewayInfo={buildPassCheckoutGatewayInfo(db)}
       initialManualRequests={initialManualRequests}
       stripeLive={isStripeConfigured()}
       justPaidPass={justPaidPass}
-      canceled={params.canceled === "1"}
+      canceled={params.canceled === "1" || params.status === "cancelled"}
       initialError={confirmError}
       showTabs={true}
     />

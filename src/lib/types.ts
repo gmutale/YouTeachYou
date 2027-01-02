@@ -45,8 +45,88 @@ export interface ManualPassPaymentRequest {
   reviewedAt?: string;
   reviewedBy?: string;
   reviewNote?: string;
+  /** Stripe Connect v2 Account ID (acct_...) — stored server-side only. */
+  stripeAccountId?: string;
+  /** Readiness of configuration.merchant.capabilities.card_payments.status (must be "active" before charging). */
+  stripeCardPaymentsStatus?: string;
+  /** Count of currently due requirements on the connected account. */
+  stripeRequirementsCount?: number;
+  /** Summary of outstanding requirements, if any. */
+  stripeRequirementsSummary?: string;
+  stripeUpdatedAt?: string;
 }
 export type NgoStatus = "none" | "pending" | "approved" | "rejected";
+
+export type PaymentGatewayId = "stripe" | "flutterwave";
+export type PaymentCurrency = "USD" | "AUD" | "ZMW";
+export type PassPaymentBillingMode = "one-time" | "subscription" | "prepaid";
+export type PassPaymentStatus =
+  | "pending"
+  | "succeeded"
+  | "failed"
+  | "refunded"
+  | "canceled";
+
+export interface PassPaymentRecord {
+  id: string;
+  gateway: PaymentGatewayId;
+  /** Logical merchant account identifier (e.g. "default" or "zm-company") for reporting & entity migration. */
+  merchantAccountId: string;
+  /** Primary gateway reference (Stripe session ID or Flutterwave tx_ref). */
+  gatewayRef: string;
+  /** Gateway transaction/charge ID returned on verification/webhook (e.g. Flutterwave numeric id, Stripe pi_...). */
+  gatewayTransactionId?: string;
+  /** Unique platform-generated checkout reference (always sent to Flutterwave as tx_ref). */
+  txRef?: string;
+  pass: AnyPassKind;
+  plan: PaidPassPlan;
+  accountEmail: string;
+  universityId?: string;
+  /** Expected/settled amount in integer minor units (e.g. USD cents, AUD cents, ZMW ngwee). */
+  amountMinor: number;
+  /** Expected/settled amount in major units (e.g. 7, 59, 186). */
+  amount: number;
+  currency: PaymentCurrency | string;
+  paymentMethod: PaymentMethod;
+  billingMode: PassPaymentBillingMode;
+  subscriptionId?: string;
+  paymentPlanId?: string;
+  /** When to remind the buyer to renew a prepaid (non-recurring) pass such as mobile money. */
+  renewalReminderAt?: string;
+  renewalReminderSentAt?: string;
+  status: PassPaymentStatus;
+  /** Idempotency flag: true once this payment has granted/extended the pass. */
+  passGranted: boolean;
+  passGrantedAt?: string;
+  passExpiresAt?: string;
+  failureReason?: string;
+  refundId?: string;
+  refundedAt?: string;
+  environment?: "test" | "live";
+  metadata?: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PassMerchantRouteOverride {
+  gateway?: PaymentGatewayId;
+  merchantAccountId?: string;
+}
+
+export interface PaymentGatewaySettings {
+  stripeEnabled: boolean;
+  flutterwaveEnabled: boolean;
+  /** Optional per-pass gateway routing override (e.g. switch a pass to Flutterwave or a specific merchant account). */
+  passGatewayOverrides?: Partial<Record<AnyPassKind, PaymentGatewayId>>;
+  /** Logical merchant account profiles per gateway and optionally per pass. */
+  merchantAccounts?: {
+    stripe?: string;
+    flutterwave?: string;
+    byPass?: Partial<Record<AnyPassKind, PassMerchantRouteOverride>>;
+  };
+  /** Cached Flutterwave payment plan IDs keyed by `${pass}:${plan}:${currency}:${merchantAccountId}`. */
+  flutterwavePlanIds?: Record<string, string>;
+}
 
 export interface UserPassRecord {
   active: boolean;
@@ -55,6 +135,12 @@ export interface UserPassRecord {
   expiresAt?: string;
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
+  gateway?: PaymentGatewayId;
+  billingMode?: PassPaymentBillingMode;
+  subscriptionId?: string;
+  subscriptionCanceledAt?: string;
+  renewalReminderAt?: string;
+  renewalReminderSentAt?: string;
 }
 
 export interface UniversityPassRecord {
@@ -65,6 +151,12 @@ export interface UniversityPassRecord {
   paymentMethod?: PaymentMethod;
   paymentRef?: string;
   boughtBy?: string;
+  gateway?: PaymentGatewayId;
+  billingMode?: PassPaymentBillingMode;
+  subscriptionId?: string;
+  subscriptionCanceledAt?: string;
+  renewalReminderAt?: string;
+  renewalReminderSentAt?: string;
 }
 
 export type BrandFontId =
@@ -186,6 +278,15 @@ export interface UserAccount {
   reviewedAt?: string;
   reviewedBy?: string;
   reviewNote?: string;
+  /** Stripe Connect v2 Account ID (acct_...) — stored server-side only. */
+  stripeAccountId?: string;
+  /** Readiness of configuration.merchant.capabilities.card_payments.status (must be "active" before charging). */
+  stripeCardPaymentsStatus?: string;
+  /** Count of currently due requirements on the connected account. */
+  stripeRequirementsCount?: number;
+  /** Summary of outstanding requirements, if any. */
+  stripeRequirementsSummary?: string;
+  stripeUpdatedAt?: string;
 }
 
 export interface StudentAccount {
@@ -1603,9 +1704,38 @@ export interface ContentCreationRequest {
   updatedAt: string;
 }
 
+export interface StripeConnectPaymentRecord {
+  id: string;
+  paymentIntentId: string;
+  connectedAccountId: string;
+  universityId: string;
+  courseId: string;
+  sellerEmail: string;
+  buyerEmail: string;
+  amountCents: number;
+  currency: string;
+  applicationFeeCents: number;
+  status:
+    | "requires_payment_method"
+    | "requires_confirmation"
+    | "requires_action"
+    | "processing"
+    | "succeeded"
+    | "failed"
+    | "refunded"
+    | "disputed";
+  refundedCents?: number;
+  disputeId?: string;
+  disputeStatus?: string;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SystemSettings {
   platformSharePercent: number;
   minAdminScoresForContentRequest?: number;
+  paymentGateways?: PaymentGatewaySettings;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -1645,8 +1775,12 @@ export interface Database {
   creditSwapOffers?: CreditSwapOffer[];
   creditSwapRequests?: CreditSwapRequest[];
   passPaymentRequests?: ManualPassPaymentRequest[];
+  passPayments?: PassPaymentRecord[];
+  processedPaymentEvents?: string[];
   deletedRecords?: DeletedRecord[];
   courseWithdrawals?: CourseWithdrawalRecord[];
   systemSettings?: SystemSettings;
   contentCreationRequests?: ContentCreationRequest[];
+  stripeConnectPayments?: StripeConnectPaymentRecord[];
+  processedStripeEventIds?: string[];
 }

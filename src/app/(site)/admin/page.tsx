@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { AdminCreditsPanel } from "@/components/AdminCreditsPanel";
 import { AdminPassPaymentsPanel } from "@/components/AdminPassPaymentsPanel";
+import {
+  AdminPaymentGatewaysPanel,
+  type AdminGatewayStatusSummary,
+} from "@/components/AdminPaymentGatewaysPanel";
 import { AdminTtsUsagePanel } from "@/components/AdminTtsUsagePanel";
 import {
   AdminUniversityPassesPanel,
@@ -17,7 +21,17 @@ import {
   getSystemSettings,
   listAllUserCreditSummaries,
 } from "@/lib/credits";
-import { listManualPassPaymentRequests } from "@/lib/passCheckout";
+import {
+  listManualPassPaymentRequests,
+  listPassPayments,
+} from "@/lib/passCheckout";
+import {
+  getPaymentGatewaySettings,
+  isFlutterwaveConfigured,
+  resolveFlutterwaveCredentials,
+  resolveStripeCredentials,
+} from "@/lib/paymentGateways/config";
+import { isStripeConfigured } from "@/lib/payments";
 import { getSessionUser } from "@/lib/session";
 import { readDb } from "@/lib/store";
 import { getAdminTtsUsageReport } from "@/lib/tts/service";
@@ -106,6 +120,29 @@ export default async function AdminPage() {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const manualPaymentRequests = listManualPassPaymentRequests(db);
+  const passPayments = listPassPayments(db);
+  const gatewaySettings = getPaymentGatewaySettings(db);
+  const stripeCreds = resolveStripeCredentials();
+  const flwCreds = resolveFlutterwaveCredentials();
+  const gatewayStatus: AdminGatewayStatusSummary = {
+    stripe: {
+      configured: isStripeConfigured(),
+      enabled: gatewaySettings.stripeEnabled,
+      environment: stripeCreds.environment,
+      merchantAccountId:
+        gatewaySettings.merchantAccounts?.stripe ||
+        stripeCreds.merchantAccountId,
+    },
+    flutterwave: {
+      configured: isFlutterwaveConfigured(),
+      enabled: gatewaySettings.flutterwaveEnabled,
+      environment: flwCreds.environment,
+      webhookSecretConfigured: Boolean(flwCreds.secretHash),
+      merchantAccountId:
+        gatewaySettings.merchantAccounts?.flutterwave ||
+        flwCreds.merchantAccountId,
+    },
+  };
   const systemSettings = getSystemSettings(db);
 
   return (
@@ -114,6 +151,11 @@ export default async function AdminPage() {
         initialAccounts={accounts}
         currentAdminEmail={user.email}
         languageTag={user.preferredLanguage}
+      />
+      <AdminPaymentGatewaysPanel
+        initialSettings={gatewaySettings}
+        initialStatus={gatewayStatus}
+        initialPayments={passPayments}
       />
       <AdminPassPaymentsPanel initialRequests={manualPaymentRequests} />
       <AdminUniversityPassesPanel

@@ -49,13 +49,21 @@ function cloneInitial(): Database {
       creditSwapOffers: [],
       creditSwapRequests: [],
       passPaymentRequests: [],
+      passPayments: [],
+      processedPaymentEvents: [],
       deletedRecords: [],
       courseWithdrawals: [],
       systemSettings: {
         platformSharePercent: 20,
         minAdminScoresForContentRequest: 1,
+        paymentGateways: {
+          stripeEnabled: true,
+          flutterwaveEnabled: true,
+        },
       },
       contentCreationRequests: [],
+      stripeConnectPayments: [],
+      processedStripeEventIds: [],
     };
   }
   return JSON.parse(JSON.stringify(INITIAL_DB)) as Database;
@@ -99,14 +107,26 @@ export function readDb(): Database {
   parsed.creditSwapOffers ??= [];
   parsed.creditSwapRequests ??= [];
   parsed.passPaymentRequests ??= [];
+  parsed.passPayments ??= [];
+  parsed.processedPaymentEvents ??= [];
   parsed.deletedRecords ??= [];
   parsed.courseWithdrawals ??= [];
   parsed.systemSettings ??= {
     platformSharePercent: 20,
     minAdminScoresForContentRequest: 1,
+    paymentGateways: {
+      stripeEnabled: true,
+      flutterwaveEnabled: true,
+    },
   };
   parsed.systemSettings.minAdminScoresForContentRequest ??= 1;
+  parsed.systemSettings.paymentGateways ??= {
+    stripeEnabled: true,
+    flutterwaveEnabled: true,
+  };
   parsed.contentCreationRequests ??= [];
+  parsed.stripeConnectPayments ??= [];
+  parsed.processedStripeEventIds ??= [];
   if (purgeExpiredDeletedRecords(parsed) > 0) {
     writeDb(parsed);
   }

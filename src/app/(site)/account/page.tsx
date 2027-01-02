@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock, Landmark, Lock, ShieldCheck } from "lucide-react";
 import { ApiAuditPanel } from "@/components/ApiAuditPanel";
 import { ApiTokensPanel } from "@/components/ApiTokensPanel";
+import { StripeConnectPanel } from "@/components/StripeConnectPanel";
 import { PassEmblem } from "@/components/PassBadge";
 import { getPassVisualTheme } from "@/lib/passVisuals";
 import { listApiAuditLogs } from "@/lib/apiAudit";
@@ -50,10 +51,11 @@ export default async function AccountPage() {
   }
 
   const db = readDb();
+  const userNorm = user.email.trim().toLowerCase();
+  const accountRecord = db.accounts?.[userNorm];
   const tokens = listApiTokensForUser(db, user.email);
   const creditSummary = getUserCreditSummary(db, user.email);
   const pricing = getAllPassPricing();
-  const userNorm = user.email.trim().toLowerCase();
   const managedUniversities = user.isStudentPinAccount
     ? []
     : db.universities
@@ -402,6 +404,22 @@ export default async function AccountPage() {
       )}
 
       <ApiTokensPanel initialTokens={tokens} />
+
+      {!user.isStudentPinAccount && (
+        <StripeConnectPanel
+          initialConnected={Boolean(accountRecord?.stripeAccountId)}
+          initialAccountId={accountRecord?.stripeAccountId}
+          initialCardPaymentsStatus={
+            accountRecord?.stripeCardPaymentsStatus ?? "unrequested"
+          }
+          initialRequirementsCount={accountRecord?.stripeRequirementsCount ?? 0}
+          initialRequirementsSummary={accountRecord?.stripeRequirementsSummary}
+          initialPayments={(db.stripeConnectPayments ?? []).filter(
+            (p) => p.sellerEmail === user.email.toLowerCase(),
+          )}
+          stripeConfigured={Boolean(process.env.STRIPE_SECRET_KEY?.trim())}
+        />
+      )}
 
       <ApiAuditPanel initialEntries={audit.entries} isAdmin={user.isAdmin} />
     </div>

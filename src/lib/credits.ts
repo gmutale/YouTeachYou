@@ -57,6 +57,9 @@ export function getSystemSettings(db: Database): SystemSettings {
   return {
     platformSharePercent: pct,
     minAdminScoresForContentRequest: minScores,
+    ...(db.systemSettings?.paymentGateways
+      ? { paymentGateways: db.systemSettings.paymentGateways }
+      : {}),
     ...(db.systemSettings?.updatedAt
       ? { updatedAt: db.systemSettings.updatedAt }
       : {}),
@@ -101,6 +104,9 @@ export function updateSystemSettings(
   const next: SystemSettings = {
     platformSharePercent: Number(pct.toFixed(2)),
     minAdminScoresForContentRequest: minScores,
+    ...(current.paymentGateways
+      ? { paymentGateways: current.paymentGateways }
+      : {}),
     updatedAt: new Date().toISOString(),
     updatedBy: admin,
   };

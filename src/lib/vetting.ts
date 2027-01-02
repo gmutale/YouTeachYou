@@ -11,7 +11,9 @@ import type {
   LectureStream,
   PaidPassPlan,
   PassKind,
+  PassPaymentBillingMode,
   PassPlan,
+  PaymentGatewayId,
   PaymentMethod,
   UniversityPassKind,
   UniversityPassPlan,
@@ -290,6 +292,11 @@ export interface PassStatus {
   paidAt?: string;
   expiresAt?: string;
   paymentRef?: string;
+  gateway?: PaymentGatewayId;
+  billingMode?: PassPaymentBillingMode;
+  subscriptionId?: string;
+  subscriptionCanceledAt?: string;
+  renewalReminderAt?: string;
   requiresApproval: boolean;
 }
 
@@ -383,6 +390,15 @@ export function getPassStatus(
     paidAt: record.paidAt,
     expiresAt: record.expiresAt,
     paymentRef: record.paymentRef,
+    ...(record.gateway ? { gateway: record.gateway } : {}),
+    ...(record.billingMode ? { billingMode: record.billingMode } : {}),
+    ...(record.subscriptionId ? { subscriptionId: record.subscriptionId } : {}),
+    ...(record.subscriptionCanceledAt
+      ? { subscriptionCanceledAt: record.subscriptionCanceledAt }
+      : {}),
+    ...(record.renewalReminderAt
+      ? { renewalReminderAt: record.renewalReminderAt }
+      : {}),
     requiresApproval,
   };
 }
@@ -507,6 +523,10 @@ export function grantPass(
     expiresAt?: string | null;
     paymentMethod?: PaymentMethod;
     paymentRef?: string;
+    gateway?: PaymentGatewayId;
+    billingMode?: PassPaymentBillingMode;
+    subscriptionId?: string;
+    renewalReminderAt?: string;
     now?: Date | number;
   },
 ): UserPassRecord {
@@ -551,6 +571,12 @@ export function grantPass(
     ...(expiresAt ? { expiresAt } : {}),
     ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
     ...(params.paymentRef ? { paymentRef: params.paymentRef } : {}),
+    ...(params.gateway ? { gateway: params.gateway } : {}),
+    ...(params.billingMode ? { billingMode: params.billingMode } : {}),
+    ...(params.subscriptionId ? { subscriptionId: params.subscriptionId } : {}),
+    ...(params.renewalReminderAt
+      ? { renewalReminderAt: params.renewalReminderAt }
+      : {}),
   };
 
   account.passes[params.kind] = record;
@@ -701,6 +727,11 @@ export interface UniversityPassStatus {
   expiresAt?: string;
   paymentRef?: string;
   boughtBy?: string;
+  gateway?: PaymentGatewayId;
+  billingMode?: PassPaymentBillingMode;
+  subscriptionId?: string;
+  subscriptionCanceledAt?: string;
+  renewalReminderAt?: string;
   coveredBy?: UniversityPassCoverageSource;
   isGracePeriod: boolean;
 }
@@ -818,6 +849,15 @@ export function getUniversityPassStatus(
     expiresAt: record.expiresAt,
     paymentRef: record.paymentRef,
     boughtBy: record.boughtBy,
+    ...(record.gateway ? { gateway: record.gateway } : {}),
+    ...(record.billingMode ? { billingMode: record.billingMode } : {}),
+    ...(record.subscriptionId ? { subscriptionId: record.subscriptionId } : {}),
+    ...(record.subscriptionCanceledAt
+      ? { subscriptionCanceledAt: record.subscriptionCanceledAt }
+      : {}),
+    ...(record.renewalReminderAt
+      ? { renewalReminderAt: record.renewalReminderAt }
+      : {}),
     coveredBy: isGrace ? "grace" : "university-pass",
     isGracePeriod: isGrace,
   };
@@ -892,6 +932,10 @@ export function grantUniversityPass(
     expiresAt?: string | null;
     paymentMethod?: PaymentMethod;
     paymentRef?: string;
+    gateway?: PaymentGatewayId;
+    billingMode?: PassPaymentBillingMode;
+    subscriptionId?: string;
+    renewalReminderAt?: string;
     now?: Date | number;
   },
 ): UniversityPassRecord {
@@ -946,6 +990,12 @@ export function grantUniversityPass(
     ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
     ...(params.paymentRef ? { paymentRef: params.paymentRef } : {}),
     ...(buyer ? { boughtBy: buyer } : {}),
+    ...(params.gateway ? { gateway: params.gateway } : {}),
+    ...(params.billingMode ? { billingMode: params.billingMode } : {}),
+    ...(params.subscriptionId ? { subscriptionId: params.subscriptionId } : {}),
+    ...(params.renewalReminderAt
+      ? { renewalReminderAt: params.renewalReminderAt }
+      : {}),
   };
 
   if (kind === "branding") {
